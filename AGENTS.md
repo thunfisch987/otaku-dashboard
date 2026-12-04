@@ -160,31 +160,15 @@ keep `.env.local` for Nuxt and the CLI.
 - A progress update is not completion: after announcing intended work, continue
   executing it in the same task. Do not end on a future-tense promise; report
   the completed result or the concrete blocker.
-- Keep replies brief: lead with the result or next action, and skip filler,
-  preamble, and restating the request. Add detail only for decisions or risk.
 - Answer the specific question asked first; put related context after it.
 - Never end a turn with a prose question. Use the `question` tool so the thread
   shows it is waiting; unless the user already answered, a prose question is
   missed when the thread settles.
-- Present lists and multi-part answers as bullet points, not comma-spliced
-  prose.
-- Use emojis where they add meaning or make status easier to scan; skip purely
-  decorative ones.
-- For plans, research, and comparisons, render the report as inline HTML with
-  `html_preview` then `html_render`. Do not write a `.html` file and link it,
-  and do not dump the report as chat prose.
-- Only say a report is visible after `html_render` succeeds and the page
-  appears in the thread. If it fails or does not appear, say so and fall back to
-  short Markdown; never claim it rendered without the call.
-- In both HTML and Markdown output, embed images inline. Never hand over a bare
-  file link or path instead of showing the image.
 - Prefer sending screenshots as attachments when a tool allows it; attachments
   always render full size. When embedding Markdown images instead, give each
   image its own paragraph: a blank line before and after, with any caption on a
   separate line. An image on the line directly under a caption renders as a tiny
   inline preview pill and reads as a broken image.
-- For UI-visible changes, include before/after screenshots, or a short video
-  when motion or timing matters, and name the surfaces checked.
 - Before reporting frontend work as done, state which relevant surfaces you
   checked. Keep final reports short and precise after completing the task.
 - If a repository rule conflicts with the requested task, explain the conflict
