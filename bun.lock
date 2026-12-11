@@ -31,7 +31,7 @@
         "@compodium/nuxt": "0.1.0-beta.14",
         "@iconify-json/lucide": "1.2.165",
         "@iconify-json/ph": "1.2.2",
-        "@iconify-json/simple-icons": "1.2.105",
+        "@iconify-json/simple-icons": "1.2.106",
         "@nuxt/kit": "4.7.1",
         "@types/node": "26.6.11",
         "@typescript/native": "npm:typescript@7.0.2",
@@ -410,7 +410,7 @@
 
     "@iconify-json/ph": ["@iconify-json/ph@1.2.2", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-PgkEZNtqa8hBGjHXQa4pMwZa93hmfu8FUSjs/nv4oUU6yLsgv+gh9nu28Kqi8Fz9CCVu4hj1MZs9/60J57IzFw=="],
 
-    "@iconify-json/simple-icons": ["@iconify-json/simple-icons@1.2.105", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-HREIGvLmk33bCRtvFk4wFScBmiv1SkcQ0ofU3lyGq2NTWgDiT9rkxMd4NtldpgHtvnLPs1Aikzf1gJC2hQeDLA=="],
+    "@iconify-json/simple-icons": ["@iconify-json/simple-icons@1.2.106", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-vN9TaRtJC/tF+reZQplrgRjHn3M88End8R0+vX6Oe+eY9j+MkM+PZoLKOe/F3azT3F4mMeYZUCcMzIC66uSrSA=="],
 
     "@iconify/collections": ["@iconify/collections@1.0.773", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-KrYjcLZ5xYNjk1Y4KYExhOVE2zSRiu0Z4Bo3h53SQ4rOXlD0DJP3paT0wIg8UADG8HOD6TF29meKJPq1saDF0Q=="],
 
