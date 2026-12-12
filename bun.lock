@@ -20,7 +20,7 @@
         "ipx": "4.1.0",
         "maska": "^3.2.2",
         "nuxt": "4.7.1",
-        "nuxt-convex": "0.1.2",
+        "nuxt-convex": "0.1.3",
         "nuxt-typed-router": "4.0.13",
         "unenv": "^1.10.0",
         "vue": "^3.5.44",
@@ -50,9 +50,6 @@
     "unrs-resolver",
     "vue-demi",
   ],
-  "patchedDependencies": {
-    "nuxt-convex@0.1.2": "patches/nuxt-convex@0.1.2.patch",
-  },
   "packages": {
     "@alloc/quick-lru": ["@alloc/quick-lru@5.3.0", "", {}, "sha512-U4+70Pc5ZS9osnCBCE5Jha/ciHM+Yp+CNMNC/7HvYbNRk1Ldd+f7qO65W5qfhu/TCv+/ozljlXXe9Nj8419DMA=="],
 
@@ -1928,7 +1925,7 @@
 
     "nuxt": ["nuxt@4.7.1", "", { "dependencies": { "@dxup/nuxt": "^0.5.11", "@jridgewell/trace-mapping": "^0.3.31", "@nuxt/cli": "^4.1.1", "@nuxt/devalue": "^2.0.2", "@nuxt/devtools-onboard": "^4.2.2", "@nuxt/kit": "4.7.1", "@nuxt/nitro-server": "4.7.1", "@nuxt/nitro-v3-server": "4.7.1", "@nuxt/schema": "4.7.1", "@nuxt/telemetry": "^2.9.2", "@nuxt/vite-builder": "4.7.1", "@nuxt/vite-server": "4.7.1", "@unhead/vue": "^3.5.4", "@vue/shared": "^3.5.46", "chokidar": "^6.0.0", "clickable-path": "^0.1.1", "compatx": "^0.2.0", "consola": "^3.4.2", "cookie-es": "^3.1.1", "defu": "^6.1.7", "destr": "^2.0.5", "devalue": "^6.0.4", "errx": "^0.2.2", "escape-string-regexp": "^5.0.0", "exsolve": "^1.2.0", "fetchdts": "^0.2.0", "fnv1a-64": "^0.1.2", "hookable": "^6.1.2", "ignore": "^7.0.17", "impound": "^1.2.1", "iron-webcrypto": "^2.0.0", "jiti": "^2.7.0", "klona": "^2.0.6", "knitwork": "^1.3.0", "magic-string": "^1.4.5", "modern-tar": "^0.8.7", "my-bad": "^1.3.1", "nostics": "^1.4.0", "object-identity": "^0.2.3", "ofetch": "^1.5.1", "ohash": "^2.0.12", "on-change": "^6.0.2", "oxc-walker": "^1.1.1", "pathe": "^2.0.3", "perfect-debounce": "^2.1.0", "picomatch": "^4.0.7", "pkg-types": "^2.4.0", "rolldown-string": "^0.3.1", "rou3": "^0.9.2", "scule": "^1.3.0", "std-env": "^4.3.0", "tinyglobby": "^0.2.17", "ufo": "^1.6.4", "ultrahtml": "^1.7.0", "unctx": "^3.0.1", "undici": "^8.14.0", "unhead": "^3.5.4", "unimport": "^7.0.3", "unplugin": "^3.7.0", "unrouting": "^0.3.3", "verkit": "^0.5.0", "vue": "^3.5.46", "vue-bundle-renderer": "^2.5.0", "vue-component-type-helpers": "^3.3.14", "vue-router": "^5.5.3" }, "peerDependencies": { "@parcel/watcher": "^2.1.0", "@types/node": ">=18.12.0", "rolldown": "^1.1.5" }, "optionalPeers": ["@parcel/watcher", "@types/node"], "bin": { "nuxi": "bin/nuxt.mjs", "nuxt": "bin/nuxt.mjs" } }, "sha512-VcXdf665AufKXfoNY3wnomAqi764KHL5zMYkTyeBLgrjI6tTW7mKfbiBsDuqg8wIrS51H4jkQnQzddtNzhWuYA=="],
 
-    "nuxt-convex": ["nuxt-convex@0.1.2", "", { "dependencies": { "@nuxt/kit": "^4.6.2", "@valibot/to-json-schema": "^1.8.0", "consola": "^3.4.2", "defu": "^6.1.7", "pathe": "^2.0.3", "valibot": "^1.5.0", "vue-convex": "0.1.2" }, "peerDependencies": { "@convex-dev/r2": ">=0.9.1", "convex": ">=1.25.0", "nuxt": ">=4.6.0", "vue": "^3.5.0" }, "optionalPeers": ["@convex-dev/r2"] }, "sha512-6b549iZynwDTuElM5YKwkVLewRGnf8QnVDFzLZqujBjEp3U+EhJDUgU44jZHKCkntU/tMfjI6SC5h7JDceL5Qw=="],
+    "nuxt-convex": ["nuxt-convex@0.1.3", "", { "dependencies": { "@nuxt/kit": "^4.6.2", "@valibot/to-json-schema": "^1.8.0", "consola": "^3.4.2", "defu": "^6.1.7", "nostics": "^1.4.0", "pathe": "^2.0.3", "valibot": "^1.5.0", "vue-convex": "0.1.3" }, "peerDependencies": { "@clerk/nuxt": ">=3.0.0", "@convex-dev/auth": ">=2.1.0", "@convex-dev/r2": ">=0.9.1", "convex": ">=1.48.0", "nuxt": ">=4.6.0 <6.0.0", "vue": "^3.5.0" }, "optionalPeers": ["@clerk/nuxt", "@convex-dev/auth", "@convex-dev/r2"] }, "sha512-PCtMwO+ziyNVujUXJEg9xtQc6m1v+XSA/nzbxgn8Vkte47LjtMQbmiiJzYMc5M2HSoIc29RPzXwrcpq+wLSsNg=="],
 
     "nuxt-typed-router": ["nuxt-typed-router@4.0.13", "", { "dependencies": { "@nuxt/kit": "^4.6.4", "chalk": "^5.6.2", "defu": "^6.1.4", "lodash-es": "^4.17.23", "log-symbols": "^7.0.1", "mkdirp": "^3.0.1", "nanoid": "^5.1.16", "pathe": "^2.0.3", "prettier": "^3.8.1" } }, "sha512-H4gWe2aMLGJko7HmoufbhlIIwM82UA12nkX2jY9o6koILZjkuxn9oMKJ19rSyovPxWuBDvEwVqAd/BNY6zuHBg=="],
 
@@ -2422,7 +2419,7 @@
 
     "vue-component-type-helpers": ["vue-component-type-helpers@3.3.14", "", {}, "sha512-Pq3+OnbCiPCHk0R7KSZrx+j/XXaUn2kSQ1epxq60w8CPbByLjC1EJgV51n4WY851sTXUVzsNMuitywdkdVyKjA=="],
 
-    "vue-convex": ["vue-convex@0.1.2", "", { "peerDependencies": { "convex": ">=1.0.0", "vue": "^3.5.0" } }, "sha512-IuL2ODe8+fYP6VeFsJhuEMsQaqCyX9IC1h2FpS4ETlAjwftuOlVu5+5zXL/mEB859rNt/2SaBm1/tgNUIjZvUg=="],
+    "vue-convex": ["vue-convex@0.1.3", "", { "dependencies": { "@vue/devtools-api": "^8.2.1", "nostics": "^1.4.0" }, "peerDependencies": { "@convex-dev/auth": ">=2.1.0", "convex": ">=1.48.0", "vue": "^3.5.0" }, "optionalPeers": ["@convex-dev/auth"] }, "sha512-HByKIF4W///ZxIkxRNw8XAWzYmP1eiqzKXmqU7jCPQSwu3qxVvyIYtKAAwTpR7sGoYPNwKPj19G8vhb0wAkArg=="],
 
     "vue-demi": ["vue-demi@0.14.10", "", { "peerDependencies": { "@vue/composition-api": "^1.0.0-rc.1", "vue": "^3.0.0-0 || ^2.6.0" }, "optionalPeers": ["@vue/composition-api"], "hasInstallScript": true, "bin": { "vue-demi-fix": "bin/vue-demi-fix.js", "vue-demi-switch": "bin/vue-demi-switch.js" } }, "sha512-nMZBOwuzabUO0nLgIcc6rycZEebF6eeUfaiQx9+WSk8e29IbLvPU9feI6tqW4kTo3hvoYAJkMh8n8D0fuISphg=="],
 

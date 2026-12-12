@@ -39,7 +39,7 @@
 		"ipx": "4.1.0",
 		"maska": "^3.2.2",
 		"nuxt": "4.7.1",
-		"nuxt-convex": "0.1.2",
+		"nuxt-convex": "0.1.3",
 		"nuxt-typed-router": "4.0.13",
 		"unenv": "^1.10.0",
 		"vue": "^3.5.44",
