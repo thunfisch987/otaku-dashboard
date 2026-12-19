@@ -1,5 +1,5 @@
 // ESLint's complementary config for `bun run lint:hybrid`.
-// Oxlint owns standalone JS/TS files; ESLint retains Vue SFCs, which need
+// Bun's native linter owns standalone JS/TS files; ESLint retains Vue SFCs, which need
 // Nuxt's template-aware rules and globals.
 import withNuxt from './.nuxt/eslint.config.mjs';
 

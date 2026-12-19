@@ -79,11 +79,11 @@ environment variables, and the full dev-login walkthrough live in
 - Use Bun for package management and scripts. After dependency changes, run
   `bun install`.
 - Run `bun run lint`, `bun run typecheck`, `bun run format:check`, and
-  `bun run test` before finishing. `lint` runs Oxlint and Nuxt ESLint (covering
-  Vue SFCs), `typecheck` runs `nuxt typecheck` for the Nuxt app/Vue SFCs and
-  `bun check` for the Convex TypeScript project, `test` runs the fast
-  `bun test` suite for Convex and pure TS tests, and `lint:eslint` runs the
-  full ESLint pass. `test:edge` reruns the Convex suite under Vitest's edge
+  `bun run test` before finishing. `lint` runs Bun's native linter and Nuxt
+  ESLint (covering Vue SFCs), `typecheck` runs `nuxt typecheck` for the Nuxt
+  app/Vue SFCs and `bun check` for the Convex TypeScript project, `test` runs
+  the fast `bun test` suite for Convex and pure TS tests, and `lint:eslint` runs
+  the full ESLint pass. `test:edge` reruns the Convex suite under Vitest's edge
   runtime as a fidelity check; Nuxt/Vue tests (`*.nuxt.test.ts`) belong to
   Vitest. The pre-commit hook runs
   `bun fmt --staged`. If a check fails in untouched pre-existing code, report
