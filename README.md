@@ -51,7 +51,7 @@ server/
 
 ## Requirements
 
-- Bun 1.4.x (`devEngines` in `package.json` pins it).
+- Bun 1.5.x (`devEngines` in `package.json` pins it).
 - Access to a Convex dev deployment, plus `BETTER_AUTH_SECRET`, `SITE_URL`, and
   Google OAuth credentials.
 
@@ -129,7 +129,7 @@ a few seconds.
 | `bun run dev:tail`       | Dev server exposed through Tailscale on 8443           |
 | `bun run build`          | Production build                                       |
 | `bun run preview`        | Preview the production build                           |
-| `bun run lint`           | oxlint + ESLint hybrid pass (default)                  |
+| `bun run lint`           | Bun lint + ESLint hybrid pass (default)                |
 | `bun run lint:eslint`    | Full Nuxt ESLint pass over Vue SFCs                    |
 | `bun run lint:fix`       | Apply both linters' fixes                              |
 | `bun run format`         | Format with `bun fmt`; pre-commit formats staged files |
