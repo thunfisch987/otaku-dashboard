@@ -3,6 +3,7 @@
 	"aiFiles": {
 		"skills": {
 			"agents": ["universal"]
-		}
+		},
+		"enabled": false
 	}
 }

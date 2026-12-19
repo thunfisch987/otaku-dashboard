@@ -30,5 +30,7 @@ sortPackageJson = false
 ignorePatterns = [
 	"convex/_generated/**",
 	"convex/betterAuth/_generated/**",
-	".agent/**",
+	".agents/skills/convex-*/**",
+	".agents/skills/better-auth-*/**",
+	".agents/skills/nuxt-ui/**",
 ]

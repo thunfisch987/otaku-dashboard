@@ -42,6 +42,8 @@ environment variables, and the full dev-login walkthrough live in
 - When a task is done, commit the work that passes checks, then report the
   branch, worktree path, commit SHA, any uncommitted files, and whether it is
   pushed. Do not push, open a pull request, or merge to main unless asked.
+- If a repository rule conflicts with the requested task, explain the conflict
+  and get human approval before breaking the rule.
 
 ## Interface
 
@@ -67,24 +69,55 @@ environment variables, and the full dev-login walkthrough live in
   must not trap focus.
 - When visual polish conflicts with accurate stock or money records, prioritize
   accuracy and call out the tradeoff.
+- Before reporting frontend work as done, state which relevant surfaces and
+  viewports you checked. When screenshots or visual verification are requested,
+  include before/after screenshots for UI changes; otherwise state what was not
+  verified.
 
 ## Tooling
 
 - Use Bun for package management and scripts. After dependency changes, run
   `bun install`.
 - Run `bun run lint`, `bun run typecheck`, and `bun run format:check` before
-  finishing. Oxlint covers standalone JS/TS, Nuxt ESLint covers Vue SFCs, and
-  `typecheck` runs `nuxt typecheck` plus the Convex TypeScript project.
-  `bun run lint:eslint` runs the full ESLint pass. The pre-commit hook runs
-  `bun fmt --staged`.
+  finishing. `lint` runs Oxlint and Nuxt ESLint (covering Vue SFCs), `typecheck`
+  runs `nuxt typecheck` plus the Convex TypeScript project, and
+  `lint:eslint` runs the full ESLint pass. The pre-commit hook runs
+  `bun fmt --staged`. If a check fails in untouched pre-existing code, report
+  it as pre-existing and do not fix unrelated files as part of this change.
 - Store shared agent skills in `.agents/skills/<name>/SKILL.md`; do not add
-  tool-specific skill directories.
+  tool-specific skill directories. Unused registry skills live outside
+  `.agents/skills`.
+
+## Agent skills
+
+Load these automatically when the request matches; do not wait for the user to
+name them:
+
+- `council`: medium-to-big non-UI plans (plan mode), diff/code/UI reviews
+  (review mode), full-send implement→review→fix (ship mode), or single
+  named-model reviews (single mode). Former names `council-plan`,
+  `council-review`, `council-ship`, and `second-opinion` map to those modes.
+- `ship-change`: commit, push, open a PR, babysit, merge, rebase, or clean up
+  branches/worktrees; read-only git-state requests are report-only.
+- `ui-options`: compare layout or interaction alternatives, including requests
+  like "plan ways to display…", variant branches, and screenshot comparisons.
+- `nuxt-ui`: component APIs and slot names before writing UI.
+- Convex and Better Auth registry skills load by description when relevant,
+  including `convex-test`/`convex-verify`/`convex-authz` for tests or auth
+  checks and `better-auth-*` for auth work. `better-auth-best-practices` is
+  upstream-managed and still mentions archived `create-auth`; ignore that
+  reference and use the version-matched Better Auth docs (start at
+  `https://better-auth.com/llms.txt` and follow the installed-version index).
+
+When a review model is named, use that model; if it is unavailable, say why and
+ask via the question tool, and report which model reviewed. Never substitute
+silently.
 
 ## Setting up a new worktree
 
-A fresh worktree has no `node_modules` and no `.env.local`. Follow
-[README.md](./README.md#setup); do not substitute a copied `node_modules` or a
-committed `.env.local`.
+A fresh worktree needs dependencies and `.env.local`; follow
+[README.md](./README.md#setup). Copy `.env.local` from the primary checkout
+(never commit it) and never copy `node_modules`.
 
 ## Convex deployment
 
@@ -122,16 +155,28 @@ keep `.env.local` for Nuxt and the CLI.
 
 ## Git
 
-- Name branches with a conventional prefix and a short description, such as
-  `feat/`, `fix/`, `chore/`, `docs/`, `refactor/`, or `perf/`
-  (e.g. `fix/mobile-login-layout`).
+- Start new work branches from `origin/main` and name them with a conventional
+  prefix and a short description, such as `feat/`, `fix/`, `chore/`, `docs/`,
+  `refactor/`, `perf/`, or `council/` (full-send council runs), e.g.
+  `fix/mobile-login-layout`. Exception: when work depends on current local
+  state (e.g. council ship-in-place), branch from the current HEAD and state the
+  base in the workspace line.
 - `origin` has two push URLs (GitHub and Tangled); one `git push` updates both.
 - Before deleting a branch, worktree, or stash, confirm its content is on
   `main`; report anything unmerged instead of deleting it. Do not force-remove
-  without confirmation.
-- Do not remove or switch the worktree the thread is running in. T3's worktree
-  cleanup owns merged worktrees; report local branch commands for the primary
-  checkout instead.
+  without confirmation. Exception: after the user picks a variant in
+  `ui-options`, the other clean throwaway variant branches/worktrees explicitly
+  recorded in step 3 of that skill (`ui-option/<topic>-<n>` names) may be
+  removed without further confirmation — keep the chosen variant excluded,
+  verify each eligible branch is clean and `git log origin/main..<branch>`
+  contains only comparison commits, record its name/SHA, then use non-force
+  `git worktree remove` and `git branch -D`; report dirty, unrecorded, or
+  unexpected branches instead of deleting them.
+- Do not remove or switch the worktree the thread is running in. From a linked
+  worktree, report cleanup commands for the primary checkout instead. T3's
+  automatic worktree cleanup handles merged worktrees, but the primary checkout
+  may remove other clean worktrees whose branch is verified merged (same
+  PR/ancestor check) as described in `ship-change`.
 
 ## Review feedback
 
@@ -146,43 +191,26 @@ keep `.env.local` for Nuxt and the CLI.
 
 ## Delegation
 
-- When asked for a subagent, delegate, or separate thread, the child owns the
+- When a task is delegated to a subagent or separate thread, the child owns the
   work and its own review. The parent plans, hands off full context (branch,
-  worktree, files, constraints, checks), reads the result, and reports. Do not
-  do the child's work in the parent.
-- When a review model is named, use that model. If it is unavailable, say why
-  and ask, or use the fallback that was named; never substitute silently.
-  Report which model reviewed.
-
-## Agent communication
-
-- A progress update is not completion: after announcing intended work, continue
-  executing it in the same task. Do not end on a future-tense promise; report
-  the completed result or the concrete blocker.
-- Answer the specific question asked first; put related context after it.
-- Never end a turn with a prose question. Use the `question` tool so the thread
-  shows it is waiting; unless the user already answered, a prose question is
-  missed when the thread settles.
-- Prefer sending screenshots as attachments when a tool allows it; attachments
-  always render full size. When embedding Markdown images instead, give each
-  image its own paragraph: a blank line before and after, with any caption on a
-  separate line. An image on the line directly under a caption renders as a tiny
-  inline preview pill and reads as a broken image.
-- Before reporting frontend work as done, state which relevant surfaces you
-  checked. Keep final reports short and precise after completing the task.
-- If a repository rule conflicts with the requested task, explain the conflict
-  and get human approval before breaking the rule.
+  worktree, files, constraints, checks), reads the result, and reports; it does
+  not do the child's work. The authoring agent runs the council panel on its own
+  change; the parent does not duplicate that review unless the parent delegated
+  only the review of completed work or the user explicitly asks the parent to
+  run the council (see `council` Ownership).
 
 <!-- convex-ai-start -->
 
-This project uses [Convex](https://convex.dev) as its backend.
+## Convex
 
-When working on Convex code, **always read
-`convex/_generated/ai/guidelines.md` first** for important guidelines on
-how to correctly use Convex APIs and patterns. The file contains rules that
-override what you may have learned about Convex from training data.
-
-Convex agent skills for common tasks can be installed by running
-`npx convex ai-files install`.
+- Always read `convex/_generated/ai/guidelines.md` before editing Convex code;
+  it overrides stale training knowledge.
+- For code under `convex/`, `convex-expert` loads automatically by description
+  (see Agent skills above); use `convex-docs` when version-current API details
+  are needed.
+- Convex AI file prompts and staleness messages are disabled in `convex.json`
+  (`aiFiles.enabled=false`). When upgrading Convex, refresh
+  `convex/_generated/ai/guidelines.md` manually and re-apply this trimmed
+  section afterward.
 
 <!-- convex-ai-end -->
