@@ -21,7 +21,7 @@
 		"seed:dev:reset": "convex run devSeed:seed '{\"reset\":true}'",
 		"test": "bun test",
 		"test:edge": "vitest run",
-		"typecheck": "nuxt typecheck && tsc -p convex/tsconfig.json",
+		"typecheck": "nuxt typecheck && bun check -p convex/tsconfig.json",
 		"postinstall": "nuxt prepare",
 		"prepare": "git config core.hooksPath .githooks"
 	},
