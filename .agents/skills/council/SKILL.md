@@ -87,6 +87,19 @@ with the other launched reviewers.
   possible, a score out of 10 based only on actionable changed-scope issues
   (10 = none; nitpicks and out-of-scope notes do not lower it), a brief reason,
   and a one-line verdict. No feature ideas, refactors, or restating the diff.
+  Ask reviewers to flag low-value or redundant tests (delete/trim/fold) and not
+  deduct points for missing permanent tests on narrow fixes or UI polish when
+  direct proof is provided; only request a permanent test when naming a
+  realistic regression and why existing checks miss it.
+- **Loop guards.** Verify findings against current code as results arrive, but
+  do not edit files until all delegates finish the round. Stop early when a
+  round leaves only non-blocking notes (nits/out-of-scope), or when edits are
+  docs/comments/formatting/redundant-test cleanup; never run another round just
+  to chase a higher score. A round cap is not approval. Fight scope creep: never
+  add tests or helpers only to chase nits or raise scores; keep a permanent test
+  only if it clears the repo's testing bar and guards a realistic regression,
+  and delete temporary proof tests. If review fixes grow the PR/diff size
+  meaningfully, stop immediately and check with the user.
 - **Default scope.** Unless the invoking workflow passes a committed range
   (e.g. `ship-change` §4 passes committed `origin/main...HEAD`) or the user names
   a commit, branch, range, or PR, review the uncommitted state (`git diff` HEAD,
@@ -116,8 +129,9 @@ with the other launched reviewers.
   quietly.
 - **Rounds and report.** Limit review rounds to three per task. A round is one
   complete pass by all available members; run a follow-up round only after
-  meaningful revisions warrant it, and never exceed three rounds even if a
-  reviewer remains dissatisfied — explain unresolved concerns. Report the
+  meaningful behavior revisions warrant it (stop early once only non-blocking
+  notes remain), and never exceed three rounds even if a reviewer remains
+  dissatisfied — explain unresolved concerns. Report the
   merged verdict, actionable changed-scope issue count, top issues (most severe
   and most agreed first), and a score table with one row per reviewer and
   columns for rounds 1–3; mark missing scores as `no score`, never infer one.

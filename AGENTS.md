@@ -101,6 +101,9 @@ name them:
   branches/worktrees; read-only git-state requests are report-only.
 - `ui-options`: compare layout or interaction alternatives, including requests
   like "plan ways to display…", variant branches, and screenshot comparisons.
+- `catch-up`: when the user says "catch up" or "catch me up" on an old thread;
+  assess whether the work is still needed, drop/clean up if obsolete or
+  rebase/verify if current, then give a short recap.
 - `nuxt-ui`: component APIs and slot names before writing UI.
 - Convex and Better Auth registry skills load by description when relevant,
   including `convex-test`/`convex-verify`/`convex-authz` for tests or auth

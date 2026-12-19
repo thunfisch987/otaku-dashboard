@@ -26,10 +26,14 @@ the base in the workspace line). For a fresh worktree follow README "Setup"
 
 Run `bun run lint`, `bun run typecheck`, and `bun run format:check`; report
 actual results. A failure in untouched pre-existing code may be reported as
-pre-existing instead of fixing unrelated files as part of this change. For UI
-changes, when screenshots or visual verification are requested, verify the
-affected surfaces per AGENTS.md and attach before/after screenshots with
-viewports and surfaces named; otherwise state what was not verified.
+pre-existing instead of fixing unrelated files as part of this change. Prove
+behavior directly (repro before/after, running the app, focused test); delete
+temporary repro tests unless they clear the repo's testing bar, and keep a
+permanent test only when it guards a realistic regression. Never add tests or
+helpers just to chase nits or raise scores. For UI changes, when screenshots or
+visual verification are requested, verify the affected surfaces per AGENTS.md
+and attach before/after screenshots with viewports and surfaces named;
+otherwise state what was not verified.
 
 ## 3. Commit
 
@@ -58,6 +62,10 @@ user skip.
   quoting an old model roster, step number, or command). Do not implement
   features, refactors, file moves, or UX additions from panel feedback; list
   them as follow-ups.
+- Wait for the panel to finish the round before editing; verify findings
+  against current code as results arrive. Stop early when only out-of-scope/nit
+  notes remain; do not run another round just to chase a higher score. If review
+  fixes grow this branch's diff meaningfully, stop and check with the user.
 - Re-run checks after fixes and commit them. Amend if unpushed and the fix
   belongs in the existing commit; otherwise add `fix: address local review`. Run
   another round only when fixes change behavior enough to warrant it, within
@@ -83,6 +91,8 @@ PR body:
 
 - `bun run lint`, `bun run typecheck`, `bun run format:check` — pass, or note
   any pre-existing failure in untouched code explicitly.
+- Proof: <repro before/after, scenario run, or focused test; add
+  "Tests kept: none" when no permanent test is warranted>
 - <surfaces checked, viewport sizes, and before/after screenshots when visual
   verification was in scope or requested; or state what was not verified>
 ```
