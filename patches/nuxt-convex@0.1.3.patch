@@ -1,8 +1,8 @@
 diff --git a/dist/runtime/server/routes/auth-proxy.js b/dist/runtime/server/routes/auth-proxy.js
-index 8530db712d204147951dedf23fe184eecfe8f7ee..fe093477a9e0131a875572999132f9f0de778310 100644
+index 5a6860d..3d30d11 100644
 --- a/dist/runtime/server/routes/auth-proxy.js
 +++ b/dist/runtime/server/routes/auth-proxy.js
-@@ -10,10 +10,22 @@ export default defineEventHandler(async (event) => {
+@@ -14,10 +14,22 @@ export default defineEventHandler(async (event) => {
    const headers = new Headers(req.headers);
    for (const name of DROPPED_REQUEST_HEADERS)
      headers.delete(name);
