@@ -135,9 +135,8 @@ keep `.env.local` for Nuxt and the CLI.
 
 ## Review feedback
 
-- Automated review comments (CodeRabbit and other bots) and human review notes
-  are advisory. Fix only defects and regressions in code the pull request
-  already changes.
+- Automated review comments (bots) and PR review notes are advisory. Fix only
+  defects and regressions in code the pull request already changes.
 - Do not implement new features, refactors, file moves, or UX additions
   suggested by a review; list them as follow-ups for the owner instead.
 - Ask before expanding a pull request's scope, even when the suggestion is

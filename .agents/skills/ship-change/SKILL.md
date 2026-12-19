@@ -1,13 +1,13 @@
 ---
 name: ship-change
-description: Deliver a finished change as a merged pull request, from branch and worktree setup through checks, commit, a local council review, push, PR, CodeRabbit and CI follow-up, squash merge, and branch or worktree cleanup. Use when asked to commit, push, open a PR, babysit or merge one, or clear stale branches and worktrees.
+description: Deliver a finished change as a merged pull request, from branch and worktree setup through checks, commit, a local council review, push, PR and check follow-up, squash merge, and branch or worktree cleanup. Use when asked to commit, push, open a PR, babysit or merge one, or clear stale branches and worktrees.
 ---
 
 # Ship change
 
 This repository lands work through short-lived branches and squash-merged pull
-requests, with CodeRabbit reviewing every PR. `origin` has two push URLs (GitHub
-and Tangled), so one push updates both.
+requests, with a local council review before push and Vercel checks on every PR.
+`origin` has two push URLs (GitHub and Tangled), so one push updates both.
 
 ## 1. Preflight
 
@@ -55,9 +55,8 @@ before/after screenshots.
 ## 4. Local council review
 
 Review locally before the branch goes to GitHub, so cheap fixes land before
-CodeRabbit and CI spend a round on them. Run this once per branch, before the
-first push. Skip it only when the request is commit-only or the user explicitly
-says to skip.
+Vercel checks run. Run this once per branch, before the first push. Skip it only
+when the request is commit-only or the user explicitly says to skip.
 
 - Load the `council` skill and run the panel on the committed branch diff,
   `origin/main...HEAD`, with one short paragraph of intent and the checks
@@ -66,8 +65,8 @@ says to skip.
 - If the panel cannot launch at all (provider unavailable, quota, or auth), do
   not continue silently: report which members failed and ask whether to ship
   without the review. Record the council as not run in the final report.
-- Apply in-scope fixes only, using the same bar as the post-PR review in §6:
-  defects and regressions in lines this change touches, plus stale references
+- Apply in-scope fixes only, using the same bar as the post-PR follow-up in
+  §6: defects and regressions in lines this change touches, plus stale references
   that this change makes incorrect — another file quoting the old model roster,
   step number, or command is in scope even though its line is untouched. Do not
   implement features, refactors, file moves, or UX additions from panel
@@ -87,10 +86,10 @@ says to skip.
 git push -u origin <branch>
 ```
 
-Open a real PR, not a draft, so CodeRabbit runs. When the `pull_request_*`
-tools are available, use `pull_request_create` with base `main`; it links the
-PR for you. Otherwise use `gh pr create --base main --title "<subject>" --body
-"<body>"` and `link_pull_request` with the full URL.
+Open a real PR, not a draft. When the `pull_request_*` tools are available, use
+`pull_request_create` with base `main`; it links the PR for you. Otherwise use
+`gh pr create --base main --title "<subject>" --body "<body>"` and
+`link_pull_request` with the full URL.
 
 PR body:
 
@@ -112,17 +111,18 @@ Then, when asked to babysit or merge, watch it:
 - Read failing checks with `ci_logs` and re-run them with `ci_rerun` when
   available; otherwise use `gh`.
 
-## 6. Review follow-up
+## 6. Post-PR follow-up
 
-- CodeRabbit and human comments are advisory. Verify every finding against the
-  current code before changing anything.
-- The CodeRabbit check can be green while its comments are still arriving. Wait
-  for its review, not the check, before calling the PR ready.
+- The owner communicates in the T3 thread, not in PR comments. Do not wait for
+  human PR review or an automated review bot; wait only for the PR's automated
+  checks before calling the PR ready.
+- If a bot or outside reviewer comments, treat it as advisory. Verify every
+  finding against the current code before changing anything.
 - Fix only defects and regressions in lines this PR changes. Do not implement
   features, refactors, file moves, or UX additions from review text.
 - Keep out-of-scope ideas as follow-ups in the final report.
-- After fixes: rerun checks, push, and reply in the review thread with
-  `pull_request_respond` when available.
+- After fixes: rerun checks and push. If the finding came from a PR comment,
+  reply in that thread with `pull_request_respond` when available.
 
 ## Questions and settlement
 
