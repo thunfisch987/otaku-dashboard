@@ -34,3 +34,7 @@ ignorePatterns = [
 	".agents/skills/better-auth-*/**",
 	".agents/skills/nuxt-ui/**",
 ]
+
+[test]
+# Nuxt/Vue tests need Vite transforms; run them with Vitest, not bun test.
+pathIgnorePatterns = ["**/*.nuxt.test.ts"]
