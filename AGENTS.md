@@ -80,8 +80,9 @@ environment variables, and the full dev-login walkthrough live in
   `bun install`.
 - Run `bun run lint`, `bun run typecheck`, and `bun run format:check` before
   finishing. `lint` runs Bun's native linter and Nuxt ESLint (covering Vue
-  SFCs), `typecheck` runs `nuxt typecheck` plus the Convex TypeScript project,
-  and `lint:eslint` runs the full ESLint pass. The pre-commit hook runs
+  SFCs), `typecheck` runs `nuxt typecheck` for the Nuxt app/Vue SFCs and
+  `bun check` for the Convex TypeScript project, and `lint:eslint` runs the
+  full ESLint pass. The pre-commit hook runs
   `bun fmt --staged`. If a check fails in untouched pre-existing code, report
   it as pre-existing and do not fix unrelated files as part of this change.
 - Store shared agent skills in `.agents/skills/<name>/SKILL.md`; do not add
