@@ -2,7 +2,22 @@
 	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
 	"extends": ["config:best-practices", ":automergeAll"],
 	"automergeType": "branch",
+	"timezone": "Europe/Berlin",
+	"schedule": ["before 6am on monday"],
+	"prConcurrentLimit": 5,
+	"lockFileMaintenance": {
+		"enabled": true,
+		"schedule": ["before 6am on monday"]
+	},
+	"vulnerabilityAlerts": {
+		"schedule": ["at any time"]
+	},
 	"packageRules": [
+		{
+			"description": "Group non-major updates into one PR to reduce notification noise.",
+			"matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+			"groupName": "non-major dependencies"
+		},
 		{
 			"description": "@convex-dev/better-auth 0.13.1 peers better-auth >=1.7.25 <1.8.0. Stay on 1.7 until 1.8 is supported.",
 			"matchPackageNames": ["better-auth", "@better-auth/passkey"],
