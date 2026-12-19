@@ -1,0 +1,64 @@
+---
+name: testing
+description: 'Run and extend the Bun + convex-test suite, the Vitest edge-runtime check, and Nuxt/Vue test conventions, applying the proof-vs-permanent-tests bar.'
+---
+
+# Testing
+
+## Setup
+
+- Default runner: `bun test` (Bun 1.5). It runs `convex-test` in memory and
+  needs no deployment, no `.env.local`, and no network.
+- `convex-test` runs Convex queries and mutations in memory. Bun 1.5's Vitest
+  compatibility handles `import.meta.glob` and the `"vitest"` module API, so
+  Convex tests need no hand-built module map.
+- Runtime-fidelity check: `bun run test:edge` runs the Convex tests under
+  Vitest (`vitest.config.ts`: `environment: "edge-runtime"`,
+  `server.deps.inline: ["convex-test"]`). The edge-runtime V8 isolate is closer
+  to Convex's default runtime than Bun's JSC, so Node-only globals or imports
+  that would break on deploy fail here.
+- Nuxt/Vue tests belong to Vitest: Vue SFCs need Nuxi/Vite transforms
+  (auto-imports, aliases, virtual modules, Nuxt UI) that `bun test` does not
+  provide. Name them `*.nuxt.test.ts`; `bunfig.toml`'s
+  `test.pathIgnorePatterns` keeps `bun test` from picking them up, and they
+  run with Vitest under a separate config/project (not the edge-runtime
+  environment) once the first one exists.
+- `convex/test.setup.ts` exports the lazy module map passed to
+  `convexTest(schema, modules)`.
+
+## Running
+
+- Fast suite: `bun run test`
+- One file: `bun run test convex/transactions.test.ts`
+- One test: `bun run test -t "replaying a checkoutId"`
+- Convex under edge runtime: `bun run test:edge`
+
+## Extending
+
+- Co-locate Convex tests as `convex/<module>.test.ts`; import `api` from
+  `./_generated/api`, `schema` from `./schema`, and `modules` from
+  `./test.setup`.
+- Pure TypeScript tests can also use `bun test`; Vue/Nuxt tests follow the
+  `*.nuxt.test.ts` Vitest convention above.
+- Seed through the app's own mutations/queries where practical (for example
+  `api.preorders.createForm`); use `t.run((ctx) => ctx.db.insert(...))` for
+  fixtures the API cannot create.
+- Call functions as an operator with `t.withIdentity({ subject, name })`, and
+  without an identity when proving unauthenticated access is refused.
+- Assert both the returned values and the database state via `t.run`, including
+  the negative case: a rejected request must leave stock, sales, and totals
+  unchanged.
+
+## Proof vs permanent tests
+
+- Permanent tests guard stated invariants that a realistic change could break:
+  checkout idempotency (`checkoutId` replay), stock/money accuracy, atomic
+  rejects, revert restores stock, anonymous preorder submit idempotency, and
+  removal totals.
+- Keep only tests that would catch a realistic regression. Skip trivial
+  getters, pure formatting, generated-output snapshots, and framework plumbing;
+  fold overlapping cases into one focused test.
+- For narrow fixes and UI polish, direct proof (repro before/after or running
+  the app) is enough. Delete temporary repro tests unless they clear this bar.
+- Never weaken an assertion to make it pass: a failing negative assertion is a
+  real defect in the function, not the test.

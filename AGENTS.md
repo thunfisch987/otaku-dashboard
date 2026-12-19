@@ -78,11 +78,14 @@ environment variables, and the full dev-login walkthrough live in
 
 - Use Bun for package management and scripts. After dependency changes, run
   `bun install`.
-- Run `bun run lint`, `bun run typecheck`, and `bun run format:check` before
-  finishing. `lint` runs Oxlint and Nuxt ESLint (covering Vue SFCs), `typecheck`
-  runs `nuxt typecheck` for the Nuxt app/Vue SFCs and `bun check` for the
-  Convex TypeScript project, and
-  `lint:eslint` runs the full ESLint pass. The pre-commit hook runs
+- Run `bun run lint`, `bun run typecheck`, `bun run format:check`, and
+  `bun run test` before finishing. `lint` runs Oxlint and Nuxt ESLint (covering
+  Vue SFCs), `typecheck` runs `nuxt typecheck` for the Nuxt app/Vue SFCs and
+  `bun check` for the Convex TypeScript project, `test` runs the fast
+  `bun test` suite for Convex and pure TS tests, and `lint:eslint` runs the
+  full ESLint pass. `test:edge` reruns the Convex suite under Vitest's edge
+  runtime as a fidelity check; Nuxt/Vue tests (`*.nuxt.test.ts`) belong to
+  Vitest. The pre-commit hook runs
   `bun fmt --staged`. If a check fails in untouched pre-existing code, report
   it as pre-existing and do not fix unrelated files as part of this change.
 - Store shared agent skills in `.agents/skills/<name>/SKILL.md`; do not add
@@ -106,6 +109,9 @@ name them:
   assess whether the work is still needed, drop/clean up if obsolete or
   rebase/verify if current, then give a short recap.
 - `nuxt-ui`: component APIs and slot names before writing UI.
+- `testing`: running or extending the `bun test` + `convex-test` suite, the
+  Vitest edge-runtime check, and Nuxt/Vue test conventions; separates
+  permanent regression tests from temporary proof.
 - Convex and Better Auth registry skills load by description when relevant,
   including `convex-test`/`convex-verify`/`convex-authz` for tests or auth
   checks and `better-auth-*` for auth work. `better-auth-best-practices` is

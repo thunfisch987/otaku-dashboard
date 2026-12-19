@@ -135,6 +135,8 @@ a few seconds.
 | `bun run format`         | Format with `bun fmt`; pre-commit formats staged files |
 | `bun run format:check`   | Check formatting without writing                       |
 | `bun run typecheck`      | Type-check the Nuxt app and Convex functions           |
+| `bun run test`           | Fast Bun test suite for Convex and pure TS tests       |
+| `bun run test:edge`      | Convex suite under Vitest's edge runtime               |
 | `bun run seed:dev`       | Create/refresh the dev operator and demo data          |
 | `bun run seed:dev:reset` | Wipe demo rows first, then seed                        |
 
