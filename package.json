@@ -19,6 +19,8 @@
 		"preview": "nuxt preview",
 		"seed:dev": "convex run devSeed:seed",
 		"seed:dev:reset": "convex run devSeed:seed '{\"reset\":true}'",
+		"test": "bun test",
+		"test:edge": "vitest run",
 		"typecheck": "nuxt typecheck && bun check -p convex/tsconfig.json",
 		"postinstall": "nuxt prepare",
 		"prepare": "git config core.hooksPath .githooks"
@@ -48,16 +50,19 @@
 	},
 	"devDependencies": {
 		"@compodium/nuxt": "0.1.0-beta.14",
+		"@edge-runtime/vm": "5.0.0",
 		"@iconify-json/lucide": "1.2.167",
 		"@iconify-json/ph": "1.2.2",
 		"@iconify-json/simple-icons": "1.2.107",
 		"@nuxt/kit": "5.0.0-alpha.0",
 		"@types/node": "26.6.12",
 		"@typescript/native": "npm:typescript@7.0.2",
+		"convex-test": "0.0.76",
 		"eslint": "10.17.0",
 		"oxlint": "1.98.0",
 		"oxlint-tsgolint": "7.0.2009",
 		"typescript": "npm:@typescript/typescript6@6.0.2",
+		"vitest": "5.1.2",
 		"vue-tsc": "3.4.2"
 	},
 	"trustedDependencies": [

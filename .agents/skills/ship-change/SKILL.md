@@ -24,9 +24,10 @@ the base in the workspace line). For a fresh worktree follow README "Setup"
 
 ## 2. Checks
 
-Run `bun run lint`, `bun run typecheck`, and `bun run format:check`; report
-actual results. A failure in untouched pre-existing code may be reported as
-pre-existing instead of fixing unrelated files as part of this change. Prove
+Run `bun run lint`, `bun run typecheck`, `bun run format:check`, and
+`bun run test`; report actual results. A failure in untouched pre-existing
+code may be reported as pre-existing instead of fixing unrelated files as part
+of this change. Prove
 behavior directly (repro before/after, running the app, focused test); delete
 temporary repro tests unless they clear the repo's testing bar, and keep a
 permanent test only when it guards a realistic regression. Never add tests or
@@ -89,8 +90,8 @@ PR body:
 
 ## Verification
 
-- `bun run lint`, `bun run typecheck`, `bun run format:check` — pass, or note
-  any pre-existing failure in untouched code explicitly.
+- `bun run lint`, `bun run typecheck`, `bun run format:check`, `bun run test` —
+  pass, or note any pre-existing failure in untouched code explicitly.
 - Proof: <repro before/after, scenario run, or focused test; add
   "Tests kept: none" when no permanent test is warranted>
 - <surfaces checked, viewport sizes, and before/after screenshots when visual
