@@ -56,6 +56,11 @@ export default defineNuxtConfig({
 			componentDetection: true,
 		},
 	},
+	colorMode: {
+		// Persist only when the visitor changes the preference, so someone who
+		// never chose keeps following the configured/system preference.
+		persistOnLoad: false,
+	},
 	pwa: {
 		useCredentials: true,
 		manifest: {
