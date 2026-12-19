@@ -51,7 +51,7 @@ server/
 
 ## Requirements
 
-- Bun 1.4.x (`devEngines` in `package.json` pins it).
+- Bun 1.5.x (`devEngines` in `package.json` pins 1.5.0).
 - Access to a Convex dev deployment, plus `BETTER_AUTH_SECRET`, `SITE_URL`, and
   Google OAuth credentials.
 
