@@ -15,8 +15,7 @@ import {
 	getQuery,
 	getRequestURL,
 	sendRedirect,
-	setResponseHeader,
-} from 'h3';
+} from 'nuxt/server';
 
 const DEFAULT_NEXT = '/dash/dashboard';
 const PRODUCTION_HOST_SUFFIX = 'lilbitgay.de';
@@ -101,9 +100,8 @@ export default defineEventHandler(async (event) => {
 		});
 	}
 
-	const cookies = response.headers.getSetCookie();
-	if (cookies.length > 0) {
-		setResponseHeader(event, 'set-cookie', cookies);
+	for (const cookie of response.headers.getSetCookie()) {
+		event.res.headers.append('set-cookie', cookie);
 	}
 
 	return sendRedirect(event, next, 302);
