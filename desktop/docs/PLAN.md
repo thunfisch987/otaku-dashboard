@@ -95,7 +95,9 @@ Operator-only scope: no customer-facing public preorder page in the native app.
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
 - Launch native app on the local Wayland session, screenshot, verify login/dashboard/
   inventory/POS/sales/forms and key interactions against the dev Convex deployment.
-- Clean up any `[rust-smoke]` records created during verification.
+- The read-only smoke example signs in as the dev operator, reads data, and signs
+  out; for a session-restore check run `cargo run --example smoke -- --keep-session`
+  from `desktop/`.
 
 ## Out of scope / follow-ups
 

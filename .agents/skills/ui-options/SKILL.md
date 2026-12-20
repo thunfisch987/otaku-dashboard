@@ -1,6 +1,6 @@
 ---
 name: ui-options
-description: Compare layout or interaction alternatives with real data — seed demo data, implement two to four variants in isolation, optionally capture phone/tablet screenshots when screenshots or visual verification are requested, and present a pick-one comparison with a recommendation. Use when the user asks for UI options/alternatives, says "make an alternate version", "I want to compare these two options", "Plan ways to display…", "Find multiple ways, implement them, make screenshots and show them to me", or "show me ways to display or design X". Always use this skill for UI layout/interaction variants, screenshot comparisons, or alternate-version requests instead of council plan mode.
+description: Compare layout or interaction alternatives with real data — seed demo data, implement two to four variants in isolation, optionally capture phone/tablet screenshots for web or window-size screenshots for native desktop when screenshots or visual verification are requested, and present a pick-one comparison with a recommendation. Use when the user asks for UI options/alternatives, says "make an alternate version", "I want to compare these two options", "Plan ways to display…", "Find multiple ways, implement them, make screenshots and show them to me", or "show me ways to display or design X". Always use this skill for UI layout/interaction variants, screenshot comparisons, or alternate-version requests instead of council plan mode.
 ---
 
 # UI options
@@ -9,8 +9,10 @@ Use when a layout or interaction decision is open, not for a single requested
 fix. The goal is a decision the operator can make from screenshots or clear
 code-level tradeoffs.
 
-1. **Frame the options.** Write two to four distinct approaches, each with a
-   one-line tradeoff: density, reachability, extra taps, horizontal scroll, or
+1. **Frame the options.** Name the target surface (Nuxt web or native
+   `desktop/`) and its rules (`AGENTS.md` for web, `desktop/AGENTS.md` for
+   native). Write two to four distinct approaches, each with a one-line
+   tradeoff: density, reachability, extra taps/clicks, horizontal scroll, or
    discoverability. Name the data and states the comparison needs: many rows,
    long names, zero and low stock, several sales, an active preorder form. Do
    not write production code before the options are framed.
@@ -27,20 +29,33 @@ code-level tradeoffs.
    `main`. Record the exact variant branch/worktree names created for this
    comparison. Set up each fresh worktree per README Setup: run
    `bun install --frozen-lockfile`, copy only `.env.local` from the primary
-   checkout, and never copy `node_modules`. Keep desktop unchanged unless the
-   request includes it. Shared helpers may move, but variants stay separate.
+   checkout, and never copy `node_modules`. For native `desktop/` variants,
+   also build `desktop/.env` with `./desktop/scripts/sync-env.sh` and never copy
+   `desktop/target/`. Shared helpers may move, but variants stay separate.
 4. **Verify and capture when requested.** Only when the request explicitly asks
-   for screenshots, visual verification, or a named page, start the app per
-   README Setup if needed (`bunx convex dev` in its own terminal, `bun run dev`
-   on port 3001), open it with the T3 preview tools per the browser guidance,
-   check each variant at 390×844 (phone) and 1024×768 (tablet) including
-   overflow, tap targets, empty state, and loading state, and capture one
-   screenshot per variant on the same data and viewport (crop/resize with
-   `magick` when available). If this host cannot capture, say so and ask via the
-   harness question tool for the shot; never describe a screenshot you did not
-   take. Otherwise do not use preview tools; state that no screenshots were
-   taken. Stop any dev server you started when finished unless the user asked to
-   leave it running.
+   for screenshots, visual verification, or a named page, verify each variant
+   on the chosen surface:
+    - **Nuxt web:** start the app per README Setup if needed (`bunx convex dev`
+      in its own terminal, `bun run dev` on port 3001), open it with the T3
+      preview tools per the browser guidance, and check each variant at 390×844
+      (phone) and 1024×768 (tablet) including overflow, tap targets, empty
+      state, and loading state.
+    - **Native desktop:** launch `cargo run` from `desktop/` (see
+      `desktop/README.md`) and check the affected pages at the relevant desktop
+      window sizes, including empty, loading, error, and disabled states and
+      button/touch-target sizing per `desktop/AGENTS.md`. The native app has no
+      browser surface.
+
+    Capture one screenshot per variant on the same data and viewport/window size
+    (crop/resize with `magick` when available). For native desktop variants,
+    capture the app window with the host's screenshot tool (on this Linux/Wayland
+    host, `grim -g "$(slurp)" <path>` or `grim <path>` works; adapt to the local
+    compositor); do not use browser preview tools for native work. If this host
+    cannot capture, say so and ask via the harness question tool for the shot;
+    never describe a screenshot you did not take. If no screenshots were taken,
+    state that. Stop any dev server or app process you started when finished
+    unless the user asked to leave it running.
+
 5. **Present the comparison.** Render inline HTML with `html_preview`, then
    `html_render`: one section per variant with its screenshot (or state that no
    screenshots were taken), one-line tradeoff, and cost in extra taps, code, or

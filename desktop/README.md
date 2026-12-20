@@ -1,13 +1,12 @@
 # Otaku Dashboard — Native Desktop (Rust + GPUI)
 
 A native desktop operator app for Anitoria Trier event operations, built in Rust with
-**GPUI 0.3** and **GPUI Kit 1.0**. It shares the **same Convex deployment, data, and
-Better Auth accounts** as the Nuxt dashboard at the repository root, so both surfaces work
-from one ledger.
+**GPUI 0.3** and **GPUI Kit 1.0**. It lives in `desktop/` alongside the Nuxt
+dashboard at the repository root and shares the **same Convex deployment, data, and
+Better Auth accounts**, so both surfaces work from one ledger.
 
-The desktop app lives in `desktop/`; the Nuxt app and Convex backend live at the
-repository root. The earlier Rust browser prototype and its history/tag were removed once
-the native app replaced it.
+The earlier Rust browser prototype and its history/tag were removed once the native
+app replaced it.
 
 ## Scope
 
