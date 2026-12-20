@@ -12,6 +12,11 @@ Rules that must not be broken when changing this codebase are in
 
 - **Nuxt 4** (`app/`) with Vue 3 and TypeScript, using `@nuxt/ui` v4 and
   Tailwind.
+- **Desktop app** (`desktop/`): native Rust + GPUI operator app sharing the
+  same Convex deployment and Better Auth accounts. Operator-only; the public
+  preorder page remains on the Nuxt web surface. See
+  [desktop/README.md](./desktop/README.md) and
+  [desktop/AGENTS.md](./desktop/AGENTS.md).
 - **Convex** (`convex/`) for the database, queries, mutations, and actions.
 - **Better Auth** (passkey + Google) via `@convex-dev/better-auth`, reached
   through a same-origin `/api/auth` proxy.
@@ -46,6 +51,7 @@ convex/
 server/
   routes/dev/login.get.ts       dev-only login (ENABLE_DEV_TOOLS)
   auth.config.ts                unused scaffold from @nuxtjs/better-auth
+desktop/                        native Rust + GPUI operator app (see desktop/README.md)
 .agents/skills/                 shared agent skills
 ```
 
@@ -120,6 +126,23 @@ cp "$(git worktree list --porcelain | awk '/^worktree /{print $2; exit}')/.env.l
 Do not copy `node_modules` between checkouts: it is hundreds of megabytes, can be
 stale against the branch's lockfile, and installing from Bun's shared cache takes
 a few seconds.
+
+## Native desktop app
+
+`desktop/` holds the native Rust + GPUI operator app. It uses the same Convex
+deployment and Better Auth accounts as the Nuxt app and requires Rust 1.100+.
+
+```sh
+./desktop/scripts/sync-env.sh   # builds desktop/.env from .env.local
+cd desktop
+cargo run
+```
+
+See [desktop/README.md](./desktop/README.md) for native auth, feature scope,
+and verification steps, and [desktop/AGENTS.md](./desktop/AGENTS.md) for
+working rules. Run `cargo fmt --check`,
+`cargo clippy --all-targets -- -D warnings`, and `cargo test` from `desktop/`
+before committing Rust changes.
 
 ## Scripts
 

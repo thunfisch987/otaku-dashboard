@@ -1,0 +1,881 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, Context, FontWeight, IntoElement, Render, Subscription, Window, div, img, px,
+};
+
+use crate::core::CoreResult;
+use crate::core::config::Config;
+use crate::core::convex::ConvexClient;
+use crate::core::models::AuthUser;
+use crate::pages::dashboard::DashboardState;
+use crate::pages::forms::FormsState;
+use crate::pages::inventory::InventoryState;
+use crate::pages::pos::PosState;
+use crate::pages::sales::SalesState;
+use crate::ui::theme::*;
+use crate::ui::widgets::*;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Dashboard,
+    Inventory,
+    Pos,
+    Sales,
+    Forms,
+}
+
+impl Page {
+    pub fn number(self) -> &'static str {
+        match self {
+            Page::Dashboard => "01",
+            Page::Inventory => "02",
+            Page::Pos => "03",
+            Page::Sales => "04",
+            Page::Forms => "05",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AuthState {
+    Checking,
+    SignedOut,
+    SignedIn,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LoginBusy {
+    Dev,
+    Google,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    Success,
+    Warning,
+    Error,
+}
+
+impl NoticeKind {
+    pub fn class(self) -> &'static str {
+        match self {
+            NoticeKind::Success => "success",
+            NoticeKind::Warning => "warning",
+            NoticeKind::Error => "error",
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ToastMessage {
+    pub seq: u64,
+    pub message: String,
+    pub kind: NoticeKind,
+}
+
+pub struct AppRoot {
+    pub config: Config,
+    pub client: Arc<ConvexClient>,
+    pub auth: AuthState,
+    pub user: Option<AuthUser>,
+    pub login_busy: Option<LoginBusy>,
+    pub login_cancel: Option<Arc<AtomicBool>>,
+    pub login_error: Option<String>,
+    pub page: Page,
+    pub toast: Option<ToastMessage>,
+    pub toast_seq: u64,
+    pub dashboard: DashboardState,
+    pub inventory: InventoryState,
+    pub pos: PosState,
+    pub sales: SalesState,
+    pub forms: FormsState,
+    pub _page_subs: Vec<Subscription>,
+    pub _modal_subs: Vec<Subscription>,
+}
+
+impl AppRoot {
+    pub fn new(config: Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let client = Arc::new(ConvexClient::new(config.clone()).expect("HTTP client"));
+        let has_saved_session =
+            crate::core::session_store::load_cookie(&config.session_file()).is_some();
+        let inventory = InventoryState::new(cx, window);
+        let sales = SalesState::new(cx, window);
+        let page_subs = vec![
+            crate::ui::input::subscribe_input(cx, &inventory.search),
+            crate::ui::input::subscribe_input(cx, &inventory.pricing_regular),
+            crate::ui::input::subscribe_input(cx, &inventory.pricing_helper),
+            crate::ui::input::subscribe_input(cx, &sales.day_input),
+        ];
+        let mut root = Self {
+            config,
+            client,
+            auth: if has_saved_session {
+                AuthState::Checking
+            } else {
+                AuthState::SignedOut
+            },
+            user: None,
+            login_busy: None,
+            login_cancel: None,
+            login_error: None,
+            page: Page::Dashboard,
+            toast: None,
+            toast_seq: 0,
+            dashboard: DashboardState::default(),
+            inventory,
+            pos: PosState::new(),
+            sales,
+            forms: FormsState::default(),
+            _page_subs: page_subs,
+            _modal_subs: Vec::new(),
+        };
+        if has_saved_session {
+            root.restore_saved_session(cx);
+        }
+        root.start_poll_loop(cx);
+        root
+    }
+
+    // ---------- task helpers ----------
+
+    pub fn spawn_task<T: Send + 'static>(
+        cx: &mut Context<Self>,
+        work: impl FnOnce() -> CoreResult<T> + Send + 'static,
+        then: impl FnOnce(&mut Self, CoreResult<T>, &mut Context<Self>) + 'static,
+    ) {
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move { work() }).await;
+            let _ = this.update(cx, |this, cx| {
+                then(this, result, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn on_auth_expired(&mut self, cx: &mut Context<Self>) {
+        self.auth = AuthState::SignedOut;
+        self.user = None;
+        self.login_busy = None;
+        self.login_cancel = None;
+        self.login_error = Some("Your session ended. Sign in again.".to_string());
+        self.toast = None;
+        cx.notify();
+    }
+
+    pub fn notify(&mut self, message: impl Into<String>, kind: NoticeKind, cx: &mut Context<Self>) {
+        self.toast_seq += 1;
+        let seq = self.toast_seq;
+        self.toast = Some(ToastMessage {
+            seq,
+            message: message.into(),
+            kind,
+        });
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.toast.as_ref().is_some_and(|toast| toast.seq == seq) {
+                    this.toast = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    // ---------- session ----------
+
+    fn restore_saved_session(&mut self, cx: &mut Context<Self>) {
+        let client = self.client.clone();
+        Self::spawn_task(
+            cx,
+            move || client.restore_session(),
+            |this, result, cx| match result {
+                Ok(Some(user)) => this.enter_signed_in(user, cx),
+                Ok(None) => {
+                    this.auth = AuthState::SignedOut;
+                    this.user = None;
+                    this.login_busy = None;
+                    this.login_cancel = None;
+                }
+                Err(error) => {
+                    this.auth = AuthState::SignedOut;
+                    this.user = None;
+                    this.login_busy = None;
+                    this.login_cancel = None;
+                    this.login_error = Some(error.message);
+                }
+            },
+        );
+    }
+
+    pub fn enter_signed_in(&mut self, user: AuthUser, cx: &mut Context<Self>) {
+        self.user = Some(user);
+        self.auth = AuthState::SignedIn;
+        self.login_busy = None;
+        self.login_cancel = None;
+        self.login_error = None;
+        self.page = Page::Dashboard;
+        self.dashboard = DashboardState::default();
+        self.inventory.products.clear();
+        self.inventory.pricing = None;
+        self.inventory.impact = None;
+        self.inventory.loaded_once = false;
+        self.inventory.loading = false;
+        self.inventory.error = None;
+        self.inventory.selected.clear();
+        self.inventory.modal = None;
+        self.inventory.pricing_open = false;
+        self.pos = PosState::new();
+        self.sales.sales.clear();
+        self.sales.loaded_once = false;
+        self.sales.loading = false;
+        self.sales.error = None;
+        self.sales.pending_revert = None;
+        self.sales.request_seq = self.sales.request_seq.wrapping_add(1);
+        self.forms = FormsState::default();
+        self._modal_subs.clear();
+        self.load_dashboard(cx, false);
+    }
+
+    pub fn login_dev(&mut self, _: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.login_busy.is_some() {
+            return;
+        }
+        self.login_busy = Some(LoginBusy::Dev);
+        self.login_cancel = None;
+        self.login_error = None;
+        cx.notify();
+        let client = self.client.clone();
+        Self::spawn_task(
+            cx,
+            move || client.dev_sign_in(),
+            |this, result, cx| {
+                this.login_busy = None;
+                this.login_cancel = None;
+                match result {
+                    Ok(user) => this.enter_signed_in(user, cx),
+                    Err(error) => {
+                        this.login_error = Some(error.message);
+                        this.auth = AuthState::SignedOut;
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn login_google(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.login_busy.is_some() {
+            return;
+        }
+        self.login_busy = Some(LoginBusy::Google);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.login_cancel = Some(cancel.clone());
+        self.login_error = None;
+        cx.notify();
+        let client = self.client.clone();
+        Self::spawn_task(
+            cx,
+            move || client.google_native_login(&cancel),
+            |this, result, cx| {
+                this.login_busy = None;
+                this.login_cancel = None;
+                match result {
+                    Ok(user) => this.enter_signed_in(user, cx),
+                    Err(error) => {
+                        this.auth = AuthState::SignedOut;
+                        if error.message == "Google sign-in cancelled." {
+                            this.login_error = None;
+                            this.notify("Google sign-in cancelled.", NoticeKind::Warning, cx);
+                        } else {
+                            this.login_error = Some(error.message);
+                        }
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn cancel_login(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(cancel) = &self.login_cancel {
+            cancel.store(true, Ordering::Relaxed);
+            cx.notify();
+        }
+    }
+
+    pub fn logout(&mut self, _: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.pos.checking_out {
+            self.notify(
+                "Wait for the checkout request to finish before signing out.",
+                NoticeKind::Warning,
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        let cookie = self.client.take_session_and_clear_local();
+        let client = self.client.clone();
+        Self::spawn_task(
+            cx,
+            move || {
+                client.remote_sign_out(cookie.as_deref());
+                Ok(())
+            },
+            |_, _, _| {},
+        );
+        self.auth = AuthState::SignedOut;
+        self.user = None;
+        self.login_busy = None;
+        self.login_cancel = None;
+        self.login_error = None;
+        self.dashboard = DashboardState::default();
+        self.inventory.modal = None;
+        self.pos = PosState::new();
+        self.sales.sales.clear();
+        self.sales.loaded_once = false;
+        self.sales.loading = false;
+        self.sales.error = None;
+        self.sales.pending_revert = None;
+        self.sales.request_seq = self.sales.request_seq.wrapping_add(1);
+        self.forms = FormsState::default();
+        self._modal_subs.clear();
+        cx.notify();
+    }
+
+    // ---------- navigation & polling ----------
+
+    pub fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.auth != AuthState::SignedIn {
+            return;
+        }
+        self.inventory.modal = None;
+        self.pos.confirm_quote = None;
+        self.sales.pending_revert = None;
+        self.forms.builder = None;
+        self.forms.pending_remove = None;
+        self._modal_subs.clear();
+        self.page = page;
+        cx.notify();
+        match page {
+            Page::Dashboard => self.load_dashboard(cx, false),
+            Page::Inventory => self.load_inventory(cx, false),
+            Page::Pos => self.load_pos(cx, false),
+            Page::Sales => self.load_sales(cx, false),
+            Page::Forms => {
+                self.load_forms(cx, false);
+                if self.forms.selected_form_id.is_some() {
+                    self.load_review(cx, false);
+                }
+            }
+        }
+    }
+
+    fn start_poll_loop(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+                let alive = this.update(cx, |this, cx| {
+                    if this.auth == AuthState::SignedIn && this.login_busy.is_none() {
+                        match this.page {
+                            Page::Dashboard => this.load_dashboard(cx, true),
+                            Page::Inventory => {
+                                if this.inventory.modal.is_none() {
+                                    this.load_inventory(cx, true);
+                                }
+                            }
+                            Page::Pos => {
+                                if this.pos.confirm_quote.is_none() {
+                                    this.load_pos(cx, true);
+                                }
+                            }
+                            Page::Sales => {
+                                if this.sales.pending_revert.is_none() {
+                                    this.load_sales(cx, true);
+                                }
+                            }
+                            Page::Forms => {
+                                if this.forms.builder.is_none()
+                                    && this.forms.pending_remove.is_none()
+                                {
+                                    this.load_forms(cx, true);
+                                }
+                            }
+                        }
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    // ---------- rendering ----------
+
+    fn render_login(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let busy_dev = self.login_busy == Some(LoginBusy::Dev);
+        let busy_google = self.login_busy == Some(LoginBusy::Google);
+        let any_busy = self.login_busy.is_some();
+
+        let mut card = ticket().w(px(470.)).p(px(28.)).gap(px(14.)).child(
+            div()
+                .font_family(MONO)
+                .text_size(px(12.))
+                .text_color(red())
+                .child("OPERATOR ACCESS"),
+        );
+        card = card
+            .child(bold_text("Clock in.", 34., ink()))
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .text_color(ink_2())
+                    .child("Sign in to the same shared ledger used by the other clients. Changes save straight to Convex."),
+            );
+
+        if let Some(error) = &self.login_error {
+            card = card.child(banner("error", "Sign-in problem", Some(error)));
+        }
+
+        let mut google_btn = button(
+            "login-google",
+            "Continue with Google",
+            BtnKind::Ink,
+            BtnSize::Lg,
+        )
+        .w_full()
+        .on_click(cx.listener(Self::login_google));
+        if any_busy {
+            google_btn = google_btn.opacity(0.55);
+        }
+        card = card.child(google_btn);
+
+        if self.config.dev_login_available() {
+            let label = if busy_dev {
+                "Signing in as dev operator…".to_string()
+            } else {
+                format!(
+                    "Continue as dev operator ({})",
+                    self.config.dev_email().unwrap_or("dev")
+                )
+            };
+            let mut dev_btn = button("login-dev", label, BtnKind::Yellow, BtnSize::Lg)
+                .w_full()
+                .on_click(cx.listener(Self::login_dev));
+            if any_busy {
+                dev_btn = dev_btn.opacity(0.55);
+            }
+            card = card.child(dev_btn);
+        }
+
+        if busy_google {
+            card = card
+                .child(banner(
+                    "info",
+                    "Waiting for your browser…",
+                    Some("Finish signing in with Google in the browser window that just opened. This app is listening for the one-time sign-in callback."),
+                ))
+                .child(
+                    button(
+                        "login-cancel-google",
+                        "Cancel Google sign-in",
+                        BtnKind::Ghost,
+                        BtnSize::Md,
+                    )
+                    .w_full()
+                    .on_click(cx.listener(Self::cancel_login)),
+                );
+        }
+
+        card = card
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(muted())
+                    .child(format!(
+                        "Ledger: {}  ·  Callback: {}",
+                        self.config.convex_host(),
+                        self.config.google_callback_host()
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(muted())
+                    .child("Google uses your system browser and needs the callback URL to be a trusted origin on the Convex auth deployment. Dev login is local only."),
+            );
+
+        div()
+            .size_full()
+            .flex()
+            .flex_row()
+            .gap(px(28.))
+            .items_center()
+            .justify_center()
+            .p(px(32.))
+            // Left poster
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .justify_between()
+                    .w(px(520.))
+                    .h(px(560.))
+                    .p(px(32.))
+                    .bg(red())
+                    .border_1()
+                    .border_color(ink())
+                    .rounded(px(18.))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(14.))
+                            .child(
+                                div()
+                                    .font_family(MONO)
+                                    .text_size(px(12.))
+                                    .text_color(paper_2())
+                                    .child("ANITORIA TRIER · EVENT OPS"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(bold_text("OTAKU", 66., paper_2()))
+                                    .child(bold_text("DASHBOARD", 60., yellow())),
+                            )
+                            .child(
+                                div()
+                                    .max_w(px(330.))
+                                    .text_size(px(16.))
+                                    .text_color(paper_2())
+                                    .child("Stock, counter sales, and preorder prep for event day — one native app on the shared ledger."),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(14.))
+                            .child(
+                                img(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/logo-192.png")))
+                                    .size(px(110.))
+                                    .rounded(px(20.))
+                                    .border_1()
+                                    .border_color(ink()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap(px(8.))
+                                    .child(badge("SELL", yellow(), ink()))
+                                    .child(badge("COUNT", ink(), paper_2()))
+                                    .child(badge("PACK", paper_2(), ink()))
+                                    .child(badge("REPEAT", blue(), white())),
+                            ),
+                    ),
+            )
+            .child(card)
+            .into_any_element()
+    }
+
+    fn render_top_strip(&self) -> AnyElement {
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .h(px(26.))
+            .px(px(18.))
+            .bg(ink())
+            .font_family(MONO)
+            .text_size(px(10.))
+            .text_color(paper_2())
+            .child("OTAKU DASHBOARD   ·   EVENT OPERATIONS LEDGER   ·   ANITORIA TRIER")
+            .child(format!(
+                "NATIVE DESKTOP   ·   {}",
+                self.config.convex_host().to_uppercase()
+            ))
+            .into_any_element()
+    }
+
+    fn render_header(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let pages = [
+            (Page::Dashboard, "Overview"),
+            (Page::Pos, "Point of Sale"),
+            (Page::Inventory, "Inventory"),
+            (Page::Sales, "Sales"),
+            (Page::Forms, "Preorders"),
+        ];
+        let mut nav = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(4.))
+            .ml(px(14.));
+        for (page, label) in pages {
+            let active = self.page == page;
+            let item = div()
+                .id(format!("nav-{}", page.number()))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .h(px(36.))
+                .px(px(12.))
+                .rounded(px(999.))
+                .border_1()
+                .border_color(if active {
+                    ink()
+                } else {
+                    paper_2().opacity(0.0)
+                })
+                .bg(if active {
+                    ink()
+                } else {
+                    paper_2().opacity(0.0)
+                })
+                .text_color(if active { paper_2() } else { ink() })
+                .font_family(SANS)
+                .font_weight(BOLD)
+                .text_size(px(13.))
+                .cursor_pointer()
+                .hover(move |style| {
+                    if active {
+                        style
+                    } else {
+                        style.bg(yellow_soft())
+                    }
+                })
+                .child(
+                    div()
+                        .font_family(MONO)
+                        .text_size(px(10.))
+                        .opacity(0.7)
+                        .child(page.number()),
+                )
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)));
+            nav = nav.child(item);
+        }
+
+        let user = self.user.clone();
+        let initials = user
+            .as_ref()
+            .map(|u| crate::core::format::initials(&u.display_name()))
+            .unwrap_or_else(|| "OP".to_string());
+        let name = user
+            .as_ref()
+            .map(|u| u.display_name())
+            .unwrap_or_else(|| "Operator".to_string());
+
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .flex_none()
+            .child(self.render_top_strip())
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w_full()
+                    .h(px(68.))
+                    .px(px(20.))
+                    .bg(paper_2())
+                    .border_b_1()
+                    .border_color(ink())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(
+                                img(PathBuf::from(concat!(
+                                    env!("CARGO_MANIFEST_DIR"),
+                                    "/assets/logo-192.png"
+                                )))
+                                .size(px(42.))
+                                .rounded(px(999.))
+                                .border_1()
+                                .border_color(ink()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .font_family(SANS)
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_size(px(18.))
+                                            .text_color(ink())
+                                            .child("OTAKU DASHBOARD"),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(MONO)
+                                            .text_size(px(9.))
+                                            .text_color(red())
+                                            .child("EVENT OPERATIONS LEDGER"),
+                                    ),
+                            ),
+                    )
+                    .child(nav)
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .h(px(34.))
+                                    .px(px(10.))
+                                    .bg(paper())
+                                    .border_1()
+                                    .border_color(ink())
+                                    .rounded(px(999.))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .size(px(24.))
+                                            .rounded(px(999.))
+                                            .bg(yellow())
+                                            .border_1()
+                                            .border_color(ink())
+                                            .font_family(MONO)
+                                            .text_size(px(10.))
+                                            .text_color(ink())
+                                            .child(initials),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(SANS)
+                                            .font_weight(BOLD)
+                                            .text_size(px(13.))
+                                            .text_color(ink())
+                                            .child(name),
+                                    ),
+                            )
+                            .child(
+                                button("logout", "Sign out", BtnKind::Ghost, BtnSize::Sm)
+                                    .on_click(cx.listener(Self::logout)),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_toast(&self, toast: ToastMessage) -> AnyElement {
+        let bg = match toast.kind {
+            NoticeKind::Error => red_2(),
+            NoticeKind::Success => green(),
+            NoticeKind::Warning => yellow(),
+        };
+        let fg = if toast.kind == NoticeKind::Warning {
+            ink()
+        } else {
+            white()
+        };
+        div()
+            .absolute()
+            .right(px(22.))
+            .bottom(px(22.))
+            .max_w(px(430.))
+            .px(px(14.))
+            .py(px(10.))
+            .bg(bg)
+            .text_color(fg)
+            .border_1()
+            .border_color(ink())
+            .rounded(px(10.))
+            .font_family(SANS)
+            .font_weight(BOLD)
+            .text_size(px(13.))
+            .child(toast.message)
+            .into_any_element()
+    }
+}
+
+impl Render for AppRoot {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut root = div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .font_family(SANS)
+            .text_color(ink())
+            .bg(paper())
+            .overflow_hidden();
+
+        match self.auth {
+            AuthState::Checking => {
+                root = root.child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .font_family(MONO)
+                        .text_size(px(14.))
+                        .text_color(ink_2())
+                        .child("Checking your saved session…"),
+                );
+            }
+            AuthState::SignedOut => {
+                root = root.child(self.render_login(cx));
+            }
+            AuthState::SignedIn => {
+                root = root.child(self.render_header(cx));
+                let page = match self.page {
+                    Page::Dashboard => crate::pages::dashboard::render_dashboard(self, cx),
+                    Page::Inventory => crate::pages::inventory::render_inventory(self, cx),
+                    Page::Pos => crate::pages::pos::render_pos(self, cx),
+                    Page::Sales => crate::pages::sales::render_sales(self, cx),
+                    Page::Forms => crate::pages::forms::render_forms(self, cx),
+                };
+                root = root.child(div().flex_1().min_h(px(0.)).w_full().child(page));
+            }
+        }
+
+        if let Some(toast) = self.toast.clone() {
+            root = root.child(self.render_toast(toast));
+        }
+
+        root
+    }
+}

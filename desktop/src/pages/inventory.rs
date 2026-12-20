@@ -1,0 +1,2246 @@
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, Context, Entity, IntoElement, ParentElement, Rgba, Stateful, Styled, Window, div,
+    px, rgb,
+};
+use serde_json::{Value, json};
+
+use crate::app::{AppRoot, NoticeKind};
+use crate::core::export::write_csv;
+use crate::core::format::{
+    category_label, cents_from_amount, csv_row, eur, eur_opt, money_input, now_ms,
+    parse_money_cents, parse_optional_money_cents, today_input,
+};
+use crate::core::models::{OnigiriImpact, OnigiriPricing, Product};
+use crate::core::{CoreError, CoreResult};
+use crate::ui::input::{TextInput, input_view, new_input, subscribe_input};
+use crate::ui::theme::*;
+use crate::ui::widgets::*;
+use gpui_kit::component::scroll::ScrollableElement as _;
+
+type InventoryLoadResult = (
+    Vec<Product>,
+    CoreResult<Option<OnigiriPricing>>,
+    CoreResult<OnigiriImpact>,
+);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InventorySort {
+    NameAsc,
+    PriceAsc,
+    PriceDesc,
+    StockAsc,
+    StockDesc,
+}
+
+impl InventorySort {
+    fn label(self) -> &'static str {
+        match self {
+            InventorySort::NameAsc => "Name A–Z",
+            InventorySort::PriceAsc => "Price low–high",
+            InventorySort::PriceDesc => "Price high–low",
+            InventorySort::StockAsc => "Stock low–high",
+            InventorySort::StockDesc => "Stock high–low",
+        }
+    }
+    fn next(self) -> Self {
+        match self {
+            InventorySort::NameAsc => InventorySort::PriceAsc,
+            InventorySort::PriceAsc => InventorySort::PriceDesc,
+            InventorySort::PriceDesc => InventorySort::StockAsc,
+            InventorySort::StockAsc => InventorySort::StockDesc,
+            InventorySort::StockDesc => InventorySort::NameAsc,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ProductFormInputs {
+    pub name: Entity<TextInput>,
+    pub price: Entity<TextInput>,
+    pub helper: Entity<TextInput>,
+    pub supply: Entity<TextInput>,
+    pub amount: Entity<TextInput>,
+    pub picture: Entity<TextInput>,
+    pub category: String,
+    pub supplier: String,
+    pub saving: bool,
+    pub error: Option<String>,
+}
+
+pub enum InventoryModal {
+    Create(ProductFormInputs),
+    Edit {
+        id: String,
+        updated_at: i64,
+        form: ProductFormInputs,
+    },
+    Delete {
+        id: String,
+        name: String,
+        amount: i64,
+        busy: bool,
+        error: Option<String>,
+    },
+    BulkDelete {
+        ids: Vec<String>,
+        items: Vec<(String, i64)>,
+        busy: bool,
+        error: Option<String>,
+    },
+}
+
+pub struct InventoryState {
+    pub products: Vec<Product>,
+    pub pricing: Option<OnigiriPricing>,
+    pub impact: Option<OnigiriImpact>,
+    pub loading: bool,
+    pub loaded_once: bool,
+    pub error: Option<String>,
+    pub pricing_error: Option<String>,
+    pub search: Entity<TextInput>,
+    pub pricing_regular: Entity<TextInput>,
+    pub pricing_helper: Entity<TextInput>,
+    pub pricing_open: bool,
+    pub pricing_saving: bool,
+    pub pricing_error_inline: Option<String>,
+    pub supplier_filter: String,
+    pub category_filter: String,
+    pub stock_filter: String,
+    pub sort: InventorySort,
+    pub selected: Vec<String>,
+    pub modal: Option<InventoryModal>,
+}
+
+impl InventoryState {
+    pub fn new(cx: &mut Context<AppRoot>, window: &mut Window) -> Self {
+        let search = new_input(cx, window, "Search products…", "");
+        let pricing_regular = new_input(cx, window, "e.g. 3,00", "");
+        let pricing_helper = new_input(cx, window, "Use regular price", "");
+        Self {
+            products: Vec::new(),
+            pricing: None,
+            impact: None,
+            loading: false,
+            loaded_once: false,
+            error: None,
+            pricing_error: None,
+            search,
+            pricing_regular,
+            pricing_helper,
+            pricing_open: false,
+            pricing_saving: false,
+            pricing_error_inline: None,
+            supplier_filter: "all".to_string(),
+            category_filter: "all".to_string(),
+            stock_filter: "all".to_string(),
+            sort: InventorySort::NameAsc,
+            selected: Vec::new(),
+            modal: None,
+        }
+    }
+
+    fn has_active_filters(&self, search: &str) -> bool {
+        !search.trim().is_empty()
+            || self.supplier_filter != "all"
+            || self.category_filter != "all"
+            || self.stock_filter != "all"
+    }
+}
+
+impl AppRoot {
+    pub(crate) fn modal_input(
+        &mut self,
+        cx: &mut Context<Self>,
+        window: &mut Window,
+        placeholder: &str,
+        initial: &str,
+    ) -> Entity<TextInput> {
+        let input = new_input(cx, window, placeholder, initial);
+        self._modal_subs.push(subscribe_input(cx, &input));
+        input
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new_product_form(
+        &mut self,
+        cx: &mut Context<Self>,
+        window: &mut Window,
+        category: &str,
+        price: &str,
+        helper: &str,
+        supply: &str,
+        amount: &str,
+        picture: &str,
+    ) -> ProductFormInputs {
+        ProductFormInputs {
+            name: self.modal_input(cx, window, "e.g. Salmon Onigiri", ""),
+            price: self.modal_input(cx, window, "0,00", price),
+            helper: self.modal_input(cx, window, "Use regular price", helper),
+            supply: self.modal_input(cx, window, "Optional", supply),
+            amount: self.modal_input(cx, window, "0", amount),
+            picture: self.modal_input(cx, window, "https://… (optional)", picture),
+            category: category.to_string(),
+            supplier: "Otaku".to_string(),
+            saving: false,
+            error: None,
+        }
+    }
+
+    pub fn load_inventory(&mut self, cx: &mut Context<Self>, silent: bool) {
+        if self.inventory.loading {
+            return;
+        }
+        self.inventory.loading = true;
+        if !silent {
+            self.inventory.error = None;
+        }
+        cx.notify();
+        let client = self.client.clone();
+        Self::spawn_task(
+            cx,
+            move || -> CoreResult<InventoryLoadResult> {
+                let products = client.fetch_all_products(false)?;
+                let pricing = client.fetch_onigiri_pricing();
+                let impact = client.fetch_pricing_impact(now_ms());
+                Ok((products, pricing, impact))
+            },
+            |this, result, cx| {
+                this.inventory.loading = false;
+                match result {
+                    Ok((products, pricing, impact)) => {
+                        let existing: std::collections::HashSet<String> =
+                            products.iter().map(|p| p.id.clone()).collect();
+                        this.inventory.selected.retain(|id| existing.contains(id));
+                        this.inventory.products = products;
+                        this.inventory.loaded_once = true;
+                        this.inventory.error = None;
+                        match pricing {
+                            Ok(pricing) => {
+                                this.inventory.pricing = pricing;
+                                this.inventory.pricing_error = None;
+                            }
+                            Err(error) => {
+                                this.inventory.pricing_error = Some(error.message);
+                            }
+                        }
+                        this.inventory.impact = impact.ok();
+                    }
+                    Err(error) => {
+                        if error.is_auth() {
+                            this.on_auth_expired(cx);
+                        } else {
+                            this.inventory.error = Some(error.message);
+                        }
+                    }
+                }
+            },
+        );
+    }
+
+    // ---------- modal openers ----------
+
+    pub fn inv_open_create(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let form = self.new_product_form(cx, window, "other", "", "", "", "0", "");
+        let focus = form.name.clone();
+        self.inventory.modal = Some(InventoryModal::Create(form));
+        cx.notify();
+        focus.update(cx, |state, cx| state.focus(window, cx));
+    }
+
+    pub fn inv_edit_modal_from_product(
+        &mut self,
+        product: &Product,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let form = self.new_product_form(
+            cx,
+            window,
+            &product.category,
+            &money_input(product.price),
+            &product.helper_price.map(money_input).unwrap_or_default(),
+            &product.supply_cost.map(money_input).unwrap_or_default(),
+            &product.amount.to_string(),
+            product.picture.as_deref().unwrap_or(""),
+        );
+        let name_input = form.name.clone();
+        name_input.update(cx, |input, cx| {
+            input.set_value(product.productname.clone(), window, cx)
+        });
+        self.inventory.modal = Some(InventoryModal::Edit {
+            id: product.id.clone(),
+            updated_at: product.updated_at.round() as i64,
+            form,
+        });
+        cx.notify();
+        name_input.update(cx, |state, cx| state.focus(window, cx));
+    }
+
+    pub fn inv_edit_selected(
+        &mut self,
+        product: &Product,
+        _: &gpui_kit::ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.inv_edit_modal_from_product(product, window, cx);
+    }
+
+    pub fn inv_delete_from_product(
+        &mut self,
+        product: &Product,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.inventory.modal = Some(InventoryModal::Delete {
+            id: product.id.clone(),
+            name: product.productname.clone(),
+            amount: product.amount,
+            busy: false,
+            error: None,
+        });
+        cx.notify();
+    }
+
+    pub fn inv_open_bulk_delete(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut ids = Vec::new();
+        let mut items = Vec::new();
+        for id in &self.inventory.selected {
+            if let Some(product) = self.inventory.products.iter().find(|p| &p.id == id) {
+                ids.push(product.id.clone());
+                items.push((product.productname.clone(), product.amount));
+            }
+        }
+        if ids.is_empty() {
+            return;
+        }
+        self.inventory.modal = Some(InventoryModal::BulkDelete {
+            ids,
+            items,
+            busy: false,
+            error: None,
+        });
+        cx.notify();
+    }
+
+    pub fn inv_close_modal(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.inventory.modal = None;
+        self._modal_subs.clear();
+        cx.notify();
+    }
+
+    pub fn inv_modal_force_close(&mut self, cx: &mut Context<Self>) {
+        self.inventory.modal = None;
+        self._modal_subs.clear();
+        cx.notify();
+    }
+
+    // ---------- modal interactions ----------
+
+    pub fn inv_modal_set_category(&mut self, category: &str, cx: &mut Context<Self>) {
+        if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
+            self.inventory.modal.as_mut()
+        {
+            form.category = category.to_string();
+            form.error = None;
+            cx.notify();
+        }
+    }
+
+    pub fn inv_modal_set_supplier(&mut self, supplier: &str, cx: &mut Context<Self>) {
+        if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
+            self.inventory.modal.as_mut()
+        {
+            form.supplier = supplier.to_string();
+            cx.notify();
+        }
+    }
+
+    pub fn inv_save_product(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        enum Mode {
+            Create,
+            Edit { id: String, updated_at: i64 },
+        }
+        let Some(modal) = self.inventory.modal.as_ref() else {
+            return;
+        };
+        let (
+            mode,
+            name,
+            price_raw,
+            helper_raw,
+            supply_raw,
+            amount_raw,
+            picture,
+            category,
+            supplier,
+        ) = match modal {
+            InventoryModal::Create(form) => (
+                Mode::Create,
+                form.name.read(cx).value().trim().to_string(),
+                form.price.read(cx).value(),
+                form.helper.read(cx).value(),
+                form.supply.read(cx).value(),
+                form.amount.read(cx).value(),
+                form.picture.read(cx).value().trim().to_string(),
+                form.category.clone(),
+                form.supplier.clone(),
+            ),
+            InventoryModal::Edit {
+                id,
+                updated_at,
+                form,
+            } => (
+                Mode::Edit {
+                    id: id.clone(),
+                    updated_at: *updated_at,
+                },
+                form.name.read(cx).value().trim().to_string(),
+                form.price.read(cx).value(),
+                form.helper.read(cx).value(),
+                form.supply.read(cx).value(),
+                form.amount.read(cx).value(),
+                form.picture.read(cx).value().trim().to_string(),
+                form.category.clone(),
+                form.supplier.clone(),
+            ),
+            _ => return,
+        };
+
+        let set_error = |this: &mut Self, message: String, cx: &mut Context<Self>| {
+            if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
+                this.inventory.modal.as_mut()
+            {
+                form.saving = false;
+                form.error = Some(message);
+                cx.notify();
+            }
+        };
+
+        let is_edit = matches!(mode, Mode::Edit { .. });
+        // Client-side validation matching the server's rules.
+        if name.is_empty() {
+            return set_error(self, "Enter a product name.".to_string(), cx);
+        }
+        if name.chars().count() > 200 {
+            return set_error(
+                self,
+                "Product name must be at most 200 characters.".to_string(),
+                cx,
+            );
+        }
+        if !matches!(category.as_str(), "onigiri" | "food" | "snacks" | "other") {
+            return set_error(self, "Choose a valid category.".to_string(), cx);
+        }
+        if !matches!(supplier.as_str(), "HDJ" | "Otaku") {
+            return set_error(self, "Choose a valid supplier.".to_string(), cx);
+        }
+        let Ok(amount) = amount_raw.trim().parse::<i64>() else {
+            return set_error(
+                self,
+                "Stock quantity must be a whole number (0 or more).".to_string(),
+                cx,
+            );
+        };
+        if !(0..=1_000_000).contains(&amount) {
+            return set_error(
+                self,
+                "Stock quantity must be between 0 and 1,000,000.".to_string(),
+                cx,
+            );
+        }
+        if !picture.is_empty() && !picture.starts_with("https://") {
+            return set_error(
+                self,
+                "Image URL must start with https:// or stay empty.".to_string(),
+                cx,
+            );
+        }
+        if category == "onigiri"
+            && self.inventory.pricing.is_none()
+            && self.inventory.pricing_error.is_some()
+        {
+            return set_error(
+                self,
+                "Shared Onigiri prices could not be loaded. Refresh inventory and try again before saving an Onigiri product."
+                    .to_string(),
+                cx,
+            );
+        }
+        let shared_onigiri = category == "onigiri" && self.inventory.pricing.is_some();
+        let mut price_cents = 0i64;
+        let mut helper_cents: Option<i64> = None;
+        if !shared_onigiri {
+            match parse_money_cents(&price_raw) {
+                Ok(cents) => price_cents = cents,
+                Err(message) => return set_error(self, message, cx),
+            }
+            if category == "onigiri" && price_cents < 1 {
+                return set_error(
+                    self,
+                    "Onigiri regular price must be above 0,00 €.".to_string(),
+                    cx,
+                );
+            }
+            match parse_optional_money_cents(&helper_raw) {
+                Ok(helper) => {
+                    if let Some(helper) = helper
+                        && helper > price_cents
+                    {
+                        return set_error(
+                            self,
+                            "Helper price cannot be higher than the regular price.".to_string(),
+                            cx,
+                        );
+                    }
+                    helper_cents = helper;
+                }
+                Err(message) => return set_error(self, message, cx),
+            }
+        }
+        let supply_cents = match parse_optional_money_cents(&supply_raw) {
+            Ok(value) => value,
+            Err(message) => return set_error(self, message, cx),
+        };
+
+        let mut args = json!({
+            "productname": name,
+            "category": category,
+            "supplier": supplier,
+            "amount": amount,
+            "picture": picture,
+        });
+        if !shared_onigiri {
+            args["price"] = json!(price_cents as f64 / 100.0);
+        } else if !is_edit {
+            args["price"] = json!(0.0);
+        }
+        if let Mode::Edit { id, .. } = &mode {
+            args["id"] = json!(id);
+        }
+        if !shared_onigiri {
+            if let Some(cents) = helper_cents {
+                args["helperPrice"] = json!(cents as f64 / 100.0);
+            } else if is_edit {
+                args["helperPrice"] = json!(null);
+            }
+        }
+        if let Some(cents) = supply_cents {
+            args["supplyCost"] = json!(cents as f64 / 100.0);
+        } else if is_edit {
+            args["supplyCost"] = json!(null);
+        }
+
+        if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
+            self.inventory.modal.as_mut()
+        {
+            if form.saving {
+                return;
+            }
+            form.saving = true;
+            form.error = None;
+        }
+        cx.notify();
+
+        let client = self.client.clone();
+        let product_name = name.clone();
+        // The Rust HTTP layer has no products:update precondition parameter in the
+        // shared Convex function, so the edit handler itself checks updatedAt first.
+        Self::spawn_task(
+            cx,
+            move || -> CoreResult<()> {
+                if let Mode::Edit { id, updated_at } = &mode {
+                    let current: Option<Product> =
+                        client.query("products:getById", json!({ "id": id }))?;
+                    match current {
+                        None => {
+                            return Err(CoreError::rejected(
+                                "That product no longer exists. Close the dialog and refresh the list.",
+                            ));
+                        }
+                        Some(product) if product.updated_at.round() as i64 != *updated_at => {
+                            return Err(CoreError::rejected(
+                                "This product changed while you were editing (for example, a sale or another operator changed its stock). Close the dialog, review the current row, and try again. Nothing was saved.",
+                            ));
+                        }
+                        Some(_) => {}
+                    }
+                    client.mutate::<Value>("products:update", args)?;
+                } else {
+                    client.mutate::<Value>("products:create", args)?;
+                }
+                Ok(())
+            },
+            move |this, result, cx| match result {
+                Ok(()) => {
+                    this.inv_modal_force_close(cx);
+                    let verb = if is_edit { "updated" } else { "created" };
+                    this.notify(
+                        format!("Product “{product_name}” {verb}."),
+                        NoticeKind::Success,
+                        cx,
+                    );
+                    this.load_inventory(cx, true);
+                }
+                Err(error) => {
+                    if error.is_auth() {
+                        this.on_auth_expired(cx);
+                    } else if let Some(InventoryModal::Create(form))
+                    | Some(InventoryModal::Edit { form, .. }) =
+                        this.inventory.modal.as_mut()
+                    {
+                        form.saving = false;
+                        form.error = Some(error.message);
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn inv_confirm_delete(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(modal) = self.inventory.modal.as_ref() else {
+            return;
+        };
+        let (id, name) = match modal {
+            InventoryModal::Delete {
+                id,
+                name,
+                busy,
+                error,
+                ..
+            } => {
+                if *busy {
+                    return;
+                }
+                let _ = error;
+                (id.clone(), name.clone())
+            }
+            _ => return,
+        };
+        if let Some(InventoryModal::Delete { busy, error, .. }) = self.inventory.modal.as_mut() {
+            *busy = true;
+            *error = None;
+        }
+        cx.notify();
+        let client = self.client.clone();
+        Self::spawn_task(
+            cx,
+            move || client.mutate::<Value>("products:remove", json!({ "id": id })),
+            move |this, result, cx| match result {
+                Ok(_) => {
+                    this.inv_modal_force_close(cx);
+                    this.notify(
+                        format!("Product “{name}” deleted."),
+                        NoticeKind::Success,
+                        cx,
+                    );
+                    this.load_inventory(cx, true);
+                }
+                Err(error) => {
+                    if error.is_auth() {
+                        this.on_auth_expired(cx);
+                    } else if let Some(InventoryModal::Delete {
+                        busy, error: err, ..
+                    }) = this.inventory.modal.as_mut()
+                    {
+                        *busy = false;
+                        *err = Some(error.message);
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn inv_confirm_bulk_delete(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(InventoryModal::BulkDelete { ids, busy, .. }) = self.inventory.modal.as_ref()
+        else {
+            return;
+        };
+        if *busy {
+            return;
+        }
+        let ids = ids.clone();
+        let count = ids.len();
+        if let Some(InventoryModal::BulkDelete { busy, error, .. }) = self.inventory.modal.as_mut()
+        {
+            *busy = true;
+            *error = None;
+        }
+        cx.notify();
+        let client = self.client.clone();
+        Self::spawn_task(
+            cx,
+            move || client.mutate::<Value>("products:removeMany", json!({ "ids": ids })),
+            move |this, result, cx| match result {
+                Ok(_) => {
+                    this.inventory.selected.clear();
+                    this.inv_modal_force_close(cx);
+                    this.notify(
+                        format!(
+                            "Deleted {count} selected {}.",
+                            if count == 1 { "product" } else { "products" }
+                        ),
+                        NoticeKind::Success,
+                        cx,
+                    );
+                    this.load_inventory(cx, true);
+                }
+                Err(error) => {
+                    if error.is_auth() {
+                        this.on_auth_expired(cx);
+                    } else if let Some(InventoryModal::BulkDelete {
+                        busy, error: err, ..
+                    }) = this.inventory.modal.as_mut()
+                    {
+                        *busy = false;
+                        *err = Some(error.message);
+                    }
+                }
+            },
+        );
+    }
+
+    // ---------- pricing ----------
+
+    pub fn inv_toggle_pricing(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.inventory.pricing_open = !self.inventory.pricing_open;
+        self.inventory.pricing_error_inline = None;
+        if self.inventory.pricing_open {
+            let (regular, helper) = match &self.inventory.pricing {
+                Some(pricing) => (
+                    money_input(pricing.price),
+                    pricing.helper_price.map(money_input).unwrap_or_default(),
+                ),
+                None => (String::new(), String::new()),
+            };
+            self.inventory
+                .pricing_regular
+                .update(cx, |input, cx| input.set_value(regular, window, cx));
+            self.inventory
+                .pricing_helper
+                .update(cx, |input, cx| input.set_value(helper, window, cx));
+            self.inventory
+                .pricing_regular
+                .update(cx, |state, cx| state.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    pub fn inv_save_pricing(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.inventory.pricing_saving {
+            return;
+        }
+        let regular_raw = self.inventory.pricing_regular.read(cx).value();
+        let helper_raw = self.inventory.pricing_helper.read(cx).value();
+        if regular_raw.trim().is_empty() {
+            self.inventory.pricing_error_inline =
+                Some("Enter a regular Onigiri price.".to_string());
+            cx.notify();
+            return;
+        }
+        let regular_cents = match parse_money_cents(&regular_raw) {
+            Ok(cents) => cents,
+            Err(message) => {
+                self.inventory.pricing_error_inline = Some(message);
+                cx.notify();
+                return;
+            }
+        };
+        if regular_cents < 1 {
+            self.inventory.pricing_error_inline =
+                Some("Onigiri regular price must be at least 0,01 €.".to_string());
+            cx.notify();
+            return;
+        }
+        let helper_cents = match parse_optional_money_cents(&helper_raw) {
+            Ok(value) => value,
+            Err(message) => {
+                self.inventory.pricing_error_inline = Some(message);
+                cx.notify();
+                return;
+            }
+        };
+        if let Some(helper) = helper_cents
+            && helper > regular_cents
+        {
+            self.inventory.pricing_error_inline =
+                Some("Helper price cannot be higher than the regular price.".to_string());
+            cx.notify();
+            return;
+        }
+        self.inventory.pricing_error_inline = None;
+        self.inventory.pricing_saving = true;
+        cx.notify();
+        let client = self.client.clone();
+        Self::spawn_task(
+            cx,
+            move || {
+                client.mutate::<Value>(
+                    "products:updateOnigiriPricing",
+                    json!({
+                        "price": regular_cents as f64 / 100.0,
+                        "helperPrice": helper_cents.map(|c| c as f64 / 100.0),
+                    }),
+                )
+            },
+            |this, result, cx| {
+                this.inventory.pricing_saving = false;
+                match result {
+                    Ok(_) => {
+                        this.inventory.pricing_open = false;
+                        this.notify(
+                            "Shared Onigiri prices saved — every Onigiri product now uses these prices.",
+                            NoticeKind::Success,
+                            cx,
+                        );
+                        this.load_inventory(cx, true);
+                    }
+                    Err(error) => {
+                        if error.is_auth() {
+                            this.on_auth_expired(cx);
+                        } else {
+                            this.inventory.pricing_error_inline = Some(error.message);
+                        }
+                    }
+                }
+            },
+        );
+    }
+
+    // ---------- filters, selection, export ----------
+
+    pub fn inv_set_supplier(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.inventory.supplier_filter = value.to_string();
+        cx.notify();
+    }
+    pub fn inv_set_category(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.inventory.category_filter = value.to_string();
+        cx.notify();
+    }
+    pub fn inv_set_stock(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.inventory.stock_filter = value.to_string();
+        cx.notify();
+    }
+    pub fn inv_cycle_sort(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.inventory.sort = self.inventory.sort.next();
+        cx.notify();
+    }
+    pub fn inv_clear_filters(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.inventory.supplier_filter = "all".to_string();
+        self.inventory.category_filter = "all".to_string();
+        self.inventory.stock_filter = "all".to_string();
+        self.inventory
+            .search
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+    }
+    pub fn inv_toggle_selected(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(pos) = self.inventory.selected.iter().position(|item| item == id) {
+            self.inventory.selected.remove(pos);
+        } else {
+            self.inventory.selected.push(id.to_string());
+        }
+        cx.notify();
+    }
+    pub fn inv_toggle_select_all(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let filtered: Vec<String> =
+            filtered_products(&self.inventory, &self.inventory.search.read(cx).value())
+                .iter()
+                .map(|p| p.id.clone())
+                .collect();
+        if filtered
+            .iter()
+            .all(|id| self.inventory.selected.contains(id))
+        {
+            for id in filtered {
+                self.inventory.selected.retain(|item| item != &id);
+            }
+        } else {
+            for id in filtered {
+                if !self.inventory.selected.contains(&id) {
+                    self.inventory.selected.push(id);
+                }
+            }
+        }
+        cx.notify();
+    }
+    pub fn inv_clear_selection(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.inventory.selected.clear();
+        cx.notify();
+    }
+
+    pub fn inv_export(&mut self, scope: &'static str, cx: &mut Context<Self>) {
+        let search = self.inventory.search.read(cx).value();
+        let products: Vec<Product> = match scope {
+            "all" => self.inventory.products.clone(),
+            "filtered" => filtered_products(&self.inventory, &search),
+            "selected" => self
+                .inventory
+                .products
+                .iter()
+                .filter(|p| self.inventory.selected.contains(&p.id))
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        };
+        if products.is_empty() {
+            self.notify(
+                if scope == "selected" {
+                    "Select at least one product to export."
+                } else {
+                    "No products match this export."
+                },
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
+        let csv = stock_csv(&products);
+        let filename = format!("stock-{}.csv", today_input());
+        Self::spawn_task(
+            cx,
+            move || write_csv(&filename, &csv),
+            |this, result, cx| match result {
+                Ok(path) => this.notify(
+                    format!("Stock CSV saved to {}", path.display()),
+                    NoticeKind::Success,
+                    cx,
+                ),
+                Err(error) => this.notify(error.message, NoticeKind::Error, cx),
+            },
+        );
+    }
+}
+
+fn filtered_products(state: &InventoryState, search: &str) -> Vec<Product> {
+    let query = search.trim().to_lowercase();
+    let mut filtered: Vec<Product> = state
+        .products
+        .iter()
+        .filter(|p| {
+            let matches_query = query.is_empty()
+                || p.productname.to_lowercase().contains(&query)
+                || category_label(&p.category).to_lowercase().contains(&query)
+                || p.supplier.to_lowercase().contains(&query);
+            let matches_supplier =
+                state.supplier_filter == "all" || p.supplier == state.supplier_filter;
+            let matches_category =
+                state.category_filter == "all" || p.category == state.category_filter;
+            let matches_stock = match state.stock_filter.as_str() {
+                "in" => p.amount > 0,
+                "out" => p.amount == 0,
+                _ => true,
+            };
+            matches_query && matches_supplier && matches_category && matches_stock
+        })
+        .cloned()
+        .collect();
+    match state.sort {
+        InventorySort::NameAsc => filtered.sort_by_key(|p| p.productname.to_lowercase()),
+        InventorySort::PriceAsc => filtered.sort_by(|a, b| {
+            a.price
+                .partial_cmp(&b.price)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    a.productname
+                        .to_lowercase()
+                        .cmp(&b.productname.to_lowercase())
+                })
+        }),
+        InventorySort::PriceDesc => filtered.sort_by(|a, b| {
+            b.price
+                .partial_cmp(&a.price)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    a.productname
+                        .to_lowercase()
+                        .cmp(&b.productname.to_lowercase())
+                })
+        }),
+        InventorySort::StockAsc => filtered.sort_by(|a, b| {
+            a.amount
+                .cmp(&b.amount)
+                .then_with(|| a.productname.cmp(&b.productname))
+        }),
+        InventorySort::StockDesc => filtered.sort_by(|a, b| {
+            b.amount
+                .cmp(&a.amount)
+                .then_with(|| a.productname.cmp(&b.productname))
+        }),
+    }
+    filtered
+}
+
+pub fn stock_csv(products: &[Product]) -> String {
+    let has_picture = products.iter().any(|p| {
+        p.picture
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false)
+    });
+    let has_helper = products.iter().any(|p| p.helper_price.is_some());
+    let has_supply = products.iter().any(|p| p.supply_cost.is_some());
+
+    let mut headers = vec![
+        "productname".to_string(),
+        "price".to_string(),
+        "category".to_string(),
+        "supplier".to_string(),
+        "amount".to_string(),
+    ];
+    if has_picture {
+        headers.push("picture".to_string());
+    }
+    if has_helper {
+        headers.push("helperPrice".to_string());
+    }
+    if has_supply {
+        headers.push("supplyCost".to_string());
+    }
+    headers.push("_id".to_string());
+
+    let mut lines = vec![csv_row(&headers)];
+    for p in products {
+        let mut cells = vec![
+            p.productname.clone(),
+            eur(cents_from_amount(p.price)),
+            p.category.clone(),
+            p.supplier.clone(),
+            p.amount.to_string(),
+        ];
+        if has_picture {
+            cells.push(p.picture.clone().unwrap_or_default());
+        }
+        if has_helper {
+            cells.push(eur_opt(p.helper_price.map(cents_from_amount)));
+        }
+        if has_supply {
+            cells.push(eur_opt(p.supply_cost.map(cents_from_amount)));
+        }
+        cells.push(p.id.clone());
+        lines.push(csv_row(&cells));
+    }
+    lines.join("\r\n")
+}
+
+fn stock_class(amount: i64) -> (&'static str, Rgba, Rgba) {
+    if amount <= 0 {
+        ("OUT OF STOCK", red(), white())
+    } else if amount <= 3 {
+        (
+            if amount == 1 {
+                "1 LEFT · LOW"
+            } else {
+                "LOW STOCK"
+            },
+            yellow_soft(),
+            ink(),
+        )
+    } else {
+        ("IN STOCK", green_soft(), ink())
+    }
+}
+
+fn stock_label(amount: i64) -> String {
+    if amount <= 0 {
+        "Out of stock".to_string()
+    } else if amount == 1 {
+        "1 left · low".to_string()
+    } else {
+        format!("{amount} in stock")
+    }
+}
+
+fn filter_chip(
+    id: String,
+    label: &str,
+    active: bool,
+    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+) -> Stateful<gpui_kit::Div> {
+    let mut chip = div()
+        .id(id)
+        .flex_none()
+        .px(px(10.))
+        .py(px(5.))
+        .rounded(px(999.))
+        .border_1()
+        .border_color(ink())
+        .font_family(SANS)
+        .font_weight(SEMIBOLD)
+        .text_size(px(12.))
+        .cursor_pointer()
+        .hover(|style| style.border_color(blue()))
+        .child(label.to_string());
+    if active {
+        chip = chip.bg(ink()).text_color(paper_2());
+    } else {
+        chip = chip.bg(paper_2()).text_color(ink());
+    }
+    chip.on_click(on_click)
+}
+
+fn category_chip(label: &str, _active: bool) -> gpui_kit::Div {
+    let el = div()
+        .flex_none()
+        .px(px(8.))
+        .py(px(2.))
+        .border_1()
+        .border_color(ink())
+        .rounded(px(999.))
+        .font_family(MONO)
+        .text_size(px(11.))
+        .child(label.to_string());
+    match label {
+        "Onigiri" => el.bg(blue_soft()).text_color(ink()),
+        "Food" => el.bg(yellow_soft()).text_color(ink()),
+        "Snacks" => el.bg(green_soft()).text_color(ink()),
+        _ => el.bg(paper_3()).text_color(ink_2()),
+    }
+}
+
+pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
+    let search_value = this.inventory.search.read(cx).value();
+    let filtered = filtered_products(&this.inventory, &search_value);
+    let total_count = this.inventory.products.len();
+    let filtered_count = filtered.len();
+    let loading = this.inventory.loading;
+    let loaded = this.inventory.loaded_once;
+    let error = this.inventory.error.clone();
+    let has_filters = this.inventory.has_active_filters(&search_value);
+    let selected_count = this.inventory.selected.len();
+
+    let pricing_summary = match &this.inventory.pricing {
+        Some(pricing) => match pricing.helper_price {
+            Some(helper) => format!(
+                "Regular {} · helpers pay {}",
+                eur(cents_from_amount(pricing.price)),
+                eur(cents_from_amount(helper))
+            ),
+            None => format!(
+                "Regular {} · helpers pay the regular price",
+                eur(cents_from_amount(pricing.price))
+            ),
+        },
+        None => "Not configured yet — the first Onigiri product or a save sets the shared price."
+            .to_string(),
+    };
+    let impact_text = this.inventory.impact.as_ref().map(|impact| {
+        let at_least = if impact.counts_truncated { "at least " } else { "" };
+        format!(
+            "Saving reprices {at_least}{} Onigiri product{} at POS and in {} active preorder form{}. Onigiri prices are shared by every Onigiri product.",
+            impact.onigiri_product_count,
+            if impact.onigiri_product_count == 1 { "" } else { "s" },
+            impact.active_form_count,
+            if impact.active_form_count == 1 { "" } else { "s" }
+        )
+    });
+    let pricing_error = this.inventory.pricing_error.clone();
+    let pricing_open = this.inventory.pricing_open;
+    let pricing_saving = this.inventory.pricing_saving;
+    let pricing_error_inline = this.inventory.pricing_error_inline.clone();
+    let supplier_filter = this.inventory.supplier_filter.clone();
+    let category_filter = this.inventory.category_filter.clone();
+    let stock_filter = this.inventory.stock_filter.clone();
+    let sort_label = this.inventory.sort.label();
+
+    let mut page = div()
+        .id("inventory-scroll")
+        .size_full()
+        .overflow_y_scrollbar()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .p(px(28.));
+
+    // Header
+    let mut header_actions = div().flex().flex_row().gap(px(8.)).child(
+        button(
+            "inv-export-all",
+            "Export all CSV",
+            BtnKind::Default,
+            BtnSize::Sm,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.inv_export("all", cx))),
+    );
+    let mut filtered_btn = button(
+        "inv-export-filtered",
+        "Export filtered CSV",
+        BtnKind::Default,
+        BtnSize::Sm,
+    )
+    .on_click(cx.listener(|this, _, _, cx| this.inv_export("filtered", cx)));
+    if !has_filters {
+        filtered_btn = filtered_btn.opacity(0.45);
+    }
+    header_actions = header_actions.child(filtered_btn).child(
+        button(
+            "inv-add-product",
+            "+ Add product",
+            BtnKind::Primary,
+            BtnSize::Md,
+        )
+        .on_click(cx.listener(AppRoot::inv_open_create)),
+    );
+    page = page.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_end()
+            .justify_between()
+            .gap(px(16.))
+            .child(page_heading(
+                "STOCK ROOM · INVENTORY",
+                "Inventory",
+                "Count it, price it, find it. Every change saves straight to the shared Convex ledger and appears on the POS.",
+            ))
+            .child(header_actions),
+    );
+
+    if let Some(error) = &error {
+        page = page.child(div().flex().flex_col().gap(px(8.)).child(banner(
+            "error",
+            "Inventory could not be loaded or refreshed",
+            Some(error),
+        )));
+    }
+
+    // Shared Onigiri prices ticket
+    let mut pricing_ticket = ticket().p(px(14.)).gap(px(10.)).child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(bold_text("Shared Onigiri prices", 17., ink()))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(ink_2())
+                            .child(pricing_summary),
+                    ),
+            )
+            .child(
+                button(
+                    "inv-pricing-toggle",
+                    if pricing_open {
+                        "Close prices"
+                    } else {
+                        "Edit prices"
+                    },
+                    BtnKind::Yellow,
+                    BtnSize::Sm,
+                )
+                .on_click(cx.listener(AppRoot::inv_toggle_pricing)),
+            ),
+    );
+    if let Some(error) = &pricing_error {
+        pricing_ticket = pricing_ticket.child(banner(
+            "warning",
+            "Shared Onigiri prices could not be loaded",
+            Some(error),
+        ));
+    }
+    if pricing_open {
+        if let Some(error) = &pricing_error_inline {
+            pricing_ticket =
+                pricing_ticket.child(banner("error", "Could not save shared prices", Some(error)));
+        }
+        if let Some(impact) = &impact_text {
+            pricing_ticket = pricing_ticket.child(
+                div()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .bg(blue_soft())
+                    .border_1()
+                    .border_color(ink())
+                    .rounded(px(8.))
+                    .text_size(px(12.))
+                    .text_color(ink())
+                    .child(impact.clone()),
+            );
+        }
+        pricing_ticket = pricing_ticket
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(12.))
+                    .child(
+                        field_input("Regular price (€)", &this.inventory.pricing_regular).flex_1(),
+                    )
+                    .child(
+                        field_input(
+                            "Helper price (€) — optional",
+                            &this.inventory.pricing_helper,
+                        )
+                        .flex_1(),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        button(
+                            "inv-pricing-save",
+                            if pricing_saving {
+                                "Saving prices…"
+                            } else {
+                                "Save Onigiri prices"
+                            },
+                            BtnKind::Primary,
+                            BtnSize::Md,
+                        )
+                        .when(pricing_saving, |d| d.opacity(0.5))
+                        .on_click(cx.listener(AppRoot::inv_save_pricing)),
+                    )
+                    .child(div().text_size(px(12.)).text_color(muted()).child(
+                        "Reprices every Onigiri product at POS and in active preorder forms.",
+                    )),
+            );
+    }
+    page = page.child(pricing_ticket);
+
+    // Products ticket
+    let mut products_ticket = ticket().p(px(16.)).gap(px(12.)).child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(bold_text("Products", 21., ink()))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(muted())
+                            .child("Stock, prices, helper prices, and supply costs."),
+                    ),
+            )
+            .child(badge(
+                format!("{filtered_count} SHOWN / {total_count} TOTAL"),
+                ink(),
+                paper_2(),
+            )),
+    );
+
+    // Toolbar
+    products_ticket = products_ticket
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_end()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .w(px(250.))
+                        .child(label("Search"))
+                        .child(input_view(&this.inventory.search)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(5.))
+                        .child(label("Supplier"))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(px(5.))
+                                .child(filter_chip(
+                                    "inv-sup-all".to_string(),
+                                    "All",
+                                    supplier_filter == "all",
+                                    cx.listener(|this, _, _, cx| this.inv_set_supplier("all", cx)),
+                                ))
+                                .child(filter_chip(
+                                    "inv-sup-hdj".to_string(),
+                                    "HDJ",
+                                    supplier_filter == "HDJ",
+                                    cx.listener(|this, _, _, cx| this.inv_set_supplier("HDJ", cx)),
+                                ))
+                                .child(filter_chip(
+                                    "inv-sup-otaku".to_string(),
+                                    "Otaku",
+                                    supplier_filter == "Otaku",
+                                    cx.listener(|this, _, _, cx| this.inv_set_supplier("Otaku", cx)),
+                                )),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(5.))
+                        .child(label("Category"))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(px(5.))
+                                .child(filter_chip(
+                                    "inv-cat-all".to_string(),
+                                    "All",
+                                    category_filter == "all",
+                                    cx.listener(|this, _, _, cx| this.inv_set_category("all", cx)),
+                                ))
+                                .child(filter_chip(
+                                    "inv-cat-onigiri".to_string(),
+                                    "Onigiri",
+                                    category_filter == "onigiri",
+                                    cx.listener(|this, _, _, cx| this.inv_set_category("onigiri", cx)),
+                                ))
+                                .child(filter_chip(
+                                    "inv-cat-food".to_string(),
+                                    "Food",
+                                    category_filter == "food",
+                                    cx.listener(|this, _, _, cx| this.inv_set_category("food", cx)),
+                                ))
+                                .child(filter_chip(
+                                    "inv-cat-snacks".to_string(),
+                                    "Snacks",
+                                    category_filter == "snacks",
+                                    cx.listener(|this, _, _, cx| this.inv_set_category("snacks", cx)),
+                                ))
+                                .child(filter_chip(
+                                    "inv-cat-other".to_string(),
+                                    "Other",
+                                    category_filter == "other",
+                                    cx.listener(|this, _, _, cx| this.inv_set_category("other", cx)),
+                                )),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(5.))
+                        .child(label("Stock"))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(px(5.))
+                                .child(filter_chip(
+                                    "inv-stock-all".to_string(),
+                                    "All",
+                                    stock_filter == "all",
+                                    cx.listener(|this, _, _, cx| this.inv_set_stock("all", cx)),
+                                ))
+                                .child(filter_chip(
+                                    "inv-stock-in".to_string(),
+                                    "In stock",
+                                    stock_filter == "in",
+                                    cx.listener(|this, _, _, cx| this.inv_set_stock("in", cx)),
+                                ))
+                                .child(filter_chip(
+                                    "inv-stock-out".to_string(),
+                                    "Out",
+                                    stock_filter == "out",
+                                    cx.listener(|this, _, _, cx| this.inv_set_stock("out", cx)),
+                                )),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(5.))
+                        .child(label("Sort"))
+                        .child(
+                            button(
+                                "inv-sort",
+                                format!("{} ↻", sort_label),
+                                BtnKind::Default,
+                                BtnSize::Sm,
+                            )
+                            .on_click(cx.listener(AppRoot::inv_cycle_sort)),
+                        ),
+                )
+                .when(has_filters, |d| {
+                    d.child(
+                        button("inv-clear-filters", "Reset filters", BtnKind::Ghost, BtnSize::Sm)
+                            .on_click(cx.listener(AppRoot::inv_clear_filters)),
+                    )
+                }),
+        )
+        .when(has_filters, |d| {
+            d.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(muted())
+                    .child("“Export filtered CSV” exports the products matching the current search and filters."),
+            )
+        });
+
+    // Selected bar
+    if selected_count > 0 {
+        let bar = div()
+            .id("inv-selected-bar")
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(8.))
+            .bg(blue_soft())
+            .border_1()
+            .border_color(ink())
+            .rounded(px(9.))
+            .child(
+                div()
+                    .font_family(SANS)
+                    .font_weight(BOLD)
+                    .text_size(px(13.))
+                    .text_color(ink())
+                    .child(format!("{selected_count} selected on this list")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(6.))
+                    .child(
+                        button(
+                            "inv-export-selected",
+                            "Export selected CSV",
+                            BtnKind::Default,
+                            BtnSize::Sm,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.inv_export("selected", cx))),
+                    )
+                    .child(
+                        button(
+                            "inv-bulk-delete",
+                            "Delete selected",
+                            BtnKind::DangerOutline,
+                            BtnSize::Sm,
+                        )
+                        .on_click(cx.listener(AppRoot::inv_open_bulk_delete)),
+                    )
+                    .child(
+                        button("inv-clear-selection", "Clear", BtnKind::Ghost, BtnSize::Sm)
+                            .on_click(cx.listener(AppRoot::inv_clear_selection)),
+                    ),
+            );
+        products_ticket = products_ticket.child(bar);
+    }
+
+    // Table
+    if !loaded && loading {
+        products_ticket = products_ticket.child(
+            div()
+                .py(px(28.))
+                .flex()
+                .justify_center()
+                .font_family(MONO)
+                .text_size(px(13.))
+                .text_color(ink_2())
+                .child("Loading products from Convex…"),
+        );
+    } else if total_count == 0 && error.is_none() {
+        products_ticket = products_ticket.child(empty_state(
+            "◌",
+            "No products yet",
+            "Create a product to start tracking stock and prices.",
+        ));
+    } else if filtered_count == 0 {
+        products_ticket = products_ticket.child(empty_state(
+            "⌕",
+            "No products match these filters",
+            "Clear the search or choose a different category, stock, or supplier filter.",
+        ));
+    } else {
+        let all_selected = filtered
+            .iter()
+            .all(|p| this.inventory.selected.contains(&p.id));
+        let mut table = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .border_1()
+            .border_color(ink())
+            .rounded(px(10.))
+            .overflow_hidden()
+            .bg(paper_2());
+
+        // Header row
+        table = table.child(
+            div()
+                .flex()
+                .flex_row()
+                .w_full()
+                .items_center()
+                .bg(ink())
+                .text_color(paper_2())
+                .font_family(MONO)
+                .text_size(px(10.))
+                .child(
+                    div()
+                        .id("inv-select-all")
+                        .w(px(38.))
+                        .px(px(10.))
+                        .py(px(8.))
+                        .flex()
+                        .justify_center()
+                        .cursor_pointer()
+                        .child(if all_selected { "☑" } else { "☐" })
+                        .on_click(cx.listener(AppRoot::inv_toggle_select_all)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(180.))
+                        .px(px(6.))
+                        .py(px(8.))
+                        .child("PRODUCT"),
+                )
+                .child(div().w(px(82.)).px(px(6.)).py(px(8.)).child("CATEGORY"))
+                .child(div().w(px(84.)).px(px(6.)).py(px(8.)).child("PRICE"))
+                .child(div().w(px(76.)).px(px(6.)).py(px(8.)).child("HELPER"))
+                .child(div().w(px(78.)).px(px(6.)).py(px(8.)).child("SUPPLY"))
+                .child(div().w(px(68.)).px(px(6.)).py(px(8.)).child("SUPPLIER"))
+                .child(div().w(px(108.)).px(px(6.)).py(px(8.)).child("STOCK"))
+                .child(div().w(px(112.)).px(px(6.)).py(px(8.)).child("ACTIONS")),
+        );
+
+        for (index, product) in filtered.iter().enumerate() {
+            let is_selected = this.inventory.selected.contains(&product.id);
+            let (stock_bg, stock_fg) = {
+                let (_, bg, fg) = stock_class(product.amount);
+                (bg, fg)
+            };
+            let row_bg = if is_selected {
+                blue_soft().opacity(0.55)
+            } else if index % 2 == 0 {
+                paper_2()
+            } else {
+                rgb(0xf7f0e2)
+            };
+            let product_for_edit = product.clone();
+            let product_for_delete = product.clone();
+            let id = product.id.clone();
+            let table_row = div()
+                .flex()
+                .flex_row()
+                .w_full()
+                .items_center()
+                .bg(row_bg)
+                .border_t_1()
+                .border_color(ink().opacity(0.14))
+                .text_size(px(13.))
+                .text_color(ink())
+                .child(
+                    div()
+                        .id(format!("inv-select-{}", product.id))
+                        .w(px(38.))
+                        .px(px(10.))
+                        .py(px(9.))
+                        .flex()
+                        .justify_center()
+                        .cursor_pointer()
+                        .text_size(px(16.))
+                        .child(if is_selected { "☑" } else { "☐" })
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.inv_toggle_selected(&id, cx)),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(180.))
+                        .px(px(6.))
+                        .py(px(7.))
+                        .gap(px(1.))
+                        .child(
+                            div()
+                                .font_family(SANS)
+                                .font_weight(SEMIBOLD)
+                                .text_size(px(13.))
+                                .child(product.productname.clone()),
+                        )
+                        .child(
+                            div()
+                                .font_family(MONO)
+                                .text_size(px(9.))
+                                .text_color(ink_2())
+                                .child(product.id.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(82.))
+                        .px(px(6.))
+                        .py(px(9.))
+                        .child(category_chip(category_label(&product.category), true)),
+                )
+                .child(
+                    div()
+                        .w(px(84.))
+                        .px(px(6.))
+                        .py(px(9.))
+                        .font_family(SANS)
+                        .font_weight(BOLD)
+                        .child(eur(product.price_cents())),
+                )
+                .child(
+                    div()
+                        .w(px(76.))
+                        .px(px(6.))
+                        .py(px(9.))
+                        .text_size(px(12.))
+                        .child(eur_opt(product.helper_cents())),
+                )
+                .child(
+                    div()
+                        .w(px(78.))
+                        .px(px(6.))
+                        .py(px(9.))
+                        .text_size(px(12.))
+                        .child(eur_opt(product.supply_cents())),
+                )
+                .child(
+                    div()
+                        .w(px(68.))
+                        .px(px(6.))
+                        .py(px(9.))
+                        .child(product.supplier.clone()),
+                )
+                .child(div().w(px(108.)).px(px(6.)).py(px(9.)).child(badge(
+                    stock_label(product.amount),
+                    stock_bg,
+                    stock_fg,
+                )))
+                .child(
+                    div()
+                        .w(px(112.))
+                        .px(px(6.))
+                        .py(px(7.))
+                        .flex()
+                        .flex_row()
+                        .gap(px(4.))
+                        .child(
+                            button(
+                                format!("inv-edit-{}", product.id),
+                                "Edit",
+                                BtnKind::Ghost,
+                                BtnSize::Sm,
+                            )
+                            .on_click(cx.listener(
+                                move |this, ev, window, cx| {
+                                    this.inv_edit_selected(&product_for_edit, ev, window, cx)
+                                },
+                            )),
+                        )
+                        .child(
+                            button(
+                                format!("inv-del-{}", product.id),
+                                "Delete",
+                                BtnKind::Ghost,
+                                BtnSize::Sm,
+                            )
+                            .text_color(red_2())
+                            .on_click(cx.listener(
+                                move |this, ev, window, cx| {
+                                    this.inv_delete_from_product(
+                                        &product_for_delete,
+                                        ev,
+                                        window,
+                                        cx,
+                                    )
+                                },
+                            )),
+                        ),
+                );
+            table = table.child(table_row);
+        }
+        products_ticket = products_ticket.child(table);
+        products_ticket = products_ticket.child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_between()
+                .child(div().text_size(px(12.)).text_color(muted()).child(format!(
+                    "Showing {} of {} product{}{}",
+                    filtered_count,
+                    total_count,
+                    if total_count == 1 { "" } else { "s" },
+                    if has_filters { " matching filters" } else { "" }
+                )))
+                .child(
+                    div()
+                        .font_family(MONO)
+                        .text_size(px(11.))
+                        .text_color(muted())
+                        .child("Live refresh every 5 s"),
+                ),
+        );
+    }
+    page = page.child(products_ticket);
+
+    // Overlay modal
+    let mut root = div().relative().size_full().child(page);
+    if let Some(modal_card) = render_inventory_modal(this, cx) {
+        root = root.child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(overlay())
+                .child(modal_card),
+        );
+    }
+    root.into_any_element()
+}
+
+fn render_product_modal(
+    this: &mut AppRoot,
+    cx: &mut Context<AppRoot>,
+    form: ProductFormInputs,
+    editing: bool,
+) -> AnyElement {
+    let configured = this.inventory.pricing.is_some();
+    let is_onigiri = form.category == "onigiri";
+    let shared = is_onigiri && configured;
+    let saving = form.saving;
+    let error = form.error.clone();
+    let mut card = ticket()
+        .w(px(660.))
+        .max_h(px(740.))
+        .overflow_y_scrollbar()
+        .p(px(24.))
+        .gap(px(14.));
+    card = card.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .justify_between()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(bold_text(if editing { "Edit product" } else { "Add product" }, 24., ink()))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(ink_2())
+                            .child(if editing {
+                                "Update product details and stock quantity. If a sale changes stock while this dialog is open, saving is rejected."
+                            } else {
+                                "Create a new product in the shared inventory."
+                            }),
+                    ),
+            )
+            .child(
+                button("inv-modal-close", "×", BtnKind::Ghost, BtnSize::Sm)
+                    .on_click(cx.listener(AppRoot::inv_close_modal)),
+            ),
+    );
+    if let Some(error) = error {
+        card = card.child(banner(
+            "error",
+            "Could not save product changes",
+            Some(&error),
+        ));
+    }
+    card = card.child(field_input("Product name", &form.name));
+    card = card.child(
+        div()
+            .flex()
+            .flex_row()
+            .gap(px(14.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .child(label("Category"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(px(5.))
+                            .child(filter_chip(
+                                "modal-cat-other".to_string(),
+                                "Other",
+                                form.category == "other",
+                                cx.listener(|this, _, _, cx| {
+                                    this.inv_modal_set_category("other", cx)
+                                }),
+                            ))
+                            .child(filter_chip(
+                                "modal-cat-onigiri".to_string(),
+                                "Onigiri",
+                                form.category == "onigiri",
+                                cx.listener(|this, _, _, cx| {
+                                    this.inv_modal_set_category("onigiri", cx)
+                                }),
+                            ))
+                            .child(filter_chip(
+                                "modal-cat-food".to_string(),
+                                "Food",
+                                form.category == "food",
+                                cx.listener(|this, _, _, cx| {
+                                    this.inv_modal_set_category("food", cx)
+                                }),
+                            ))
+                            .child(filter_chip(
+                                "modal-cat-snacks".to_string(),
+                                "Snacks",
+                                form.category == "snacks",
+                                cx.listener(|this, _, _, cx| {
+                                    this.inv_modal_set_category("snacks", cx)
+                                }),
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .child(label("Supplier"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(px(5.))
+                            .child(filter_chip(
+                                "modal-sup-otaku".to_string(),
+                                "Otaku",
+                                form.supplier == "Otaku",
+                                cx.listener(|this, _, _, cx| {
+                                    this.inv_modal_set_supplier("Otaku", cx)
+                                }),
+                            ))
+                            .child(filter_chip(
+                                "modal-sup-hdj".to_string(),
+                                "HDJ",
+                                form.supplier == "HDJ",
+                                cx.listener(|this, _, _, cx| {
+                                    this.inv_modal_set_supplier("HDJ", cx)
+                                }),
+                            )),
+                    ),
+            ),
+    );
+    if shared {
+        card = card.child(banner(
+            "info",
+            "Onigiri prices are shared",
+            Some("This product uses the shared regular and helper prices. Change them in the Shared Onigiri prices card."),
+        ));
+    } else {
+        card = card.child(
+            div()
+                .flex()
+                .flex_row()
+                .gap(px(10.))
+                .child(field_input("Regular price (€)", &form.price).flex_1())
+                .child(field_input("Helper price (€) — optional", &form.helper).flex_1()),
+        );
+    }
+    card = card.child(
+        div()
+            .flex()
+            .flex_row()
+            .gap(px(10.))
+            .child(field_input("Supply cost per item (€) — optional", &form.supply).flex_1())
+            .child(field_input("Stock quantity", &form.amount).flex_1()),
+    );
+    card = card.child(field_input("Image URL — optional, https://", &form.picture));
+    card = card
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(muted())
+                .child("Prices use comma or period with up to two decimals. Stock must be a non-negative whole number."),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap(px(8.))
+                .child(
+                    button("inv-modal-cancel", "Cancel", BtnKind::Ghost, BtnSize::Md)
+                        .on_click(cx.listener(AppRoot::inv_close_modal)),
+                )
+                .child(
+                    button(
+                        "inv-modal-save",
+                        if saving {
+                            "Saving…".to_string()
+                        } else if editing {
+                            "Save changes".to_string()
+                        } else {
+                            "Create product".to_string()
+                        },
+                        BtnKind::Primary,
+                        BtnSize::Md,
+                    )
+                    .when(saving, |d| d.opacity(0.55))
+                    .on_click(cx.listener(AppRoot::inv_save_product)),
+                ),
+        );
+    card.into_any_element()
+}
+
+fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Option<AnyElement> {
+    let modal = this.inventory.modal.as_ref()?;
+    match modal {
+        InventoryModal::Create(form) => {
+            let form = form.clone();
+            Some(render_product_modal(this, cx, form, false))
+        }
+        InventoryModal::Edit { form, .. } => {
+            let form = form.clone();
+            Some(render_product_modal(this, cx, form, true))
+        }
+        InventoryModal::Delete {
+            name,
+            amount,
+            busy,
+            error,
+            ..
+        } => {
+            let name = name.clone();
+            let amount = *amount;
+            let busy = *busy;
+            let error = error.clone();
+            let mut card = ticket().w(px(520.)).p(px(24.)).gap(px(14.)).child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(bold_text("Delete product", 24., ink()))
+                            .child(div().text_size(px(14.)).text_color(ink_2()).child(format!(
+                                "This permanently deletes “{name}” and its {amount} {} of stock.",
+                                if amount == 1 { "unit" } else { "units" }
+                            ))),
+                    )
+                    .child(
+                        button("del-modal-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                            .on_click(cx.listener(AppRoot::inv_close_modal)),
+                    ),
+            );
+            if let Some(error) = error {
+                card = card.child(banner("error", "Could not delete product", Some(&error)));
+            }
+            card = card
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(muted())
+                        .child("Products with sale history cannot be deleted — the server refuses and nothing is removed."),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .gap(px(8.))
+                        .child(
+                            button("del-modal-cancel", "Cancel", BtnKind::Ghost, BtnSize::Md)
+                                .on_click(cx.listener(AppRoot::inv_close_modal)),
+                        )
+                        .child(
+                            button(
+                                "del-modal-confirm",
+                                if busy { "Deleting…" } else { "Delete product" },
+                                BtnKind::DangerOutline,
+                                BtnSize::Md,
+                            )
+                            .when(busy, |d| d.opacity(0.55))
+                            .on_click(cx.listener(AppRoot::inv_confirm_delete)),
+                        ),
+                );
+            Some(card.into_any_element())
+        }
+        InventoryModal::BulkDelete {
+            items, busy, error, ..
+        } => {
+            let items = items.clone();
+            let busy = *busy;
+            let error = error.clone();
+            let count = items.len();
+            let mut card = ticket()
+                .w(px(540.))
+                .p(px(24.))
+                .gap(px(14.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_start()
+                        .justify_between()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .child(bold_text("Delete selected products", 24., ink()))
+                                .child(
+                                    div()
+                                        .text_size(px(14.))
+                                        .text_color(ink_2())
+                                        .child(format!(
+                                            "This permanently deletes {count} selected {} and the stock listed below.",
+                                            if count == 1 { "product" } else { "products" }
+                                        )),
+                                ),
+                        )
+                        .child(
+                            button("bulk-modal-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                                .on_click(cx.listener(AppRoot::inv_close_modal)),
+                        ),
+                );
+            let mut list = div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .px(px(12.))
+                .py(px(8.))
+                .bg(paper())
+                .border_1()
+                .border_color(ink())
+                .rounded(px(8.));
+            for (name, amount) in &items {
+                list = list.child(div().text_size(px(13.)).text_color(ink()).child(format!(
+                    "{name} — {amount} {} in stock",
+                    if *amount == 1 { "unit" } else { "units" }
+                )));
+            }
+            card = card.child(list);
+            if let Some(error) = error {
+                card = card.child(banner("error", "Could not delete products", Some(&error)));
+            }
+            card = card
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(muted())
+                        .child("If any selected product has sale history, the server refuses the whole request and nothing is deleted."),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .gap(px(8.))
+                        .child(
+                            button("bulk-modal-cancel", "Cancel", BtnKind::Ghost, BtnSize::Md)
+                                .on_click(cx.listener(AppRoot::inv_close_modal)),
+                        )
+                        .child(
+                            button(
+                                "bulk-modal-confirm",
+                                if busy { "Deleting…" } else { "Delete selected" },
+                                BtnKind::DangerOutline,
+                                BtnSize::Md,
+                            )
+                            .when(busy, |d| d.opacity(0.55))
+                            .on_click(cx.listener(AppRoot::inv_confirm_bulk_delete)),
+                        ),
+                );
+            Some(card.into_any_element())
+        }
+    }
+}

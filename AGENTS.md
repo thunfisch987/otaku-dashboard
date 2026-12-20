@@ -34,6 +34,17 @@ environment variables, and the full dev-login walkthrough live in
   free to change: no backfills, migrations, or compatibility shims for legacy
   rows, and dev data may be reset or reseeded.
 
+## Native desktop app
+
+- The Rust + GPUI operator app lives in `desktop/` and follows
+  [desktop/AGENTS.md](./desktop/AGENTS.md). It shares this repo's Convex
+  deployment, schema, and Better Auth accounts; the Nuxt project owns the
+  backend, schema, and deployment config.
+- For changes under `desktop/`, run `cargo fmt --check`,
+  `cargo clippy --all-targets -- -D warnings`, and `cargo test` from
+  `desktop/`. Build `desktop/.env` from `.env.local` with
+  `./desktop/scripts/sync-env.sh`; never commit it.
+
 ## Scope and checkpoints
 
 - When a request asks only to plan, review, audit, or answer a question, do not

@@ -19,6 +19,12 @@
 			"groupName": "non-major dependencies"
 		},
 		{
+			"description": "Group native desktop Rust non-major updates separately.",
+			"matchManagers": ["cargo"],
+			"matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+			"groupName": "rust dependencies"
+		},
+		{
 			"description": "@convex-dev/better-auth 0.13.1 peers better-auth >=1.7.25 <1.8.0. Stay on 1.7 until 1.8 is supported.",
 			"matchPackageNames": ["better-auth", "@better-auth/passkey"],
 			"allowedVersions": "<1.8.0"

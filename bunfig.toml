@@ -33,6 +33,7 @@ ignorePatterns = [
 	".agents/skills/convex-*/**",
 	".agents/skills/better-auth-*/**",
 	".agents/skills/nuxt-ui/**",
+	"desktop/**",
 ]
 
 [test]

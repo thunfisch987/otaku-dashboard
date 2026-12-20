@@ -19,6 +19,7 @@
 		".nitro/**",
 		"convex/_generated/**",
 		"convex/betterAuth/_generated/**",
+		"desktop/**",
 		"**/*.vue"
 	]
 }

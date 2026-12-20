@@ -9,6 +9,7 @@ export default withNuxt(
 			'**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
 			'convex/_generated/**',
 			'convex/betterAuth/_generated/**',
+			'desktop/**',
 		],
 	},
 	{

@@ -1,0 +1,6 @@
+/target
+/.env
+/.env.local
+/screenshots
+*.log
+.DS_Store

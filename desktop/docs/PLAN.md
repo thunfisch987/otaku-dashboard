@@ -1,0 +1,86 @@
+# Native Otaku Dashboard — Plan (GPUI)
+
+## Goal
+
+Replace the Rust browser surface with a **native desktop operator app** for Windows/Linux,
+sharing the existing Convex data and Better Auth accounts with the Nuxt deployment.
+Operator-only scope: no customer-facing public preorder page in the native app.
+
+## Decisions
+
+- **Stack:** GPUI 0.3.0 + GPUI Kit 1.0.0 (`gpui-kit`), Rust 1.100+.
+  - The earlier Rust web prototype (Axum + Askama) was removed from history and tags.
+  - GPUI was chosen over the web surface because the user wanted a real native program.
+  - Rust stable was updated from 1.99.1 to 1.100.1 because GPUI 0.3.0 requires it.
+- **GPUI Kit:** adopted for initialization, bundled assets/theme, `open_window` (which
+  wraps the view in Kit's `Root`), and text inputs (`Input`/`InputState`). Buttons,
+  cards, chips, modals, and toasts remain custom-drawn; Kit dialogs/notifications and
+  other components are not adopted yet. A later theming pass can align Kit's theme and
+  migrate more controls. Rationale: GPUI Kit 1.0.0 pins GPUI 0.3.0 and replaces the
+  riskiest hand-rolled input code; adopting before UI QA avoids polishing throwaway
+  controls.
+- **Auth:** native app talks to Better Auth directly.
+  - Dev operator: email/password env credentials → captured session cookie → Convex JWT.
+  - Google: system browser + loopback-only OTT callback with random `state` verification
+    (`http://localhost:3000/native/callback` by default; deployment must trust the origin
+    via `ENABLE_DEV_AUTH_ORIGINS=true` or `AUTH_ALLOWED_HOSTS`) → cookie → JWT, with a
+    cancel control while waiting.
+  - Session cookie persisted in the user config directory with 0600 permissions on Unix;
+    a newly created config directory is 0700. Sign-out clears local state immediately and
+    sends the remote sign-out on the background executor. Non-loopback URLs require HTTPS.
+  - Passkeys: not native (browser WebAuthn); use the web surface if needed.
+- **Scope:** operator-only desktop app. Forms still copy public preorder links using a
+  configurable web base URL (`PREORDER_PUBLIC_URL`), but the native app does not serve the
+  customer-facing page. Convex functions/schema/env are not modified.
+- **Build gate:** AGENTS.md notes `t3-rust-build-gate.service` pauses cargo/rustc while
+  another T3 Code thread is running; leave builds running, do non-build work meanwhile.
+
+## Modules
+
+- `core/`: config, blocking Convex/Better Auth client, session persistence, models,
+  integer-cent formatting/cart math, CSV export.
+- `ui/`: GPUI Kit input wrapper, theme palette, custom ledger widgets.
+- `pages/`: dashboard, inventory, POS, sales, preorder forms (operator).
+- `app.rs`: auth state, navigation, 5-second polling loop, login/shell, toasts.
+- `main.rs`: GPUI Kit init, fonts, assets, window open through Kit `Root`.
+
+## Milestones / status
+
+1. Replace the earlier Rust web prototype with a native app; remove the prototype from the repository — done.
+2. Update Rust toolchain to 1.100.1 — done.
+3. Core layer + native auth + all operator screens — written; `cargo check` passes.
+4. Switch UI foundation to GPUI Kit (inputs/buttons/shell) — migrated; compile check
+   passes with gpui-kit 1.0.0.
+5. Build, launch, visually verify, functional smoke-test against the live dev deployment,
+   fix findings — done on Linux/Wayland (dev login, saved-session restore, inventory
+   create/edit/delete, shared pricing panel, POS cart/helper toggle/checkout, sales
+   receipts/CSV/revert, forms list/review/builder/copy link/exports; sign-out).
+   Fixed: field layout in modals, POS helper-price text wrapping, sales header overflow
+   at narrow widths, revert-modal text wrapping, modal height for the product form.
+6. Theming pass (optional follow-up), README/docs, cleanup old web files, tests/clippy,
+   commit — done (fmt, clippy -D warnings, 14 unit tests, live smoke example).
+7. Council review (Luna + Haiku) of the native app — done; fixes applied for loopback-only
+   Google callback binding + random `state`, HTTPS for remote URLs, config Debug redaction,
+   async sign-out + sign-out blocked mid-checkout, sales/forms stale-response races,
+   Onigiri shared-price failure/default handling, keeping checkout retry tokens on rejected
+   attempts, (re)scrollable product modal, past-close Enable guard, remote sign-out for
+   rejected/banned logins, session temp-file/dir hardening, smaller default window, docs
+   accuracy, and safe `sync-env.sh` quoting.
+
+## Verification
+
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
+- Launch native app on the local Wayland session, screenshot, verify login/dashboard/
+  inventory/POS/sales/forms and key interactions against the dev Convex deployment.
+- Clean up any `[rust-smoke]` records created during verification.
+
+## Out of scope / follow-ups
+
+- Public customer preorder page in native app (web companion only via copied link).
+- Passkey native support and production multi-origin auth backend changes.
+- Installers/auto-update, code signing.
+- Backend preconditions (expected totals, updatedAt) and form idempotency keys.
+- Checkout retry token is in-memory/in-session only; losing the process discards it.
+- Council follow-ups left for later: polling cost/caching (products/pricing-impact every
+  5 s), sales CSV repeats the sale total on each item row, startup retry after a network
+  failure restoring a saved session, and making revert idempotent after a timeout.

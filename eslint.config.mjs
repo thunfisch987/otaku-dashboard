@@ -3,7 +3,11 @@ import withNuxt from './.nuxt/eslint.config.mjs';
 
 export default withNuxt(
 	{
-		ignores: ['convex/_generated/**', 'convex/betterAuth/_generated/**'],
+		ignores: [
+			'convex/_generated/**',
+			'convex/betterAuth/_generated/**',
+			'desktop/**',
+		],
 	},
 	{
 		rules: {

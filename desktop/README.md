@@ -1,0 +1,226 @@
+# Otaku Dashboard — Native Desktop (Rust + GPUI)
+
+A native desktop operator app for Anitoria Trier event operations, built in Rust with
+**GPUI 0.3** and **GPUI Kit 1.0**. It shares the **same Convex deployment, data, and
+Better Auth accounts** as the Nuxt dashboard at the repository root, so both surfaces work
+from one ledger.
+
+The desktop app lives in `desktop/`; the Nuxt app and Convex backend live at the
+repository root. The earlier Rust browser prototype and its history/tag were removed once
+the native app replaced it.
+
+## Scope
+
+Operator-only desktop app:
+
+- Sign in with the seeded dev operator or Google via the system browser.
+- Dashboard: today’s revenue, completed sales, items sold, recent sales, inventory
+  snapshot.
+- Inventory: search, supplier/category/stock filters, sort, selection, create/edit/delete
+  (single and bulk), shared Onigiri pricing with impact, CSV exports to Downloads.
+- Point of sale: category filters, helper pricing, cart with stock impact, fresh server
+  quote, explicit confirmation, expected-total check, idempotent checkout, in-session
+  interrupted checkout recovery, duplicate-safe retry.
+- Sales: day navigation, receipts, totals, revert with confirmation and stock restore,
+  CSV export to Downloads.
+- Preorder forms: create forms with a menu builder, enable/disable, copy public link,
+  prep totals, supply cost summary, submitted orders, order removal, totals/orders CSV
+  exports. The customer-facing `/preorder/<slug>` page itself is **not** part of the native
+  app; the app copies links for the existing web surface (configured by
+  `PREORDER_PUBLIC_URL`).
+
+## Stack
+
+- **GPUI 0.3.0 + GPUI Kit 1.0.0** (pins GPUI 0.3.0), native Windows/Linux/macOS
+  rendering. Targets Windows/Linux; developed and verified on Linux.
+- **GPUI Kit** provides app initialization, bundled assets/theme, `open_window` (which
+  wraps the view in Kit’s `Root`), and the text input controls (`Input`/`InputState`).
+  Buttons, cards, chips, modals, and toasts are still custom-drawn in the ledger style;
+  Kit dialogs/notifications/selects/date pickers/tables are not adopted yet and the
+  component/theme pass is a follow-up.
+- **Convex HTTP API** for reads/writes; **Better Auth** endpoints on the Convex site for
+  native login and cookie → JWT exchange. No Convex functions, schema, or env changes are
+  required for dev.
+- Blocking `reqwest` calls run on GPUI’s background executor; UI state updates on the
+  foreground thread.
+
+## Requirements
+
+- **Rust 1.100 or newer** (GPUI 0.3.0 uses `str::trim_prefix` stabilized in 1.100).
+  This machine was updated to Rust 1.100.1.
+- Linux: GPUI native dependencies (X11/Wayland dev packages, graphics driver), as listed
+  in the GPUI installation docs. Windows: MSVC C++ Build Tools + Windows SDK.
+- Access to the shared Convex deployment (the repo root `.env.local`).
+- A free loopback port for Google native sign-in (default `3000`).
+
+## Quick start
+
+```sh
+# From desktop/ (or run ./desktop/scripts/sync-env.sh from the repo root).
+
+# 1. Build/overwrite the gitignored .env from the repo root .env.local (needs python3;
+#    secrets are hidden from output).
+./scripts/sync-env.sh
+#    or copy .env.example to .env and fill it in.
+
+# 2. Run the native desktop app.
+cargo run
+```
+
+On the login screen, click **Continue as dev operator** when `ENABLE_DEV_TOOLS=true` and
+`DEV_AUTH_EMAIL` / `DEV_AUTH_PASSWORD` are set in `.env` (the same seeded dev operator the
+Nuxt app uses). The session cookie is saved under the per-user config directory
+(`~/.config/otaku-dashboard/session.json` on Linux, `%APPDATA%`-equivalent on Windows) so
+the next start restores the session automatically.
+
+### Environment
+
+| Variable | Purpose |
+| --- | --- |
+| `CONVEX_URL` | Convex deployment URL (`https://….convex.cloud`). |
+| `CONVEX_SITE_URL` | Convex HTTP site URL (`https://….convex.site`) for Better Auth. |
+| `AUTH_ORIGIN` | Trusted Better Auth origin used for server-side auth calls; default `SITE_URL` / `http://localhost:3001`. |
+| `PREORDER_PUBLIC_URL` | Base URL used when copying a preorder form’s public link; default `SITE_URL` / `http://localhost:3001`. |
+| `NATIVE_AUTH_CALLBACK_URL` | Loopback HTTP URL the native Google flow listens on; default `http://localhost:3000/native/callback`. Host must be `localhost`, `127.0.0.1`, or `[::1]`. |
+| `ENABLE_DEV_TOOLS`, `DEV_AUTH_EMAIL`, `DEV_AUTH_PASSWORD` | Dev operator login. Never set these on a production machine; disabled when `AUTH_ORIGIN` is `lilbitgay.de` or a subdomain. |
+| `OTAKU_CONFIG_DIR` | Optional override for the session storage directory. |
+
+`.env` and `.env.local` are gitignored. Real environment variables override `.env`.
+Non-loopback URLs must use `https://`; plain `http://` is accepted only for loopback hosts
+(`localhost`, `127.0.0.1`, `[::1]`).
+
+## Native auth model
+
+Unlike the web app, the native app talks to Better Auth directly (no browser cookies in
+an embedded webview) and captures the first-party session cookie itself:
+
+- **Dev operator:** `POST {CONVEX_SITE_URL}/api/auth/sign-in/email` with the env
+  credentials; captures `Set-Cookie`; exchanges the cookie at
+  `GET /api/auth/convex/token` for a Convex JWT; loads `auth:getCurrentUser`; persists the
+  cookie (file mode `0600` on Unix; a newly created config dir is `0700`) in the app config
+  directory. Rejected/banned accounts are signed out remotely as well as locally.
+- **Google:** opens Google in the system browser. The app listens only on a loopback
+  callback (`http://localhost:3000/native/callback` by default), asks Better Auth for the
+  Google redirect URL with that callback plus a random `state` query parameter, and
+  requires that exact `state` on the incoming callback before accepting the `ott`
+  one-time token (or error). The `ott` is verified server-side at
+  `/api/auth/cross-domain/one-time-token/verify`, then the session cookie is captured and
+  exchanged for a JWT. A **Cancel Google sign-in** button is shown while waiting.
+  - The callback origin must be trusted by the Convex auth deployment. That requires
+    `ENABLE_DEV_AUTH_ORIGINS=true` on the deployment (or the origin listed in
+    `AUTH_ALLOWED_HOSTS`) in addition to the dev site origin; do not assume
+    `http://localhost:3000` is trusted without checking that deployment setting.
+  - The callback URL must be free (another app on port 3000 will block it; set
+    `NATIVE_AUTH_CALLBACK_URL` to a free trusted loopback origin if needed).
+- **Sign out** clears local state and the saved cookie immediately, then sends
+  `/api/auth/sign-out` on the background executor (best-effort) and returns to the
+  sign-in screen. Sign-out is blocked while a checkout request is in flight so the retry
+  token is not lost.
+- **Session expiry:** Convex “not authenticated” responses trigger one token refresh; if
+  the cookie is also rejected, the app returns to sign-in with a clear message.
+- **No passkey button in the native app:** WebAuthn platform prompts are a browser API;
+  use the existing web surface for passkey sign-in if needed.
+
+### Google sign-in setup needed on the shared dev deployment
+
+Clicking Google in the native app will reach Google, but the **current shared dev
+deployment’s Google OAuth client** rejects the Better Auth callback
+`https://amiable-emu-392.convex.site/api/auth/callback/google` with
+`redirect_uri_mismatch`. That is external OAuth configuration shared with the Nuxt app,
+not a native code issue. To enable Google login:
+
+1. In Google Cloud Console → Credentials → the OAuth 2.0 client used by the deployment’s
+   `GOOGLE_CLIENT_ID`, add `https://amiable-emu-392.convex.site/api/auth/callback/google`
+   as an Authorized redirect URI (or set the correct Google client ID/secret on Convex).
+2. Ensure the `NATIVE_AUTH_CALLBACK_URL` origin is trusted by the auth deployment
+   (`ENABLE_DEV_AUTH_ORIGINS=true` with the default dev host, or `AUTH_ALLOWED_HOSTS` on
+   the deployment).
+3. Keep port 3000 free while signing in, or set a free loopback `NATIVE_AUTH_CALLBACK_URL`
+   whose origin is trusted.
+
+Dev operator login works independently of Google and is the recommended local path.
+
+## Data and sync
+
+- All reads fetch complete datasets by walking pagination until `isDone`; if a walk hits
+  its page cap without finishing, the page shows an error instead of partial totals.
+- Active page data refreshes every 5 seconds while signed in (dashboard, inventory when no
+  modal is open, POS when no confirmation is open, sales when no revert is open, forms
+  when no builder/removal is open).
+- Checkout and preorder mutations are always validated on Convex. The native cart keeps
+  prices in integer cents and the checkout call re-prices against fresh product documents
+  immediately before the mutation when an expected total is supplied.
+- Shared Onigiri pricing: an empty regular price is rejected (never silently defaulted),
+  and saving an Onigiri product is blocked if shared pricing could not be loaded.
+- CSV exports are written with UTF-8 BOM to the user’s Downloads folder (falling back to
+  home): `stock-YYYY-MM-DD.csv`, `sales-YYYY-MM-DD.csv`,
+  `preorder-<form>-YYYY-MM-DD-totals.csv`, `preorder-<form>-YYYY-MM-DD-orders.csv`.
+  A toast shows the saved path.
+
+## Checks
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+
+# Live read-only core smoke test against the configured deployment:
+cargo run --example smoke
+```
+
+## Known limits / follow-ups
+
+- **Passkey sign-in** is not available natively (see above).
+- **Production Google** on a different machine/origin needs its loopback callback origin
+  and `AUTH_ORIGIN` to be trusted by the existing auth deployment; that backend config
+  change is intentionally out of scope.
+- **Theming / Kit adoption:** the app uses GPUI Kit for init, assets/theme, `open_window`
+  (`Root` wrapper), and text inputs; buttons, cards, chips, modals, and toasts are still
+  custom-drawn, and Kit dialogs/notifications/selects/date pickers/tables are not adopted
+  yet. A later pass can align and migrate them.
+- **POS expected-total race:** the client re-prices immediately before calling
+  `transactions:checkout`, but the shared backend mutation has no expected-total
+  precondition, so a concurrent price or stock change between that re-price and the
+  mutation can still commit at the server-computed total. Closing this last gap requires a
+  backend change (out of scope for the native rewrite).
+- **Checkout retry recovery is in-session:** the idempotency token is kept in memory for
+  the same cart across unconfirmed attempts, rejected attempts, and connection drops.
+  Losing the process (or restarting) discards it; check Sales records before rebuilding an
+  unconfirmed cart in a new session. Sign-out is blocked while a checkout request is in
+  flight.
+- **Inventory edit race:** the `updatedAt` guard is checked just before `products:update`;
+  an optimistic precondition in Convex would close the last few milliseconds.
+- **Preorder forms:** the native app manages forms and copies public links; it does not
+  serve the public customer page itself. Preorder quick-create-product convenience from
+  the web builder is not duplicated—create menu products in Inventory first.
+- **Packaging/installers** (MSI/AppImage/deb) and auto-update are not set up yet.
+- **Privacy page** is not included in the native app; legal pages remain on the web
+  surface.
+
+## Project layout
+
+```text
+src/main.rs                 GPUI Kit bootstrap, fonts, window via open_window/Root
+src/app.rs                  AppRoot: auth state, navigation, polling loop, login/shell UI
+src/core/config.rs          env config, dev-login gate, session path
+src/core/convex.rs          Better Auth native flows + Convex HTTP client + fetchers
+src/core/cart.rs            cart merge/price/overflow-safe integer-cent math
+src/core/export.rs          UTF-8 BOM CSV writer to Downloads
+src/core/format.rs          de-DE money, Europe/Berlin dates, CSV escaping, helpers
+src/core/models.rs          Convex document/response models
+src/core/session_store.rs   0600 session cookie persistence (0700 new config dir)
+src/pages/dashboard.rs      overview + quick cards + recent sales + inventory stats
+src/pages/inventory.rs      inventory table, filters, modals, pricing, CSV
+src/pages/pos.rs            cart, helper pricing, quote/confirm overlay, checkout
+src/pages/sales.rs          day navigation, receipts, revert overlay, CSV
+src/pages/forms.rs          form cards, builder, review/prep totals, orders, exports
+src/ui/input.rs             GPUI Kit InputState helpers/wrapper
+src/ui/theme.rs             ledger palette/font names (theming pass pending)
+src/ui/widgets.rs           custom ledger buttons/cards/badges/banners
+assets/                     bundled logo + Bricolage Grotesque/DM Mono TTFs
+scripts/sync-env.sh         build .env from the repo root .env.local
+docs/PLAN.md                native implementation plan and decisions
+```
+
+The Nuxt app and Convex backend live at the repository root; the desktop app is in
+`desktop/`.
