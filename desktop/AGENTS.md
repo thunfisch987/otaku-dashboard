@@ -121,7 +121,9 @@ A fresh worktree needs `.env`; follow [README.md](./README.md#quick-start).
 Copy `.env` from the primary checkout (never commit it) or build it from the
 repo root `.env.local` with `./scripts/sync-env.sh` from `desktop/` (or
 `./desktop/scripts/sync-env.sh` from the repository root). Never commit
-`.env`/`.env.local` or copy `target/` into the repository.
+`.env`/`.env.local` or copy `target/` into the repository. Run
+`./scripts/shared-target.sh` from `desktop/` to link the gitignored `target/` to
+the per-user shared build cache; rerun it if `cargo clean` removed the symlink.
 
 ## Shared Convex deployment
 

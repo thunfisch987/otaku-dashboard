@@ -168,6 +168,20 @@ cargo test
 cargo run --example smoke
 ```
 
+## Faster builds
+
+- On Linux x86_64, `.cargo/config.toml` links with `clang` + `mold` and the
+  `dev` profile keeps line tables only for the app and no debug info for
+  dependencies.
+- Run `./scripts/shared-target.sh` from `desktop/` after creating a worktree to
+  symlink the gitignored `target/` to the per-user shared cache at
+  `~/.cache/otaku-dashboard/desktop-target` (or under `$XDG_CACHE_HOME`). Cargo
+  serializes builds that share the cache. Note that `cargo clean` removes only
+  the symlink; delete the shared cache contents manually for a full clean, then
+  rerun the script.
+- `cargo check` and `cargo clippy` are faster than full test/app builds for
+  quick edit loops.
+
 ## Known limits / follow-ups
 
 - **Passkey sign-in** is not available natively (see above).

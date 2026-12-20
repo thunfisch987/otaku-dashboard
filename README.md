@@ -142,7 +142,9 @@ See [desktop/README.md](./desktop/README.md) for native auth, feature scope,
 and verification steps, and [desktop/AGENTS.md](./desktop/AGENTS.md) for
 working rules. Run `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` from `desktop/`
-before committing Rust changes.
+before committing Rust changes. Run `./desktop/scripts/shared-target.sh` to
+share the gitignored `desktop/target` cache across worktrees (see
+[desktop/README.md](./desktop/README.md#faster-builds)).
 
 ## Scripts
 
