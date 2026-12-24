@@ -1,7 +1,7 @@
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Entity, IntoElement, ParentElement, Rgba, Stateful, Styled, Window, div,
-    px, rgb,
+    AnyElement, Context, Entity, IntoElement, ParentElement, Rgba, Styled, Window, div, px,
 };
 use serde_json::{Value, json};
 
@@ -1113,51 +1113,14 @@ fn stock_label(amount: i64) -> String {
     }
 }
 
-fn filter_chip(
-    id: String,
-    label: &str,
-    active: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
-) -> Stateful<gpui_kit::Div> {
-    let mut chip = div()
-        .id(id)
-        .flex_none()
-        .px(px(10.))
-        .py(px(5.))
-        .rounded(px(999.))
-        .border_1()
-        .border_color(ink())
-        .font_family(SANS)
-        .font_weight(SEMIBOLD)
-        .text_size(px(12.))
-        .cursor_pointer()
-        .hover(|style| style.border_color(blue()))
-        .child(label.to_string());
-    if active {
-        chip = chip.bg(ink()).text_color(paper_2());
-    } else {
-        chip = chip.bg(paper_2()).text_color(ink());
-    }
-    chip.on_click(on_click)
-}
-
-fn category_chip(label: &str, _active: bool) -> gpui_kit::Div {
-    let el = div()
-        .flex_none()
-        .px(px(8.))
-        .py(px(2.))
-        .border_1()
-        .border_color(ink())
-        .rounded(px(999.))
-        .font_family(MONO)
-        .text_size(px(11.))
-        .child(label.to_string());
-    match label {
-        "Onigiri" => el.bg(blue_soft()).text_color(ink()),
-        "Food" => el.bg(yellow_soft()).text_color(ink()),
-        "Snacks" => el.bg(green_soft()).text_color(ink()),
-        _ => el.bg(paper_3()).text_color(ink_2()),
-    }
+fn category_chip(label: &str, _active: bool) -> gpui_kit::component::tag::Tag {
+    let (bg, fg) = match label {
+        "Onigiri" => (blue_soft(), ink()),
+        "Food" => (yellow_soft(), ink()),
+        "Snacks" => (green_soft(), ink()),
+        _ => (paper_3(), ink_2()),
+    };
+    badge(label.to_string(), bg, fg)
 }
 
 pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
@@ -1235,13 +1198,8 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
         filtered_btn = filtered_btn.opacity(0.45);
     }
     header_actions = header_actions.child(filtered_btn).child(
-        button(
-            "inv-add-product",
-            "+ Add product",
-            BtnKind::Primary,
-            BtnSize::Md,
-        )
-        .on_click(cx.listener(AppRoot::inv_open_create)),
+        primary_button("inv-add-product", "+ Add product", BtnSize::Md, cx)
+            .on_click(cx.listener(AppRoot::inv_open_create)),
     );
     page = page.child(
         div()
@@ -1288,15 +1246,15 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     ),
             )
             .child(
-                button(
+                yellow_button(
                     "inv-pricing-toggle",
                     if pricing_open {
                         "Close prices"
                     } else {
                         "Edit prices"
                     },
-                    BtnKind::Yellow,
                     BtnSize::Sm,
+                    cx,
                 )
                 .on_click(cx.listener(AppRoot::inv_toggle_pricing)),
             ),
@@ -1351,15 +1309,15 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     .items_center()
                     .gap(px(10.))
                     .child(
-                        button(
+                        primary_button(
                             "inv-pricing-save",
                             if pricing_saving {
                                 "Saving prices…"
                             } else {
                                 "Save Onigiri prices"
                             },
-                            BtnKind::Primary,
                             BtnSize::Md,
+                            cx,
                         )
                         .when(pricing_saving, |d| d.opacity(0.5))
                         .on_click(cx.listener(AppRoot::inv_save_pricing)),
@@ -1590,13 +1548,8 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                         .on_click(cx.listener(|this, _, _, cx| this.inv_export("selected", cx))),
                     )
                     .child(
-                        button(
-                            "inv-bulk-delete",
-                            "Delete selected",
-                            BtnKind::DangerOutline,
-                            BtnSize::Sm,
-                        )
-                        .on_click(cx.listener(AppRoot::inv_open_bulk_delete)),
+                        danger_button("inv-bulk-delete", "Delete selected", BtnSize::Sm, cx)
+                            .on_click(cx.listener(AppRoot::inv_open_bulk_delete)),
                     )
                     .child(
                         button("inv-clear-selection", "Clear", BtnKind::Ghost, BtnSize::Sm)
@@ -1656,16 +1609,25 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                 .font_family(MONO)
                 .text_size(px(10.))
                 .child(
-                    div()
-                        .id("inv-select-all")
+                    Checkbox::new("inv-select-all")
+                        .checked(all_selected)
+                        .indeterminate(
+                            !all_selected
+                                && filtered
+                                    .iter()
+                                    .any(|p| this.inventory.selected.contains(&p.id)),
+                        )
+                        .accessibility_label("Select all shown products")
+                        .cursor_pointer()
+                        .flex_none()
                         .w(px(38.))
                         .px(px(10.))
                         .py(px(8.))
-                        .flex()
+                        .items_center()
                         .justify_center()
-                        .cursor_pointer()
-                        .child(if all_selected { "☑" } else { "☐" })
-                        .on_click(cx.listener(AppRoot::inv_toggle_select_all)),
+                        .on_click(cx.listener(|this, _checked, window, cx| {
+                            this.inv_toggle_select_all(&gpui_kit::ClickEvent::default(), window, cx)
+                        })),
                 )
                 .child(
                     div()
@@ -1695,7 +1657,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
             } else if index % 2 == 0 {
                 paper_2()
             } else {
-                rgb(0xf7f0e2)
+                row_alt()
             };
             let product_for_edit = product.clone();
             let product_for_delete = product.clone();
@@ -1711,19 +1673,19 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                 .text_size(px(13.))
                 .text_color(ink())
                 .child(
-                    div()
-                        .id(format!("inv-select-{}", product.id))
+                    Checkbox::new(format!("inv-select-{}", product.id))
+                        .checked(is_selected)
+                        .accessibility_label(format!("Select {}", product.productname))
+                        .cursor_pointer()
+                        .flex_none()
                         .w(px(38.))
                         .px(px(10.))
                         .py(px(9.))
-                        .flex()
+                        .items_center()
                         .justify_center()
-                        .cursor_pointer()
-                        .text_size(px(16.))
-                        .child(if is_selected { "☑" } else { "☐" })
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.inv_toggle_selected(&id, cx)),
-                        ),
+                        .on_click(cx.listener(move |this, _checked, _, cx| {
+                            this.inv_toggle_selected(&id, cx)
+                        })),
                 )
                 .child(
                     div()
@@ -2056,18 +2018,13 @@ fn render_product_modal(
                         .on_click(cx.listener(AppRoot::inv_close_modal)),
                 )
                 .child(
-                    button(
-                        "inv-modal-save",
-                        if saving {
+                    primary_button("inv-modal-save", if saving {
                             "Saving…".to_string()
                         } else if editing {
                             "Save changes".to_string()
                         } else {
                             "Create product".to_string()
-                        },
-                        BtnKind::Primary,
-                        BtnSize::Md,
-                    )
+                        }, BtnSize::Md, cx)
                     .when(saving, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::inv_save_product)),
                 ),
@@ -2141,11 +2098,11 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                                 .on_click(cx.listener(AppRoot::inv_close_modal)),
                         )
                         .child(
-                            button(
+                            danger_button(
                                 "del-modal-confirm",
                                 if busy { "Deleting…" } else { "Delete product" },
-                                BtnKind::DangerOutline,
                                 BtnSize::Md,
+                                cx,
                             )
                             .when(busy, |d| d.opacity(0.55))
                             .on_click(cx.listener(AppRoot::inv_confirm_delete)),
@@ -2230,11 +2187,11 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                                 .on_click(cx.listener(AppRoot::inv_close_modal)),
                         )
                         .child(
-                            button(
+                            danger_button(
                                 "bulk-modal-confirm",
                                 if busy { "Deleting…" } else { "Delete selected" },
-                                BtnKind::DangerOutline,
                                 BtnSize::Md,
+                                cx,
                             )
                             .when(busy, |d| d.opacity(0.55))
                             .on_click(cx.listener(AppRoot::inv_confirm_bulk_delete)),

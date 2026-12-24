@@ -198,7 +198,7 @@ pub fn render_dashboard(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                         .on_click(cx.listener(|this, _, _, cx| this.load_dashboard(cx, false))),
                     )
                     .child(
-                        button("dash-open-pos", "Open point of sale →", BtnKind::Primary, BtnSize::Lg)
+                        primary_button("dash-open-pos", "Open point of sale →", BtnSize::Lg, cx)
                             .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Pos, cx))),
                     ),
             ),
