@@ -941,18 +941,13 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                 ),
         )
         .child(
-            button(
-                "pos-complete",
-                if checking_out {
+            primary_button("pos-complete", if checking_out {
                     "Saving checkout…"
                 } else if quoting {
                     "Checking prices…"
                 } else {
                     "Complete checkout"
-                },
-                BtnKind::Primary,
-                BtnSize::Lg,
-            )
+                }, BtnSize::Lg, cx)
             .w_full()
             .when(lines.is_empty() || busy, |d| d.opacity(0.48))
             .on_click(cx.listener(AppRoot::pos_begin_quote)),
@@ -1118,7 +1113,7 @@ fn render_confirm_overlay(
                     .on_click(cx.listener(AppRoot::pos_cancel_confirm)),
                 )
                 .child(
-                    button(
+                    primary_button(
                         "pos-confirm-commit",
                         if checking_out {
                             "Committing…".to_string()
@@ -1127,8 +1122,8 @@ fn render_confirm_overlay(
                         } else {
                             "Commit sale".to_string()
                         },
-                        BtnKind::Primary,
                         BtnSize::Md,
+                        cx,
                     )
                     .when(checking_out, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::pos_commit_checkout)),

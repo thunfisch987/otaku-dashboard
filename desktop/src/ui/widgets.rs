@@ -11,10 +11,7 @@ use crate::ui::theme::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BtnKind {
     Default,
-    Primary,
-    Blue,
     Ink,
-    Yellow,
     Ghost,
 }
 
@@ -46,6 +43,36 @@ fn style_button(button: Button, size: BtnSize) -> Button {
         .text_size(px(text_size))
 }
 
+struct LedgerButtonColors {
+    border: Rgba,
+    bg: Rgba,
+    fg: Rgba,
+    hover_bg: Rgba,
+    hover_fg: Rgba,
+}
+
+fn custom_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    size: BtnSize,
+    cx: &gpui_kit::App,
+    colors: LedgerButtonColors,
+) -> Button {
+    let button = Button::new(id).label(label).custom(
+        ButtonCustomVariant::new(cx)
+            .color(colors.border.into())
+            .foreground(colors.hover_fg.into())
+            .hover_foreground(colors.hover_fg.into())
+            .hover(colors.hover_bg.into())
+            .active(colors.hover_bg.into()),
+    );
+    style_button(button, size)
+        .bg(colors.bg)
+        .text_color(colors.fg)
+        .border_1()
+        .border_color(colors.border)
+}
+
 pub fn button(
     id: impl Into<gpui_kit::ElementId>,
     label: impl Into<SharedString>,
@@ -54,43 +81,100 @@ pub fn button(
 ) -> Button {
     let mut button = match kind {
         BtnKind::Default => Button::new(id).label(label),
-        BtnKind::Primary => Button::new(id).label(label).primary(),
-        BtnKind::Blue => Button::new(id).label(label).info(),
         BtnKind::Ink => Button::new(id).label(label).secondary(),
-        BtnKind::Yellow => Button::new(id).label(label).warning(),
         BtnKind::Ghost => Button::new(id).label(label).ghost(),
     };
     button = style_button(button, size);
-    if matches!(
-        kind,
-        BtnKind::Primary | BtnKind::Blue | BtnKind::Ink | BtnKind::Yellow
-    ) {
+    if matches!(kind, BtnKind::Ink) {
         button = button.border_1().border_color(ink());
     }
     button
 }
 
+pub fn primary_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    size: BtnSize,
+    cx: &gpui_kit::App,
+) -> Button {
+    custom_button(
+        id,
+        label,
+        size,
+        cx,
+        LedgerButtonColors {
+            border: ink(),
+            bg: red(),
+            fg: white(),
+            hover_bg: red_2(),
+            hover_fg: white(),
+        },
+    )
+}
+
+pub fn blue_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    size: BtnSize,
+    cx: &gpui_kit::App,
+) -> Button {
+    custom_button(
+        id,
+        label,
+        size,
+        cx,
+        LedgerButtonColors {
+            border: ink(),
+            bg: blue(),
+            fg: white(),
+            hover_bg: blue_2(),
+            hover_fg: white(),
+        },
+    )
+}
+
+pub fn yellow_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    size: BtnSize,
+    cx: &gpui_kit::App,
+) -> Button {
+    custom_button(
+        id,
+        label,
+        size,
+        cx,
+        LedgerButtonColors {
+            border: ink(),
+            bg: yellow(),
+            fg: ink(),
+            hover_bg: yellow_hover(),
+            hover_fg: ink(),
+        },
+    )
+}
+
 /// Solid ledger danger outline: paper fill, solid red border and text, soft red
-/// hover. Kit's built-in danger outline uses a translucent tinted border.
+/// hover with ink text for AA contrast.
 pub fn danger_button(
     id: impl Into<gpui_kit::ElementId>,
     label: impl Into<SharedString>,
     size: BtnSize,
     cx: &gpui_kit::App,
 ) -> Button {
-    let button = Button::new(id).label(label).custom(
-        ButtonCustomVariant::new(cx)
-            .color(red_2().into())
-            .foreground(red_2().into())
-            .hover_foreground(red_2().into())
-            .hover(red_soft().into())
-            .active(red_soft().into()),
-    );
-    style_button(button, size)
-        .bg(paper_2())
-        .text_color(red_2())
-        .border_1()
-        .border_color(red_2())
+    custom_button(
+        id,
+        label,
+        size,
+        cx,
+        LedgerButtonColors {
+            border: red_2(),
+            bg: paper_2(),
+            fg: red_2(),
+            hover_bg: red_soft(),
+            hover_fg: ink(),
+        },
+    )
 }
 
 /// Pill toggle used for mutually exclusive filters and category chips.
@@ -121,6 +205,7 @@ pub fn filter_chip(
 
 pub fn badge(label: impl Into<SharedString>, bg: Rgba, fg: Rgba) -> Tag {
     Tag::custom(bg.into(), fg.into(), ink().into())
+        .flex_none()
         .rounded(px(999.))
         .px(px(8.))
         .py(px(2.))

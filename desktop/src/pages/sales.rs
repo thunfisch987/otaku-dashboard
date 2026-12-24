@@ -362,16 +362,11 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                 .on_click(cx.listener(AppRoot::sales_next_day)),
         )
         .child(
-            button("sales-today", "Today", BtnKind::Yellow, BtnSize::Md)
+            yellow_button("sales-today", "Today", BtnSize::Md, cx)
                 .on_click(cx.listener(AppRoot::sales_today)),
         );
-    let mut export_btn = button(
-        "sales-export",
-        "Download CSV",
-        BtnKind::Primary,
-        BtnSize::Md,
-    )
-    .on_click(cx.listener(AppRoot::sales_export));
+    let mut export_btn = primary_button("sales-export", "Download CSV", BtnSize::Md, cx)
+        .on_click(cx.listener(AppRoot::sales_export));
     if sales.is_empty() {
         export_btn = export_btn.opacity(0.45);
     }

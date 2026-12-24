@@ -1090,7 +1090,7 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                             .on_click(cx.listener(AppRoot::forms_refresh)),
                     )
                     .child(
-                        button("forms-new", "+ New preorder form", BtnKind::Primary, BtnSize::Lg)
+                        primary_button("forms-new", "+ New preorder form", BtnSize::Lg, cx)
                             .on_click(cx.listener(AppRoot::forms_open_builder)),
                     ),
             ),
@@ -1154,21 +1154,27 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
         let toggle_control: AnyElement = if !is_active && !can_enable {
             badge("PAST CLOSE", yellow_soft(), ink()).into_any_element()
         } else {
-            button(
-                format!("form-toggle-{}", form.id),
-                if is_active { "Disable" } else { "Enable" },
-                if is_active {
-                    BtnKind::Default
-                } else {
-                    BtnKind::Yellow
-                },
-                BtnSize::Sm,
-            )
-            .when(busy, |d| d.opacity(0.45))
-            .on_click(cx.listener(move |this, ev, window, cx| {
-                this.forms_toggle_clicked(form_id_toggle2.clone(), !is_active, ev, window, cx)
-            }))
-            .into_any_element()
+            let toggle_button = if is_active {
+                button(
+                    format!("form-toggle-{}", form.id),
+                    "Disable",
+                    BtnKind::Default,
+                    BtnSize::Sm,
+                )
+            } else {
+                yellow_button(
+                    format!("form-toggle-{}", form.id),
+                    "Enable",
+                    BtnSize::Sm,
+                    cx,
+                )
+            };
+            toggle_button
+                .when(busy, |d| d.opacity(0.45))
+                .on_click(cx.listener(move |this, ev, window, cx| {
+                    this.forms_toggle_clicked(form_id_toggle2.clone(), !is_active, ev, window, cx)
+                }))
+                .into_any_element()
         };
         let mut card = ticket().w(px(440.)).p(px(16.)).gap(px(10.)).child(
             div()
@@ -1246,11 +1252,11 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                         })),
                     )
                     .child(
-                        button(
+                        blue_button(
                             format!("form-prepare-{}", form.id),
                             "View preparation →",
-                            BtnKind::Blue,
                             BtnSize::Sm,
+                            cx,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.forms_select(form_for_select.clone(), cx)
@@ -1290,25 +1296,27 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     let toggle_control: AnyElement = if !is_active && !can_enable {
         badge("PAST CLOSE", yellow_soft(), ink()).into_any_element()
     } else {
-        button(
-            format!("review-toggle-{}", form.id),
-            if is_active {
-                "Disable form"
-            } else {
-                "Enable form"
-            },
-            if is_active {
-                BtnKind::Default
-            } else {
-                BtnKind::Yellow
-            },
-            BtnSize::Sm,
-        )
-        .when(action_busy, |d| d.opacity(0.45))
-        .on_click(cx.listener(move |this, ev, window, cx| {
-            this.forms_toggle_clicked(form_id_toggle.clone(), !is_active, ev, window, cx)
-        }))
-        .into_any_element()
+        let toggle_button = if is_active {
+            button(
+                format!("review-toggle-{}", form.id),
+                "Disable form",
+                BtnKind::Default,
+                BtnSize::Sm,
+            )
+        } else {
+            yellow_button(
+                format!("review-toggle-{}", form.id),
+                "Enable form",
+                BtnSize::Sm,
+                cx,
+            )
+        };
+        toggle_button
+            .when(action_busy, |d| d.opacity(0.45))
+            .on_click(cx.listener(move |this, ev, window, cx| {
+                this.forms_toggle_clicked(form_id_toggle.clone(), !is_active, ev, window, cx)
+            }))
+            .into_any_element()
     };
 
     let mut page = div()
@@ -1962,15 +1970,15 @@ fn render_builder(
                         .on_click(cx.listener(AppRoot::forms_close_builder)),
                 )
                 .child(
-                    button(
+                    primary_button(
                         "builder-save",
                         if saving {
                             "Saving form…"
                         } else {
                             "Save form"
                         },
-                        BtnKind::Primary,
                         BtnSize::Md,
+                        cx,
                     )
                     .when(saving, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::builder_save)),

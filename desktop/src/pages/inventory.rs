@@ -1198,13 +1198,8 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
         filtered_btn = filtered_btn.opacity(0.45);
     }
     header_actions = header_actions.child(filtered_btn).child(
-        button(
-            "inv-add-product",
-            "+ Add product",
-            BtnKind::Primary,
-            BtnSize::Md,
-        )
-        .on_click(cx.listener(AppRoot::inv_open_create)),
+        primary_button("inv-add-product", "+ Add product", BtnSize::Md, cx)
+            .on_click(cx.listener(AppRoot::inv_open_create)),
     );
     page = page.child(
         div()
@@ -1251,15 +1246,15 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     ),
             )
             .child(
-                button(
+                yellow_button(
                     "inv-pricing-toggle",
                     if pricing_open {
                         "Close prices"
                     } else {
                         "Edit prices"
                     },
-                    BtnKind::Yellow,
                     BtnSize::Sm,
+                    cx,
                 )
                 .on_click(cx.listener(AppRoot::inv_toggle_pricing)),
             ),
@@ -1314,15 +1309,15 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     .items_center()
                     .gap(px(10.))
                     .child(
-                        button(
+                        primary_button(
                             "inv-pricing-save",
                             if pricing_saving {
                                 "Saving prices…"
                             } else {
                                 "Save Onigiri prices"
                             },
-                            BtnKind::Primary,
                             BtnSize::Md,
+                            cx,
                         )
                         .when(pricing_saving, |d| d.opacity(0.5))
                         .on_click(cx.listener(AppRoot::inv_save_pricing)),
@@ -2021,18 +2016,13 @@ fn render_product_modal(
                         .on_click(cx.listener(AppRoot::inv_close_modal)),
                 )
                 .child(
-                    button(
-                        "inv-modal-save",
-                        if saving {
+                    primary_button("inv-modal-save", if saving {
                             "Saving…".to_string()
                         } else if editing {
                             "Save changes".to_string()
                         } else {
                             "Create product".to_string()
-                        },
-                        BtnKind::Primary,
-                        BtnSize::Md,
-                    )
+                        }, BtnSize::Md, cx)
                     .when(saving, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::inv_save_product)),
                 ),

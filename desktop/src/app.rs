@@ -83,6 +83,7 @@ pub struct AppRoot {
     pub login_error: Option<String>,
     pub page: Page,
     pub pending_notifications: Vec<(NoticeKind, String)>,
+    pub clear_notifications_pending: bool,
     pub dashboard: DashboardState,
     pub inventory: InventoryState,
     pub pos: PosState,
@@ -119,6 +120,7 @@ impl AppRoot {
             login_error: None,
             page: Page::Dashboard,
             pending_notifications: Vec::new(),
+            clear_notifications_pending: false,
             dashboard: DashboardState::default(),
             inventory,
             pos: PosState::new(),
@@ -158,6 +160,7 @@ impl AppRoot {
         self.login_cancel = None;
         self.login_error = Some("Your session ended. Sign in again.".to_string());
         self.pending_notifications.clear();
+        self.clear_notifications_pending = true;
         cx.notify();
     }
 
@@ -453,7 +456,7 @@ impl AppRoot {
                     self.config.dev_email().unwrap_or("dev")
                 )
             };
-            let mut dev_btn = button("login-dev", label, BtnKind::Yellow, BtnSize::Lg)
+            let mut dev_btn = yellow_button("login-dev", label, BtnSize::Lg, cx)
                 .w_full()
                 .on_click(cx.listener(Self::login_dev));
             if any_busy {
@@ -817,6 +820,13 @@ impl Render for AppRoot {
                 };
                 root = root.child(div().flex_1().min_h(px(0.)).w_full().child(page));
             }
+        }
+
+        if self.clear_notifications_pending {
+            self.clear_notifications_pending = false;
+            cx.defer_in(window, |_, window, cx| {
+                window.clear_notifications(cx);
+            });
         }
 
         if !self.pending_notifications.is_empty() {
