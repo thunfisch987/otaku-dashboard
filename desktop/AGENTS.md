@@ -116,9 +116,9 @@ walkthrough live in [desktop/README.md](./README.md) and
 - Stop an app process you started when finished unless the user asked you to
   leave it running.
 
-## Build CPU gate
+## Build CPU limit
 
-A background gate (`t3-rust-build-gate.service`) pauses `cargo`/`rustc`/build processes in this project whenever another T3 Code thread is running, and resumes them automatically once no other thread is running. If a build appears stalled, leave it running and continue with non-build work; do not kill or retry it.
+A background gate (`t3-rust-build-gate.service`) limits `cargo`/`rustc`/build processes in this project to a share of CPU cores (default 50%, configurable through `cpu_percent` in `~/.config/t3-rust-build-gate.json` without restarting). Builds are never paused when other T3 Code threads run, so leave long builds running.
 
 ## Setting up a new worktree
 
