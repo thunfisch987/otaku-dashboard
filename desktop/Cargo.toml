@@ -5,6 +5,10 @@ edition = "2024"
 rust-version = "1.100"
 description = "Native GPUI desktop app for Otaku Dashboard event operations, sharing the Convex backend"
 license = "MIT"
+build = "build.rs"
+
+[build-dependencies]
+embed-resource = "3.0"
 
 [dependencies]
 chrono = { version = "0.4", features = ["serde"] }
@@ -25,3 +29,6 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+
+[profile.release]
+strip = "symbols"

@@ -1,10 +1,15 @@
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
 mod app;
 mod core;
 mod pages;
 mod ui;
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::Path;
 
 use gpui::{
     App, AppContext, Bounds, QuitMode, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px,
@@ -13,30 +18,76 @@ use gpui::{
 use gpui_kit as gpui;
 
 use crate::app::AppRoot;
-use crate::core::config::Config;
+use crate::core::config::{Config, ENV_FILE_NAMES, default_config_dir, env_search_dirs};
+
+fn load_env_dir(dir: &Path) -> bool {
+    for name in ENV_FILE_NAMES {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            let _ = dotenvy::from_path(&candidate);
+            if std::env::var("CONVEX_URL").is_ok() {
+                return true;
+            }
+        }
+    }
+    false
+}
 
 fn load_env_files() {
-    // Current working directory first, then next to the executable.
-    let _ = dotenvy::dotenv();
+    // Real environment variables win over files. Search the working directory,
+    // the per-user config directory (standard for installed builds), then next
+    // to the executable for portable layouts.
     if std::env::var("CONVEX_URL").is_ok() {
         return;
     }
-    if let Ok(exe) = std::env::current_exe() {
-        let mut dir = exe.parent().map(PathBuf::from);
-        for _ in 0..3 {
-            let Some(current) = dir else { break };
-            for name in [".env", ".env.local", "otaku-dashboard.env"] {
-                let candidate = current.join(name);
-                if candidate.is_file() {
-                    let _ = dotenvy::from_path(&candidate);
-                    if std::env::var("CONVEX_URL").is_ok() {
-                        return;
-                    }
-                }
-            }
-            dir = current.parent().map(PathBuf::from);
+    let exe = std::env::current_exe().ok();
+    for dir in env_search_dirs(&default_config_dir(), exe.as_deref()) {
+        if load_env_dir(&dir) {
+            return;
         }
     }
+}
+
+#[cfg(target_os = "windows")]
+fn report_config_error(message: &str, config_dir: &Path) {
+    use std::io::Write as _;
+    use std::ptr;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(
+            hwnd: *mut std::ffi::c_void,
+            text: *const u16,
+            caption: *const u16,
+            box_type: u32,
+        ) -> i32;
+    }
+
+    let body = format!(
+        "Configuration error: {message}\n\nPlace otaku-dashboard.env (see otaku-dashboard.env.example) in {} or set CONVEX_URL and CONVEX_SITE_URL, then start again.",
+        config_dir.display()
+    );
+    let text: Vec<u16> = body.encode_utf16().chain(Some(0)).collect();
+    let caption: Vec<u16> = "Otaku Dashboard".encode_utf16().chain(Some(0)).collect();
+    // Also write to stderr for terminal launches without panicking when no console is attached.
+    let _ = writeln!(std::io::stderr(), "{body}");
+    unsafe {
+        MessageBoxW(
+            ptr::null_mut(),
+            text.as_ptr(),
+            caption.as_ptr(),
+            0x0000_0010, // MB_ICONERROR
+        );
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn report_config_error(message: &str, config_dir: &Path) {
+    eprintln!("Configuration error: {message}");
+    eprintln!(
+        "Place otaku-dashboard.env (see otaku-dashboard.env.example) in {} or set CONVEX_URL and CONVEX_SITE_URL, then start again.",
+        config_dir.display()
+    );
 }
 
 fn main() {
@@ -44,10 +95,7 @@ fn main() {
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(message) => {
-            eprintln!("Configuration error: {message}");
-            eprintln!(
-                "Create a .env in the project directory (or next to the app) or run scripts/sync-env.sh, then start again."
-            );
+            report_config_error(&message, &default_config_dir());
             std::process::exit(2);
         }
     };

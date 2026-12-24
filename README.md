@@ -144,7 +144,10 @@ working rules. Run `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and `cargo test` from `desktop/`
 before committing Rust changes. Run `./desktop/scripts/shared-target.sh` to
 share the gitignored `desktop/target` cache across worktrees (see
-[desktop/README.md](./desktop/README.md#faster-builds)).
+[desktop/README.md](./desktop/README.md#faster-builds)). Arch AppImage and
+Windows MSI installers are built with the desktop packaging scripts and the
+`Desktop installers` GitHub Actions workflow (see
+[desktop/README.md](./desktop/README.md#packaging-and-installers)).
 
 ## Scripts
 

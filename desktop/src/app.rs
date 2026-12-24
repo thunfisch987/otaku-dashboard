@@ -1,11 +1,11 @@
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, FontWeight, IntoElement, Render, Subscription, Window, div, img, px,
+    AnyElement, Context, FontWeight, Image, ImageFormat, IntoElement, Render, Subscription, Window,
+    div, img, px,
 };
 
 use crate::core::CoreResult;
@@ -27,6 +27,18 @@ pub enum Page {
     Pos,
     Sales,
     Forms,
+}
+
+/// Embedded app logo so installed builds never depend on the build directory.
+fn app_logo() -> Arc<Image> {
+    static LOGO: OnceLock<Arc<Image>> = OnceLock::new();
+    LOGO.get_or_init(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("../assets/logo-192.png").to_vec(),
+        ))
+    })
+    .clone()
 }
 
 impl Page {
@@ -578,7 +590,7 @@ impl AppRoot {
                             .items_center()
                             .gap(px(14.))
                             .child(
-                                img(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/logo-192.png")))
+                                img(app_logo())
                                     .size(px(110.))
                                     .rounded(px(20.))
                                     .border_1()
@@ -716,14 +728,11 @@ impl AppRoot {
                             .items_center()
                             .gap(px(10.))
                             .child(
-                                img(PathBuf::from(concat!(
-                                    env!("CARGO_MANIFEST_DIR"),
-                                    "/assets/logo-192.png"
-                                )))
-                                .size(px(42.))
-                                .rounded(px(999.))
-                                .border_1()
-                                .border_color(ink()),
+                                img(app_logo())
+                                    .size(px(42.))
+                                    .rounded(px(999.))
+                                    .border_1()
+                                    .border_color(ink()),
                             )
                             .child(
                                 div()

@@ -85,9 +85,12 @@ the next start restores the session automatically.
 | `ENABLE_DEV_TOOLS`, `DEV_AUTH_EMAIL`, `DEV_AUTH_PASSWORD` | Dev operator login. Never set these on a production machine; disabled when `AUTH_ORIGIN` is `lilbitgay.de` or a subdomain. |
 | `OTAKU_CONFIG_DIR` | Optional override for the session storage directory. |
 
-`.env` and `.env.local` are gitignored. Real environment variables override `.env`.
-Non-loopback URLs must use `https://`; plain `http://` is accepted only for loopback hosts
-(`localhost`, `127.0.0.1`, `[::1]`).
+`.env` and `.env.local` are gitignored. Installed builds also read
+`otaku-dashboard.env` from the per-user config directory
+(`~/.config/otaku-dashboard/` on Linux, `%APPDATA%\otaku-dashboard\` on Windows); see
+[Packaging and installers](#packaging-and-installers). Real environment variables override
+env files. Non-loopback URLs must use `https://`; plain `http://` is accepted only for
+loopback hosts (`localhost`, `127.0.0.1`, `[::1]`).
 
 ## Native auth model
 
@@ -168,6 +171,109 @@ cargo test
 cargo run --example smoke
 ```
 
+## Packaging and installers
+
+Packaging scripts live in `scripts/` and write artifacts to `desktop/dist/` (gitignored).
+`.github/workflows/desktop-installers.yml` runs the same scripts on pull requests touching
+the desktop app, on manual dispatch, and on `desktop-v*` tags, uploading the AppImage and
+MSI as workflow artifacts; tag pushes also create or update a draft GitHub release with both
+artifacts.
+
+Installers never bundle `.env` or credentials. Installed builds load the first env file
+found, in order, from the working directory, the per-user config directory, and next to
+the executable (and up to three parent directories). Within a directory the accepted
+names are `.env`, `.env.local`, and `otaku-dashboard.env`; real environment variables win
+over file values. Copy the shipped `otaku-dashboard.env.example` to:
+
+- Linux: `~/.config/otaku-dashboard/otaku-dashboard.env` (`chmod 600`)
+- Windows: `%APPDATA%\otaku-dashboard\otaku-dashboard.env`
+
+Fill in `CONVEX_URL` and `CONVEX_SITE_URL` (dev-only login variables only where intended;
+never set `ENABLE_DEV_TOOLS` on a production machine or deployment). The macOS app is out
+of scope; there is no Ubuntu/deb packaging.
+
+### Linux: AppImage (Arch Linux x86_64)
+
+Build on Arch Linux (or the Arch CI container) with Rust 1.100+ (rustup) and the build
+dependencies used by CI:
+
+```sh
+sudo pacman -S --needed base-devel clang mold pkgconf curl \
+  fontconfig freetype2 wayland wayland-protocols libxkbcommon libxkbcommon-x11 \
+  libx11 libxcb xcb-util-cursor xcb-util-wm xcb-util-renderutil \
+  libxcursor libxi libxrandr libglvnd mesa vulkan-icd-loader vulkan-headers
+```
+
+From `desktop/`:
+
+```sh
+./scripts/package-linux-appimage.sh
+# -> dist/otaku-dashboard-0.2.0-x86_64.AppImage
+```
+
+The script runs `cargo build --release --locked`, stages the release binary with embedded
+fonts/logo, the icon and desktop entry, README, env example, and font licenses, then runs
+a pinned, checksum-verified `appimagetool` and AppImage type2 runtime (cached under
+`~/.cache/otaku-dashboard/tools/`). `SOURCE_DATE_EPOCH` defaults to the current git commit
+timestamp; rebuilds on the same Arch package snapshot produce identical bytes (the script
+prints the SHA-256). `SKIP_BUILD=1` reuses `target/release/otaku-dashboard`,
+`OTAKU_BINARY=/path` overrides the binary, `APPIMAGETOOL=/path` overrides the packager, and
+`APPIMAGE_RUNTIME_FILE=/path` overrides the pinned runtime.
+
+Install/run:
+
+```sh
+chmod +x otaku-dashboard-0.2.0-x86_64.AppImage
+./otaku-dashboard-0.2.0-x86_64.AppImage
+```
+
+Move it to `~/Applications` or integrate it with AppImageLauncher if you want a menu entry;
+without FUSE run it with `--appimage-extract-and-run`. It uses the host Arch system
+libraries (X11/Wayland, graphics driver) and reads configuration from
+`~/.config/otaku-dashboard/otaku-dashboard.env`.
+
+### Windows: MSI (x86_64)
+
+Build on Windows x64 (WiX v5 does not build MSI on Linux; use a Windows machine or the CI
+runner) with Rust 1.100+ (MSVC toolchain, Visual Studio C++ Build Tools and Windows SDK),
+.NET 8, and WiX Toolset v5:
+
+```powershell
+dotnet tool install --global wix --version 5.0.2
+wix extension add --global WixToolset.UI.wixext/5.0.2
+cd desktop
+.\scripts\package-windows.ps1
+# -> dist\otaku-dashboard-0.2.0-x86_64.msi
+```
+
+The script runs `cargo build --release --locked`, embeds the app icon and version resource
+via `build.rs` (`assets/icon.ico`), and builds a per-machine MSI with a Start Menu shortcut,
+Add/Remove Programs entry, `Program Files\Otaku Dashboard` install folder, and
+`otaku-dashboard.env.example` + README, and `licenses` (MIT + bundled font OFL texts). The
+MSVC target statically links the C runtime so
+no VC++ redistributable is required. Build inputs are pinned (Rust 1.100.1, locked Cargo
+deps, WiX 5.0.2); MSI/CAB metadata includes build timestamps, so Windows artifacts are not
+claimed bit-for-bit reproducible. `-SkipBuild` reuses `target\release\otaku-dashboard.exe`;
+`OTAKU_BINARY` overrides the binary.
+
+Install by double-clicking the MSI (accept the UAC prompt), then launch **Otaku Dashboard**
+from the Start Menu. Create `%APPDATA%\otaku-dashboard\otaku-dashboard.env` as described
+above. Uninstall through Settings → Apps.
+
+### Auto-update, code signing, and release follow-ups
+
+Neither auto-update nor code signing is wired in yet; both are deliberately follow-ups
+until signing keys/hosting are available:
+
+- **Auto-update:** the app has no updater, update feed, or self-replacement code. The
+  `desktop-v*` workflow builds versioned artifacts and a draft GitHub release that a future
+  updater can consume, but adding an updater needs a signed manifest/feed, a verification
+  key, and careful platform-specific replacement (AppImage file swap / MSI major upgrade).
+- **Code signing:** the Windows exe and MSI are unsigned, so SmartScreen will show an
+  unknown publisher until a certificate or Azure Trusted Signing hook signs both after
+  the build; the AppImage is unsigned as well (a later release job can add a minisign/GPG
+  signature). MSI properties and the stable UpgradeCode are ready for signed upgrades.
+
 ## Faster builds
 
 - On Linux x86_64, `.cargo/config.toml` links with `clang` + `mold` and the
@@ -207,7 +313,10 @@ cargo run --example smoke
 - **Preorder forms:** the native app manages forms and copies public links; it does not
   serve the public customer page itself. Preorder quick-create-product convenience from
   the web builder is not duplicated—create menu products in Inventory first.
-- **Packaging/installers** (MSI/AppImage/deb) and auto-update are not set up yet.
+- **Auto-update and code signing** are not set up yet. Linux AppImage (Arch x86_64) and
+  Windows MSI installers are scripted and built in CI; see
+  [Packaging and installers](#packaging-and-installers). macOS packaging and Ubuntu/deb
+  packaging are not provided.
 - **Privacy page** is not included in the native app; legal pages remain on the web
   surface.
 
@@ -231,8 +340,13 @@ src/pages/forms.rs          form cards, builder, review/prep totals, orders, exp
 src/ui/input.rs             GPUI Kit InputState helpers/wrapper
 src/ui/theme.rs             ledger palette/font names (theming pass pending)
 src/ui/widgets.rs           custom ledger buttons/cards/badges/banners
-assets/                     bundled logo + Bricolage Grotesque/DM Mono TTFs
+assets/                     bundled logo/icon + Bricolage Grotesque/DM Mono TTFs
+build.rs                    embeds Windows icon/version resource (Windows targets)
+packaging/linux/            AppRun + desktop entry for the AppImage
+packaging/windows/          WiX MSI source + license RTF
 scripts/sync-env.sh         build .env from the repo root .env.local
+scripts/package-linux-appimage.sh  build Arch x86_64 AppImage into dist/
+scripts/package-windows.ps1        build Windows x86_64 MSI into dist/
 docs/PLAN.md                native implementation plan and decisions
 ```
 

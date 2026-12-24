@@ -4866,6 +4866,7 @@ dependencies = [
  "chrono-tz",
  "dirs 7.0.0",
  "dotenvy",
+ "embed-resource",
  "gpui-kit",
  "reqwest",
  "serde",

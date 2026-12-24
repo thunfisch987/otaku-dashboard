@@ -1,6 +1,37 @@
 use std::env;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Env file names the app accepts, in precedence order within one directory.
+pub const ENV_FILE_NAMES: [&str; 3] = [".env", ".env.local", "otaku-dashboard.env"];
+
+/// Per-user config directory, also used for the saved session and installed env file.
+pub fn default_config_dir() -> PathBuf {
+    if let Some(dir) = env::var("OTAKU_CONFIG_DIR")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        return PathBuf::from(dir);
+    }
+    dirs::config_dir()
+        .map(|dir| dir.join("otaku-dashboard"))
+        .unwrap_or_else(|| PathBuf::from(".otaku-dashboard"))
+}
+
+/// Directories searched for a runtime env file, in precedence order:
+/// current working directory, per-user config directory, then the executable
+/// directory and up to three parents (for portable layout next to the binary).
+pub fn env_search_dirs(config_dir: &Path, exe: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs = vec![PathBuf::from("."), config_dir.to_path_buf()];
+    if let Some(mut dir) = exe.and_then(Path::parent).map(Path::to_path_buf) {
+        for _ in 0..3 {
+            dirs.push(dir.clone());
+            let Some(parent) = dir.parent() else { break };
+            dir = parent.to_path_buf();
+        }
+    }
+    dirs
+}
 
 #[derive(Clone)]
 pub struct Config {
@@ -64,15 +95,7 @@ impl Config {
             },
         };
 
-        let config_dir = match env::var("OTAKU_CONFIG_DIR")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-        {
-            Some(dir) => PathBuf::from(dir),
-            None => dirs::config_dir()
-                .map(|dir| dir.join("otaku-dashboard"))
-                .unwrap_or_else(|| PathBuf::from(".otaku-dashboard")),
-        };
+        let config_dir = default_config_dir();
 
         Ok(Self {
             convex_url,
@@ -270,6 +293,19 @@ mod tests {
         assert!(is_production_host("https://lilbitgay.de"));
         assert!(!is_production_host("https://notlilbitgay.de"));
         assert!(!is_production_host("http://localhost:3001"));
+    }
+
+    #[test]
+    fn env_search_prefers_cwd_and_config_dir_then_exe_ancestors() {
+        let config = PathBuf::from("operator-config/otaku-dashboard");
+        let exe = PathBuf::from("opt/otaku/usr/bin/otaku-dashboard");
+        let dirs = env_search_dirs(&config, Some(&exe));
+        assert_eq!(dirs[0], PathBuf::from("."));
+        assert_eq!(dirs[1], config);
+        assert_eq!(dirs[2], PathBuf::from("opt/otaku/usr/bin"));
+        assert_eq!(dirs[3], PathBuf::from("opt/otaku/usr"));
+        assert_eq!(dirs[4], PathBuf::from("opt/otaku"));
+        assert_eq!(dirs.len(), 5);
     }
 
     #[test]
