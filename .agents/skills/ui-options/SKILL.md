@@ -48,13 +48,15 @@ code-level tradeoffs.
 
     Capture one screenshot per variant on the same data and viewport/window size
     (crop/resize with `magick` when available). For native desktop variants,
-    capture the app window with the host's screenshot tool (on this Linux/Wayland
-    host, `grim -g "$(slurp)" <path>` or `grim <path>` works; adapt to the local
-    compositor); do not use browser preview tools for native work. If this host
-    cannot capture, say so and ask via the harness question tool for the shot;
-    never describe a screenshot you did not take. If no screenshots were taken,
-    state that. Stop any dev server or app process you started when finished
-    unless the user asked to leave it running.
+    capture the app window with the host's screenshot tool using a
+    non-interactive command (on this Linux/Wayland host, `grim <path>` captures
+    the full output; crop with `magick`; avoid interactive `slurp` selection,
+    which blocks an agent run). Adapt to the local compositor and do not use
+    browser preview tools for native work. If this host cannot capture, say so
+    and ask via the harness question tool for the shot; never describe a
+    screenshot you did not take. If no screenshots were taken, state that. Stop
+    any dev server or app process you started when finished unless the user
+    asked to leave it running.
 
 5. **Present the comparison.** Render inline HTML with `html_preview`, then
    `html_render`: one section per variant with its screenshot (or state that no

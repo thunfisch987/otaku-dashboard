@@ -86,9 +86,8 @@ Operator-only scope: no customer-facing public preorder page in the native app.
    banners, and modal overlays remain custom-drawn; Kit Dialog/AlertDialog/Select/
    DataTable/date pickers remain follow-ups.
 9. Packaging/installers: Arch AppImage + Windows MSI scripts, CI workflow, runtime env
-   loading from the user config dir, embedded logo/icon; local checks pass and the AppImage
-   was built/verified locally. The Windows MSI build is wired to the Windows CI runner and
-   is pending its first CI run.
+   loading from the user config dir, embedded logo/icon; local checks pass, the AppImage
+   was built/verified locally, and both installers have built successfully in CI.
 
 ## Verification
 

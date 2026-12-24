@@ -70,8 +70,10 @@ cargo run
 ```
 
 On the login screen, click **Continue as dev operator** when `ENABLE_DEV_TOOLS=true` and
-`DEV_AUTH_EMAIL` / `DEV_AUTH_PASSWORD` are set in `.env` (the same seeded dev operator the
-Nuxt app uses). The session cookie is saved under the per-user config directory
+`DEV_AUTH_EMAIL` / `DEV_AUTH_PASSWORD` are set on the Convex deployment and in `.env`
+(the same seeded dev operator the Nuxt app uses; run `bun run seed:dev` from the repository
+root to create it, and see root README "Convex deployment environment" for the deployment
+variables). The session cookie is saved under the per-user config directory
 (`~/.config/otaku-dashboard/session.json` on Linux, `%APPDATA%`-equivalent on Windows) so
 the next start restores the session automatically.
 

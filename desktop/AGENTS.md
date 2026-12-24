@@ -121,9 +121,10 @@ share of logical CPUs (default 50%, configurable through `cpu_percent` in
 ignored). It also pins all `sccache` processes, including the shared daemon, so
 other projects routed through it can be capped too. Builds are never paused
 when other T3 Code threads run, so leave long builds running. Separately, repo
-`desktop/.cargo/config.toml` caps parallel Cargo jobs at 4 and mold at 4
-threads for every contributor and CI; changing `cpu_percent` updates only the
-gate's process-affinity cap, not those job counts.
+`desktop/.cargo/config.toml` caps parallel Cargo jobs at 4 for every contributor
+and CI, and configures clang/mold with 4 linker threads for x86_64 Linux builds.
+Changing `cpu_percent` updates only the gate's process-affinity cap, not those
+job counts.
 
 ## Setting up a new worktree
 
@@ -150,8 +151,11 @@ the per-user shared build cache; rerun it if `cargo clean` removed the symlink.
 - Operator screens need a real Better Auth session. Sign in through the dev
   operator login in [README.md](./README.md#quick-start) (`ENABLE_DEV_TOOLS=true`
   and `DEV_AUTH_EMAIL`/`DEV_AUTH_PASSWORD` in `.env`, the same seeded operator
-  the Nuxt app uses). Never set `ENABLE_DEV_TOOLS` on a production machine or
-  deployment, and never commit `DEV_AUTH_PASSWORD` or `.env`.
+  the Nuxt app uses). Set `ENABLE_DEV_TOOLS`, `DEV_AUTH_EMAIL`, and
+  `DEV_AUTH_PASSWORD` on the Convex deployment as well and run
+  `bun run seed:dev` to create the operator (see root README); never set
+  `ENABLE_DEV_TOOLS` on a production machine or deployment, and never commit
+  `DEV_AUTH_PASSWORD` or `.env`.
 - The session cookie is persisted under the per-user config directory (`0600`
   on Unix; a newly created directory is `0700`). Use sign-out or remove the
   session file to test a fresh login. Google sign-in also depends on the
