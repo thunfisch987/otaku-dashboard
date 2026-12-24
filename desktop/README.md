@@ -182,8 +182,8 @@ MSI as workflow artifacts; tag pushes also create or update a draft GitHub relea
 artifacts.
 
 Installers never bundle `.env` or credentials. Release builds load env files from the
-per-user config directory, then next to the executable (and up to three parent
-directories); debug builds also check the working directory and its parents first.
+per-user config directory, then the executable directory and up to two parent directories;
+debug builds also check the working directory and its parents first.
 Within a directory the accepted names are `.env`, `.env.local`, and `otaku-dashboard.env`;
 later values only fill variables that are still unset, and real environment variables win
 over file values. Copy the shipped `otaku-dashboard.env.example` (in the AppImage docs

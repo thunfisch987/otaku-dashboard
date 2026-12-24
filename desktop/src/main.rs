@@ -18,7 +18,9 @@ use gpui::{
 use gpui_kit as gpui;
 
 use crate::app::AppRoot;
-use crate::core::config::{Config, ENV_FILE_NAMES, default_config_dir, env_search_dirs};
+use crate::core::config::{
+    Config, ENV_FILE_NAMES, default_config_dir, env_config_dir, env_search_dirs,
+};
 
 fn load_env_dir(dir: &Path) {
     for name in ENV_FILE_NAMES {
@@ -40,7 +42,8 @@ fn load_env_files() {
         let _ = dotenvy::dotenv();
     }
     let exe = std::env::current_exe().ok();
-    for dir in env_search_dirs(&default_config_dir(), exe.as_deref(), include_cwd) {
+    let config_dir = env_config_dir();
+    for dir in env_search_dirs(config_dir.as_deref(), exe.as_deref(), include_cwd) {
         load_env_dir(&dir);
     }
 }
