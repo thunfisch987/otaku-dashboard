@@ -8,9 +8,10 @@ description: Deliver a finished change as a merged pull request — branch/workt
 This repository lands work through short-lived branches and squash-merged pull
 requests, with a local council review before push and Vercel checks for the
 web/backend on every PR. `origin` has two push URLs (GitHub and Tangled), so one
-push updates both. Desktop packaging/deploy is not set up yet. Follow project
-`AGENTS.md` and `README.md` for branch rules, checks, worktree setup, and
-cleanup constraints.
+push updates both. Native desktop installers are built by the `Desktop installers`
+GitHub Actions workflow (draft GitHub releases on `desktop-v*` tags); auto-update
+and code signing are not set up yet. Follow project `AGENTS.md` and `README.md`
+for branch rules, checks, worktree setup, and cleanup constraints.
 
 ## 1. Preflight
 
@@ -174,4 +175,6 @@ for the primary instead of running them. Never force-remove a worktree.
 
 Report the PR URL and merge commit SHA. When deploy is automatic for the
 web/backend, say the deploy is running; do not claim production works without
-checking it. The native desktop app has no deploy pipeline yet.
+checking it. Native desktop installers are built by the `Desktop installers`
+workflow (see `desktop/README.md#packaging-and-installers`); auto-update and
+code signing are not set up yet.
