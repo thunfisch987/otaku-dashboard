@@ -13,12 +13,14 @@ Operator-only scope: no customer-facing public preorder page in the native app.
   - GPUI was chosen over the web surface because the user wanted a real native program.
   - Rust stable was updated from 1.99.1 to 1.100.1 because GPUI 0.3.0 requires it.
 - **GPUI Kit:** adopted for initialization, bundled assets/theme, `open_window` (which
-  wraps the view in Kit's `Root`), and text inputs (`Input`/`InputState`). Buttons,
-  cards, chips, modals, and toasts remain custom-drawn; Kit dialogs/notifications and
-  other components are not adopted yet. A later theming pass can align Kit's theme and
-  migrate more controls. Rationale: GPUI Kit 1.0.0 pins GPUI 0.3.0 and replaces the
-  riskiest hand-rolled input code; adopting before UI QA avoids polishing throwaway
-  controls.
+  wraps the view in Kit's `Root`), text inputs (`Input`/`InputState`), buttons, filter
+  toggles, tags/badges, checkboxes, and notifications. `src/ui/theme.rs` maps the
+  ledger palette/fonts onto Kit's semantic and component tokens through
+  `theme::install`. Ledger cards/tickets, stat cards, empty states, banners, and modal
+  overlays remain custom-drawn; Kit dialogs/selects/date pickers/tables are still
+  follow-ups.
+  Rationale: GPUI Kit 1.0.0 pins GPUI 0.3.0 and replaces the riskiest hand-rolled
+  controls while keeping the ledger look.
 - **Auth:** native app talks to Better Auth directly.
   - Dev operator: email/password env credentials → captured session cookie → Convex JWT.
   - Google: system browser + loopback-only OTT callback with random `state` verification
@@ -73,7 +75,12 @@ Operator-only scope: no customer-facing public preorder page in the native app.
    attempts, (re)scrollable product modal, past-close Enable guard, remote sign-out for
    rejected/banned logins, session temp-file/dir hardening, smaller default window, docs
    accuracy, and safe `sync-env.sh` quoting.
-8. Packaging/installers: Arch AppImage + Windows MSI scripts, CI workflow, runtime env
+8. GPUI Kit component/theming pass — aligned Kit palette/fonts with the ledger theme and
+   migrated buttons, filter/category toggles, tags/badges, checkboxes, and toast
+   notifications to Kit components. Ledger cards/tickets, stat cards, empty states,
+   banners, and modal overlays remain custom-drawn; Kit Dialog/AlertDialog/Select/
+   DataTable/date pickers remain follow-ups.
+9. Packaging/installers: Arch AppImage + Windows MSI scripts, CI workflow, runtime env
    loading from the user config dir, embedded logo/icon; local checks pass and the AppImage
    was built/verified locally. The Windows MSI build is wired to the Windows CI runner and
    is pending its first CI run.

@@ -1,7 +1,9 @@
+use gpui_kit::component::Disableable as _;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, IntoElement, ParentElement, Rgba, Stateful, Styled, Window, div, px,
+    AnyElement, Context, IntoElement, ParentElement, Stateful, Styled, Window, div, px,
 };
 use uuid::Uuid;
 
@@ -878,37 +880,23 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
     // Helper pricing toggle
     let helper_bg = if is_helper { yellow_soft() } else { paper() };
     panel = panel.child(
-        div()
-            .id("pos-helper-toggle")
-            .flex()
-            .flex_row()
-            .items_start()
-            .gap(px(9.))
+        Checkbox::new("pos-helper-toggle")
+            .checked(is_helper)
+            .accessibility_label("Helper checkout pricing")
+            .cursor_pointer()
+            .disabled(busy)
+            .when(busy, |d| d.opacity(0.55))
+            .w_full()
             .p(px(10.))
+            .gap(px(9.))
+            .items_start()
             .bg(helper_bg)
             .border_1()
             .border_color(ink())
             .rounded(px(9.))
-            .cursor_pointer()
-            .hover(|style| style.border_color(blue()))
-            .on_click(cx.listener(AppRoot::pos_toggle_helper))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(20.))
-                    .h(px(20.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(paper_2())
-                    .border_1()
-                    .border_color(ink())
-                    .rounded(px(4.))
-                    .font_family(MONO)
-                    .text_size(px(13.))
-                    .font_weight(BOLD)
-                    .child(if is_helper { "✓" } else { "" }),
-            )
+            .on_click(cx.listener(|this, _checked, window, cx| {
+                this.pos_toggle_helper(&gpui_kit::ClickEvent::default(), window, cx)
+            }))
             .child(
                 div()
                     .flex()
@@ -954,18 +942,13 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                 ),
         )
         .child(
-            button(
-                "pos-complete",
-                if checking_out {
+            primary_button("pos-complete", if checking_out {
                     "Saving checkout…"
                 } else if quoting {
                     "Checking prices…"
                 } else {
                     "Complete checkout"
-                },
-                BtnKind::Primary,
-                BtnSize::Lg,
-            )
+                }, BtnSize::Lg, cx)
             .w_full()
             .when(lines.is_empty() || busy, |d| d.opacity(0.48))
             .on_click(cx.listener(AppRoot::pos_begin_quote)),
@@ -1131,7 +1114,7 @@ fn render_confirm_overlay(
                     .on_click(cx.listener(AppRoot::pos_cancel_confirm)),
                 )
                 .child(
-                    button(
+                    primary_button(
                         "pos-confirm-commit",
                         if checking_out {
                             "Committing…".to_string()
@@ -1140,8 +1123,8 @@ fn render_confirm_overlay(
                         } else {
                             "Commit sale".to_string()
                         },
-                        BtnKind::Primary,
                         BtnSize::Md,
+                        cx,
                     )
                     .when(checking_out, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::pos_commit_checkout)),
@@ -1228,27 +1211,12 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     ] {
         let active = filter == value;
         let value_owned = value.to_string();
-        chips = chips.child(
-            div()
-                .id(format!("pos-cat-{value}"))
-                .flex_none()
-                .px(px(11.))
-                .py(px(6.))
-                .rounded(px(999.))
-                .border_1()
-                .border_color(ink())
-                .bg(if active { ink() } else { paper_2() })
-                .text_color(if active { paper_2() } else { ink() })
-                .font_family(SANS)
-                .font_weight(SEMIBOLD)
-                .text_size(px(12.))
-                .cursor_pointer()
-                .hover(|style| style.border_color(blue()))
-                .child(label)
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.pos_set_category(&value_owned, cx)),
-                ),
-        );
+        chips = chips.child(filter_chip(
+            format!("pos-cat-{value}"),
+            label,
+            active,
+            cx.listener(move |this, _, _, cx| this.pos_set_category(&value_owned, cx)),
+        ));
     }
     left = left.child(chips);
 
@@ -1320,6 +1288,5 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     }
 
     let _ = CoreError::rejected("");
-    let _: Option<Rgba> = None;
     page.into_any_element()
 }

@@ -34,10 +34,11 @@ Operator-only desktop app:
 - **GPUI 0.3.0 + GPUI Kit 1.0.0** (pins GPUI 0.3.0), native Windows/Linux/macOS
   rendering. Targets Windows/Linux; developed and verified on Linux.
 - **GPUI Kit** provides app initialization, bundled assets/theme, `open_window` (which
-  wraps the view in Kit’s `Root`), and the text input controls (`Input`/`InputState`).
-  Buttons, cards, chips, modals, and toasts are still custom-drawn in the ledger style;
-  Kit dialogs/notifications/selects/date pickers/tables are not adopted yet and the
-  component/theme pass is a follow-up.
+  wraps the view in Kit’s `Root`), text inputs (`Input`/`InputState`), buttons,
+  filter toggles, tags/badges, checkboxes, and notifications. `theme::install`
+  maps the ledger palette and fonts onto Kit’s semantic/component tokens. Ledger
+  cards/tickets, stat cards, empty states, banners, and modal overlays stay
+  custom-drawn; Kit dialogs/selects/date pickers/tables are not adopted yet.
 - **Convex HTTP API** for reads/writes; **Better Auth** endpoints on the Convex site for
   native login and cookie → JWT exchange. No Convex functions, schema, or deployment
   changes are required for dev operator login; Google sign-in needs the external OAuth
@@ -315,10 +316,11 @@ until signing keys/hosting are available:
 - **Production Google** on a different machine/origin needs its loopback callback origin
   and `AUTH_ORIGIN` to be trusted by the existing auth deployment; that backend config
   change is intentionally out of scope.
-- **Theming / Kit adoption:** the app uses GPUI Kit for init, assets/theme, `open_window`
-  (`Root` wrapper), and text inputs; buttons, cards, chips, modals, and toasts are still
-  custom-drawn, and Kit dialogs/notifications/selects/date pickers/tables are not adopted
-  yet. A later pass can align and migrate them.
+- **Theming / Kit adoption:** the app aligns GPUI Kit’s theme with the ledger palette and
+  uses Kit for init, assets/theme, `open_window` (`Root` wrapper), text inputs, buttons,
+  filter toggles, tags/badges, checkboxes, and notifications. Ledger cards/tickets,
+  stat cards, empty states, banners, and modal overlays remain custom-drawn; Kit
+  dialogs/selects/date pickers/tables are still follow-ups.
 - **POS expected-total race:** the client re-prices immediately before calling
   `transactions:checkout`, but the shared backend mutation has no expected-total
   precondition, so a concurrent price or stock change between that re-price and the
@@ -344,7 +346,7 @@ until signing keys/hosting are available:
 ## Project layout
 
 ```text
-src/main.rs                 GPUI Kit bootstrap, fonts, window via open_window/Root
+src/main.rs                 GPUI Kit bootstrap, fonts, theme install, window via open_window/Root
 src/app.rs                  AppRoot: auth state, navigation, polling loop, login/shell UI
 src/core/config.rs          env config, dev-login gate, session path
 src/core/convex.rs          Better Auth native flows + Convex HTTP client + fetchers
@@ -359,8 +361,8 @@ src/pages/pos.rs            cart, helper pricing, quote/confirm overlay, checkou
 src/pages/sales.rs          day navigation, receipts, revert overlay, CSV
 src/pages/forms.rs          form cards, builder, review/prep totals, orders, exports
 src/ui/input.rs             GPUI Kit InputState helpers/wrapper
-src/ui/theme.rs             ledger palette/font names (theming pass pending)
-src/ui/widgets.rs           custom ledger buttons/cards/badges/banners
+src/ui/theme.rs             ledger palette/fonts + GPUI Kit theme mapping
+src/ui/widgets.rs           shared Kit-backed buttons/toggles/tags + ledger cards/banners
 assets/                     bundled logo/icon + Bricolage Grotesque/DM Mono TTFs
 build.rs                    embeds Windows icon/version resource (Windows targets)
 packaging/linux/            AppRun + desktop entry for the AppImage

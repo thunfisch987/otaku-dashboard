@@ -1,8 +1,11 @@
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, Entity, IntoElement, ParentElement, Stateful, Styled,
-    Window, div, px,
+    AnyElement, ClipboardItem, Context, Entity, IntoElement, ParentElement, Styled, Window, div,
+    px, relative,
 };
 use serde_json::json;
 
@@ -916,7 +919,7 @@ impl AppRoot {
     }
 }
 
-fn review_button(button: Stateful<gpui_kit::Div>, enabled: bool) -> Stateful<gpui_kit::Div> {
+fn review_button(button: Button, enabled: bool) -> Button {
     if enabled {
         button
     } else {
@@ -1012,15 +1015,15 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                         .on_click(cx.listener(AppRoot::review_cancel_remove)),
                 )
                 .child(
-                    button(
+                    danger_button(
                         "remove-confirm",
                         if busy {
                             "Removing…"
                         } else {
                             "Remove preorder"
                         },
-                        BtnKind::DangerOutline,
                         BtnSize::Md,
+                        cx,
                     )
                     .when(busy, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::review_confirm_remove)),
@@ -1087,7 +1090,7 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                             .on_click(cx.listener(AppRoot::forms_refresh)),
                     )
                     .child(
-                        button("forms-new", "+ New preorder form", BtnKind::Primary, BtnSize::Lg)
+                        primary_button("forms-new", "+ New preorder form", BtnSize::Lg, cx)
                             .on_click(cx.listener(AppRoot::forms_open_builder)),
                     ),
             ),
@@ -1151,21 +1154,27 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
         let toggle_control: AnyElement = if !is_active && !can_enable {
             badge("PAST CLOSE", yellow_soft(), ink()).into_any_element()
         } else {
-            button(
-                format!("form-toggle-{}", form.id),
-                if is_active { "Disable" } else { "Enable" },
-                if is_active {
-                    BtnKind::Default
-                } else {
-                    BtnKind::Yellow
-                },
-                BtnSize::Sm,
-            )
-            .when(busy, |d| d.opacity(0.45))
-            .on_click(cx.listener(move |this, ev, window, cx| {
-                this.forms_toggle_clicked(form_id_toggle2.clone(), !is_active, ev, window, cx)
-            }))
-            .into_any_element()
+            let toggle_button = if is_active {
+                button(
+                    format!("form-toggle-{}", form.id),
+                    "Disable",
+                    BtnKind::Default,
+                    BtnSize::Sm,
+                )
+            } else {
+                yellow_button(
+                    format!("form-toggle-{}", form.id),
+                    "Enable",
+                    BtnSize::Sm,
+                    cx,
+                )
+            };
+            toggle_button
+                .when(busy, |d| d.opacity(0.45))
+                .on_click(cx.listener(move |this, ev, window, cx| {
+                    this.forms_toggle_clicked(form_id_toggle2.clone(), !is_active, ev, window, cx)
+                }))
+                .into_any_element()
         };
         let mut card = ticket().w(px(440.)).p(px(16.)).gap(px(10.)).child(
             div()
@@ -1243,11 +1252,11 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                         })),
                     )
                     .child(
-                        button(
+                        blue_button(
                             format!("form-prepare-{}", form.id),
                             "View preparation →",
-                            BtnKind::Blue,
                             BtnSize::Sm,
+                            cx,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.forms_select(form_for_select.clone(), cx)
@@ -1287,25 +1296,27 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     let toggle_control: AnyElement = if !is_active && !can_enable {
         badge("PAST CLOSE", yellow_soft(), ink()).into_any_element()
     } else {
-        button(
-            format!("review-toggle-{}", form.id),
-            if is_active {
-                "Disable form"
-            } else {
-                "Enable form"
-            },
-            if is_active {
-                BtnKind::Default
-            } else {
-                BtnKind::Yellow
-            },
-            BtnSize::Sm,
-        )
-        .when(action_busy, |d| d.opacity(0.45))
-        .on_click(cx.listener(move |this, ev, window, cx| {
-            this.forms_toggle_clicked(form_id_toggle.clone(), !is_active, ev, window, cx)
-        }))
-        .into_any_element()
+        let toggle_button = if is_active {
+            button(
+                format!("review-toggle-{}", form.id),
+                "Disable form",
+                BtnKind::Default,
+                BtnSize::Sm,
+            )
+        } else {
+            yellow_button(
+                format!("review-toggle-{}", form.id),
+                "Enable form",
+                BtnSize::Sm,
+                cx,
+            )
+        };
+        toggle_button
+            .when(action_busy, |d| d.opacity(0.45))
+            .on_click(cx.listener(move |this, ev, window, cx| {
+                this.forms_toggle_clicked(form_id_toggle.clone(), !is_active, ev, window, cx)
+            }))
+            .into_any_element()
     };
 
     let mut page = div()
@@ -1726,49 +1737,63 @@ fn render_builder(
         .flex_wrap()
         .gap(px(8.))
         .child(
-            button(
-                "builder-toggle-food",
-                format!("{} Include food step", if include_food { "☑" } else { "☐" }),
-                if include_food {
-                    BtnKind::Yellow
+            Checkbox::new("builder-toggle-food")
+                .checked(include_food)
+                .label("Include food step")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_food(cx)))
+                .px(px(10.))
+                .py(px(6.))
+                .bg(if include_food {
+                    yellow_soft()
                 } else {
-                    BtnKind::Default
-                },
-                BtnSize::Sm,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.builder_toggle_food(cx))),
+                    paper_2()
+                })
+                .border_1()
+                .border_color(ink())
+                .rounded(px(8.))
+                .font_family(SANS)
+                .font_weight(SEMIBOLD)
+                .text_size(px(13.))
+                .line_height(relative(1.25)),
         )
         .child(
-            button(
-                "builder-toggle-snacks",
-                format!(
-                    "{} Include snacks step",
-                    if include_snacks { "☑" } else { "☐" }
-                ),
-                if include_snacks {
-                    BtnKind::Yellow
+            Checkbox::new("builder-toggle-snacks")
+                .checked(include_snacks)
+                .label("Include snacks step")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_snacks(cx)))
+                .px(px(10.))
+                .py(px(6.))
+                .bg(if include_snacks {
+                    yellow_soft()
                 } else {
-                    BtnKind::Default
-                },
-                BtnSize::Sm,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.builder_toggle_snacks(cx))),
+                    paper_2()
+                })
+                .border_1()
+                .border_color(ink())
+                .rounded(px(8.))
+                .font_family(SANS)
+                .font_weight(SEMIBOLD)
+                .text_size(px(13.))
+                .line_height(relative(1.25)),
         )
         .child(
-            button(
-                "builder-toggle-active",
-                format!(
-                    "{} Activate after creating",
-                    if is_active { "☑" } else { "☐" }
-                ),
-                if is_active {
-                    BtnKind::Yellow
-                } else {
-                    BtnKind::Default
-                },
-                BtnSize::Sm,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.builder_toggle_active(cx))),
+            Checkbox::new("builder-toggle-active")
+                .checked(is_active)
+                .label("Activate after creating")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_active(cx)))
+                .px(px(10.))
+                .py(px(6.))
+                .bg(if is_active { yellow_soft() } else { paper_2() })
+                .border_1()
+                .border_color(ink())
+                .rounded(px(8.))
+                .font_family(SANS)
+                .font_weight(SEMIBOLD)
+                .text_size(px(13.))
+                .line_height(relative(1.25)),
         );
     card = card.child(toggles);
 
@@ -1839,41 +1864,29 @@ fn render_builder(
                 let product = product.clone();
                 let name = product.productname.clone();
                 let remove_id = id.clone();
-                chips = chips.child(
-                    div()
-                        .id(format!("builder-chip-{}", id))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(5.))
-                        .pl(px(9.))
-                        .pr(px(3.))
-                        .py(px(3.))
-                        .bg(paper_2())
-                        .border_1()
-                        .border_color(ink())
-                        .rounded(px(999.))
-                        .text_size(px(12.))
-                        .font_weight(SEMIBOLD)
-                        .child(format!(
-                            "{} · {}",
-                            name,
-                            eur(cents_from_amount(product.price))
-                        ))
-                        .child(
-                            button(
-                                format!("builder-remove-{}", id),
-                                "×",
-                                BtnKind::Ink,
-                                BtnSize::Sm,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.builder_remove_product(remove_id.clone(), cx)
-                                },
-                            )),
-                        ),
+                let mut chip = badge(
+                    format!("{} · {}", name, eur(cents_from_amount(product.price))),
+                    paper_2(),
+                    ink(),
+                )
+                .gap(px(4.))
+                .pr(px(3.))
+                .py(px(3.))
+                .font_family(SANS)
+                .font_weight(SEMIBOLD)
+                .text_size(px(12.));
+                chip = chip.child(
+                    button(
+                        format!("builder-remove-{}", id),
+                        "×",
+                        BtnKind::Ink,
+                        BtnSize::Sm,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.builder_remove_product(remove_id.clone(), cx)
+                    })),
                 );
+                chips = chips.child(chip);
             }
             section = section.child(chips);
         }
@@ -1904,26 +1917,23 @@ fn render_builder(
                 let id = product.id.clone();
                 let section_owned = section_key.to_string();
                 picks = picks.child(
-                    div()
-                        .id(format!("builder-add-{}-{}", section_key, product.id))
-                        .flex_none()
-                        .px(px(9.))
-                        .py(px(4.))
-                        .bg(blue_soft())
-                        .border_1()
-                        .border_color(ink())
-                        .rounded(px(999.))
-                        .font_family(SANS)
-                        .font_weight(SEMIBOLD)
-                        .text_size(px(12.))
-                        .text_color(ink())
-                        .cursor_pointer()
-                        .hover(|style| style.bg(yellow_soft()))
-                        .child(format!(
+                    Button::new(format!("builder-add-{}-{}", section_key, product.id))
+                        .label(format!(
                             "+ {} · {}",
                             product.productname,
                             eur(cents_from_amount(product.price))
                         ))
+                        .xsmall()
+                        .h(px(28.))
+                        .px(px(9.))
+                        .rounded(px(999.))
+                        .border_1()
+                        .border_color(ink())
+                        .bg(blue_soft())
+                        .font_family(SANS)
+                        .font_weight(SEMIBOLD)
+                        .text_size(px(12.))
+                        .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.builder_add_product(id.clone(), section_owned.clone(), cx)
                         })),
@@ -1964,15 +1974,15 @@ fn render_builder(
                         .on_click(cx.listener(AppRoot::forms_close_builder)),
                 )
                 .child(
-                    button(
+                    primary_button(
                         "builder-save",
                         if saving {
                             "Saving form…"
                         } else {
                             "Save form"
                         },
-                        BtnKind::Primary,
                         BtnSize::Md,
+                        cx,
                     )
                     .when(saving, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::builder_save)),

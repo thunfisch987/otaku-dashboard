@@ -1,6 +1,9 @@
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _, Toggle};
+use gpui_kit::component::tag::Tag;
 use gpui_kit::{
-    Div, FontWeight, IntoElement, ParentElement, Rgba, SharedString, Stateful, Styled, div,
-    prelude::*, px, rgb,
+    App, ClickEvent, Div, FontWeight, IntoElement, ParentElement, Rgba, SharedString, Styled,
+    Window, div, prelude::*, px,
 };
 
 use crate::ui::theme::*;
@@ -8,12 +11,8 @@ use crate::ui::theme::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BtnKind {
     Default,
-    Primary,
-    Blue,
     Ink,
-    Yellow,
     Ghost,
-    DangerOutline,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,72 +22,202 @@ pub enum BtnSize {
     Lg,
 }
 
+fn style_button(button: Button, size: BtnSize) -> Button {
+    let (h, px_size, py_size, text_size) = match size {
+        BtnSize::Sm => (28., 9., 3., 12.),
+        BtnSize::Md => (36., 12., 6., 14.),
+        BtnSize::Lg => (44., 16., 8., 15.),
+    };
+    let button = match size {
+        BtnSize::Sm => button.xsmall(),
+        BtnSize::Md => button,
+        BtnSize::Lg => button.large(),
+    };
+    button
+        .h(px(h))
+        .px(px(px_size))
+        .py(px(py_size))
+        .rounded(px(8.))
+        .font_family(SANS)
+        .font_weight(BOLD)
+        .text_size(px(text_size))
+        .cursor_pointer()
+}
+
+struct LedgerButtonColors {
+    border: Rgba,
+    bg: Rgba,
+    fg: Rgba,
+    hover_bg: Rgba,
+    hover_fg: Rgba,
+}
+
+fn custom_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    size: BtnSize,
+    cx: &gpui_kit::App,
+    colors: LedgerButtonColors,
+) -> Button {
+    let button = Button::new(id).label(label).custom(
+        ButtonCustomVariant::new(cx)
+            .color(colors.border.into())
+            .foreground(colors.hover_fg.into())
+            .hover_foreground(colors.hover_fg.into())
+            .hover(colors.hover_bg.into())
+            .active(colors.hover_bg.into()),
+    );
+    style_button(button, size)
+        .bg(colors.bg)
+        .text_color(colors.fg)
+        .border_1()
+        .border_color(colors.border)
+}
+
 pub fn button(
     id: impl Into<gpui_kit::ElementId>,
     label: impl Into<SharedString>,
     kind: BtnKind,
     size: BtnSize,
-) -> Stateful<Div> {
-    let (bg, fg, border, hover_bg) = match kind {
-        BtnKind::Default => (paper_2(), ink(), ink(), yellow_soft()),
-        BtnKind::Primary => (red(), rgb(0xffffff), ink(), red_2()),
-        BtnKind::Blue => (blue(), rgb(0xffffff), ink(), blue_2()),
-        BtnKind::Ink => (ink(), paper_2(), ink(), ink_2()),
-        BtnKind::Yellow => (yellow(), ink(), ink(), rgb(0xffc85a)),
-        BtnKind::Ghost => (
-            paper_2().opacity(0.0),
-            ink(),
-            paper_2().opacity(0.0),
-            paper_3(),
-        ),
-        BtnKind::DangerOutline => (paper_2(), red_2(), red_2(), red_soft()),
+) -> Button {
+    let mut button = match kind {
+        BtnKind::Default => Button::new(id).label(label),
+        BtnKind::Ink => Button::new(id).label(label).secondary(),
+        BtnKind::Ghost => Button::new(id).label(label).ghost(),
     };
-    let (h, px_size, py_size, text_size) = match size {
-        BtnSize::Sm => (px(28.), px(9.), px(3.), px(12.)),
-        BtnSize::Md => (px(36.), px(12.), px(6.), px(14.)),
-        BtnSize::Lg => (px(44.), px(16.), px(8.), px(15.)),
-    };
-    div()
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .gap_1()
-        .h(h)
-        .px(px_size)
-        .py(py_size)
-        .bg(bg)
-        .text_color(fg)
-        .border_1()
-        .border_color(border)
-        .rounded(px(8.))
-        .text_size(text_size)
-        .font_family(SANS)
-        .font_weight(BOLD)
-        .whitespace_nowrap()
-        .cursor_pointer()
-        .hover(move |style| style.bg(hover_bg))
-        .child(label.into())
+    button = style_button(button, size);
+    if matches!(kind, BtnKind::Ink) {
+        button = button.border_1().border_color(ink());
+    }
+    button
 }
 
-pub fn badge(label: impl Into<SharedString>, bg: Rgba, fg: Rgba) -> Div {
-    div()
-        .flex_none()
-        .px(px(8.))
-        .py(px(2.))
-        .bg(bg)
-        .text_color(fg)
+pub fn primary_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    size: BtnSize,
+    cx: &gpui_kit::App,
+) -> Button {
+    custom_button(
+        id,
+        label,
+        size,
+        cx,
+        LedgerButtonColors {
+            border: ink(),
+            bg: red(),
+            fg: white(),
+            hover_bg: red_2(),
+            hover_fg: white(),
+        },
+    )
+}
+
+pub fn blue_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    size: BtnSize,
+    cx: &gpui_kit::App,
+) -> Button {
+    custom_button(
+        id,
+        label,
+        size,
+        cx,
+        LedgerButtonColors {
+            border: ink(),
+            bg: blue(),
+            fg: white(),
+            hover_bg: blue_2(),
+            hover_fg: white(),
+        },
+    )
+}
+
+pub fn yellow_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    size: BtnSize,
+    cx: &gpui_kit::App,
+) -> Button {
+    custom_button(
+        id,
+        label,
+        size,
+        cx,
+        LedgerButtonColors {
+            border: ink(),
+            bg: yellow(),
+            fg: ink(),
+            hover_bg: yellow_hover(),
+            hover_fg: ink(),
+        },
+    )
+}
+
+/// Solid ledger danger outline: paper fill, solid red border and text, soft red
+/// hover with ink text for AA contrast.
+pub fn danger_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    size: BtnSize,
+    cx: &gpui_kit::App,
+) -> Button {
+    custom_button(
+        id,
+        label,
+        size,
+        cx,
+        LedgerButtonColors {
+            border: red_2(),
+            bg: paper_2(),
+            fg: red_2(),
+            hover_bg: red_soft(),
+            hover_fg: ink(),
+        },
+    )
+}
+
+/// Pill toggle used for mutually exclusive filters and category chips.
+pub fn filter_chip(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    active: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Toggle {
+    Toggle::new(id)
+        .label(label)
+        .checked(active)
+        .h(px(28.))
+        .px(px(10.))
+        .py(px(0.))
+        .rounded(px(999.))
         .border_1()
         .border_color(ink())
+        .font_family(SANS)
+        .font_weight(SEMIBOLD)
+        .text_size(px(12.))
+        .bg(if active { ink() } else { paper_2() })
+        .text_color(if active { paper_2() } else { ink() })
+        .cursor_pointer()
+        .on_click(move |_checked, window, cx| {
+            on_click(&ClickEvent::default(), window, cx);
+        })
+}
+
+pub fn badge(label: impl Into<SharedString>, bg: Rgba, fg: Rgba) -> Tag {
+    Tag::custom(bg.into(), fg.into(), ink().into())
+        .flex_none()
         .rounded(px(999.))
+        .px(px(8.))
+        .py(px(2.))
         .font_family(MONO)
         .text_size(px(11.))
         .font_weight(MEDIUM)
         .child(label.into())
 }
 
-pub fn status_badge(label: &str, class: &str) -> Div {
+pub fn status_badge(label: &str, class: &str) -> Tag {
     let (bg, fg) = match class {
         "open" => (green_soft(), ink()),
         "closed" => (yellow_soft(), ink()),

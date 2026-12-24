@@ -114,6 +114,8 @@ fn main() {
             // Initializes GPUI Kit Base + Component (theme, root, inputs, dialogs,
             // notifications, tables, …). Must run before opening the window.
             gpui::init(cx);
+            // Align Kit's semantic palette and fonts with the ledger theme.
+            crate::ui::theme::install(cx);
 
             let bounds = Bounds::centered(None, size(px(1320.), px(720.)), cx);
             let config_for_window = config.clone();
