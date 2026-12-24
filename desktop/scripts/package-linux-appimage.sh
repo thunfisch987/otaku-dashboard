@@ -118,7 +118,10 @@ if [[ ! -f "$APPIMAGE_RUNTIME_FILE" ]]; then
 fi
 
 if [[ -z "${SOURCE_DATE_EPOCH:-}" ]]; then
-  SOURCE_DATE_EPOCH="$(git -C "$DESKTOP_DIR" log -1 --format=%ct 2>/dev/null || true)"
+  REPO_DIR="$(cd "$DESKTOP_DIR/.." && pwd)"
+  SOURCE_DATE_EPOCH="$(
+    git -c safe.directory="$REPO_DIR" -C "$DESKTOP_DIR" log -1 --format=%ct 2>/dev/null || true
+  )"
   if [[ ! "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]; then
     echo "Could not determine SOURCE_DATE_EPOCH from git; set SOURCE_DATE_EPOCH explicitly." >&2
     exit 1
