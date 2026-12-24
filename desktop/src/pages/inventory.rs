@@ -1618,6 +1618,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                                     .any(|p| this.inventory.selected.contains(&p.id)),
                         )
                         .accessibility_label("Select all shown products")
+                        .cursor_pointer()
                         .flex_none()
                         .w(px(38.))
                         .px(px(10.))
@@ -1675,6 +1676,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     Checkbox::new(format!("inv-select-{}", product.id))
                         .checked(is_selected)
                         .accessibility_label(format!("Select {}", product.productname))
+                        .cursor_pointer()
                         .flex_none()
                         .w(px(38.))
                         .px(px(10.))

@@ -41,6 +41,7 @@ fn style_button(button: Button, size: BtnSize) -> Button {
         .font_family(SANS)
         .font_weight(BOLD)
         .text_size(px(text_size))
+        .cursor_pointer()
 }
 
 struct LedgerButtonColors {
@@ -198,6 +199,7 @@ pub fn filter_chip(
         .text_size(px(12.))
         .bg(if active { ink() } else { paper_2() })
         .text_color(if active { paper_2() } else { ink() })
+        .cursor_pointer()
         .on_click(move |_checked, window, cx| {
             on_click(&ClickEvent::default(), window, cx);
         })

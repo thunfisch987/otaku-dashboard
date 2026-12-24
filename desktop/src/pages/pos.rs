@@ -883,6 +883,7 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
         Checkbox::new("pos-helper-toggle")
             .checked(is_helper)
             .accessibility_label("Helper checkout pricing")
+            .cursor_pointer()
             .disabled(busy)
             .when(busy, |d| d.opacity(0.55))
             .w_full()

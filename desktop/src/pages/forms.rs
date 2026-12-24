@@ -1740,6 +1740,7 @@ fn render_builder(
             Checkbox::new("builder-toggle-food")
                 .checked(include_food)
                 .label("Include food step")
+                .cursor_pointer()
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_food(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -1760,6 +1761,7 @@ fn render_builder(
             Checkbox::new("builder-toggle-snacks")
                 .checked(include_snacks)
                 .label("Include snacks step")
+                .cursor_pointer()
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_snacks(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -1780,6 +1782,7 @@ fn render_builder(
             Checkbox::new("builder-toggle-active")
                 .checked(is_active)
                 .label("Activate after creating")
+                .cursor_pointer()
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_active(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -1930,6 +1933,7 @@ fn render_builder(
                         .font_family(SANS)
                         .font_weight(SEMIBOLD)
                         .text_size(px(12.))
+                        .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.builder_add_product(id.clone(), section_owned.clone(), cx)
                         })),
