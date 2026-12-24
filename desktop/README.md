@@ -39,8 +39,9 @@ Operator-only desktop app:
   Kit dialogs/notifications/selects/date pickers/tables are not adopted yet and the
   component/theme pass is a follow-up.
 - **Convex HTTP API** for reads/writes; **Better Auth** endpoints on the Convex site for
-  native login and cookie → JWT exchange. No Convex functions, schema, or env changes are
-  required for dev.
+  native login and cookie → JWT exchange. No Convex functions, schema, or deployment
+  changes are required for dev operator login; Google sign-in needs the external OAuth
+  client redirect URI and deployment trusted-origin settings described below.
 - Blocking `reqwest` calls run on GPUI’s background executor; UI state updates on the
   foreground thread.
 
@@ -123,20 +124,33 @@ an embedded webview) and captures the first-party session cookie itself:
 
 ### Google sign-in setup needed on the shared dev deployment
 
-Clicking Google in the native app will reach Google, but the **current shared dev
-deployment’s Google OAuth client** rejects the Better Auth callback
-`https://amiable-emu-392.convex.site/api/auth/callback/google` with
-`redirect_uri_mismatch`. That is external OAuth configuration shared with the Nuxt app,
-not a native code issue. To enable Google login:
+Better Auth runs on the Convex site, so the native app asks it directly for a Google
+URL whose redirect URI is
+`https://amiable-emu-392.convex.site/api/auth/callback/google`. Clicking Google in the
+native app reaches Google, but the **current shared dev deployment's Google OAuth
+client** rejects that callback with `redirect_uri_mismatch`: the client has the web
+app's callback URIs registered, not the Convex site callback used by direct/native
+auth. That is external OAuth configuration shared with the Nuxt app, not a native
+code issue. (Verified on 2026-12-24: the shared dev deployment already has
+`ENABLE_DEV_AUTH_ORIGINS=true`, `SITE_URL=http://localhost:3001`, and the loopback
+origin `http://localhost:3000` is accepted, so no Convex deployment env change is
+needed for the default callback.)
 
-1. In Google Cloud Console → Credentials → the OAuth 2.0 client used by the deployment’s
-   `GOOGLE_CLIENT_ID`, add `https://amiable-emu-392.convex.site/api/auth/callback/google`
-   as an Authorized redirect URI (or set the correct Google client ID/secret on Convex).
-2. Ensure the `NATIVE_AUTH_CALLBACK_URL` origin is trusted by the auth deployment
-   (`ENABLE_DEV_AUTH_ORIGINS=true` with the default dev host, or `AUTH_ALLOWED_HOSTS` on
-   the deployment).
-3. Keep port 3000 free while signing in, or set a free loopback `NATIVE_AUTH_CALLBACK_URL`
-   whose origin is trusted.
+To enable Google login:
+
+1. In Google Cloud Console → APIs & Services → Credentials → the OAuth 2.0 client used
+   by the deployment’s `GOOGLE_CLIENT_ID`, add
+   `https://amiable-emu-392.convex.site/api/auth/callback/google` as an Authorized
+   redirect URI (or set a Google client ID/secret on Convex whose client authorizes
+   it). This is the one remaining required step and needs Google Cloud Console access.
+2. For any other deployment/machine, ensure the `NATIVE_AUTH_CALLBACK_URL` origin is
+   trusted by the auth deployment (`ENABLE_DEV_AUTH_ORIGINS=true` with the default dev
+   host, or the host:port in `AUTH_ALLOWED_HOSTS`). Also keep `AUTH_ORIGIN` set to a
+   trusted origin for the desktop’s server-side Better Auth calls
+   (`scripts/sync-env.sh` sets it from `SITE_URL`; default `http://localhost:3001`).
+3. Keep port 3000 free while signing in, or set a free loopback
+   `NATIVE_AUTH_CALLBACK_URL` whose origin is trusted. The callback listener uses both
+   IPv4 and IPv6 loopback when the URL host is `localhost`.
 
 Dev operator login works independently of Google and is the recommended local path.
 

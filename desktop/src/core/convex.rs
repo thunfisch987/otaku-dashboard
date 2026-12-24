@@ -390,6 +390,14 @@ impl ConvexClient {
     /// accepting the token or error, preventing unrelated local requests from
     /// completing a sign-in.
     pub fn google_native_login(&self, cancel: &AtomicBool) -> CoreResult<AuthUser> {
+        self.google_native_login_with(cancel, open_in_browser)
+    }
+
+    fn google_native_login_with(
+        &self,
+        cancel: &AtomicBool,
+        open_browser: impl FnOnce(&str) -> std::io::Result<()>,
+    ) -> CoreResult<AuthUser> {
         let callback_url =
             Url::parse(&self.inner.config.native_auth_callback_url).map_err(|e| {
                 CoreError::rejected(format!("Native auth callback URL is invalid: {e}"))
@@ -401,29 +409,18 @@ impl ConvexClient {
                 .to_ascii_lowercase(),
             None => return Err(CoreError::rejected("Native auth callback URL has no host.")),
         };
-        let bind_host = match host.as_str() {
-            "localhost" | "127.0.0.1" => "127.0.0.1",
-            "::1" => "::1",
-            _ => {
-                return Err(CoreError::rejected(
-                    "Native auth callback URL must use a loopback host (localhost, 127.0.0.1, or [::1]).",
-                ));
-            }
-        };
+        if callback_bind_hosts(&host).is_empty() {
+            return Err(CoreError::rejected(
+                "Native auth callback URL must use a loopback host (localhost, 127.0.0.1, or [::1]).",
+            ));
+        }
         if callback_url.scheme() != "http" {
             return Err(CoreError::rejected(
                 "Native auth callback URL must use http on a loopback host.",
             ));
         }
         let port = callback_url.port_or_known_default().unwrap_or(80);
-        let listener = TcpListener::bind((bind_host, port)).map_err(|e| {
-            CoreError::rejected(format!(
-                "Could not listen for the Google sign-in callback on {bind_host}:{port} ({e}). Is another app using that port? Set NATIVE_AUTH_CALLBACK_URL to a free trusted loopback port."
-            ))
-        })?;
-        listener.set_nonblocking(true).map_err(|e| {
-            CoreError::unconfirmed(format!("Could not configure sign-in listener: {e}"))
-        })?;
+        let listeners = bind_callback_listeners(&host, port).map_err(CoreError::rejected)?;
 
         let state = Uuid::new_v4().simple().to_string();
         let mut callback_with_state = callback_url.clone();
@@ -438,7 +435,7 @@ impl ConvexClient {
             callback_with_state.as_str(),
             error_callback_with_state.as_str(),
         )?;
-        open_in_browser(&start_url).map_err(|e| {
+        open_browser(&start_url).map_err(|e| {
             CoreError::unconfirmed(format!("Could not open the system browser ({e})."))
         })?;
 
@@ -452,73 +449,61 @@ impl ConvexClient {
                     "Timed out waiting for Google sign-in in the browser. Try again.",
                 ));
             }
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                    let mut buffer = [0u8; 8192];
-                    let read = stream.read(&mut buffer).unwrap_or(0);
-                    let request = String::from_utf8_lossy(&buffer[..read]);
-                    let first_line = request.lines().next().unwrap_or("");
-                    let method = first_line.split_whitespace().next().unwrap_or("");
-                    let target = first_line.split_whitespace().nth(1).unwrap_or("/");
-                    if method != "GET" {
-                        let _ = write_browser_response(&mut stream, 400, "Bad request.");
-                        continue;
+            for listener in &listeners {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut buffer = [0u8; 8192];
+                        let read = stream.read(&mut buffer).unwrap_or(0);
+                        let request = String::from_utf8_lossy(&buffer[..read]);
+                        match inspect_callback_request(&request, callback_url.path(), &state) {
+                            CallbackRequest::NotFound => {
+                                let _ = write_browser_response(&mut stream, 404, "Not found.");
+                            }
+                            CallbackRequest::BadRequest(message) => {
+                                let _ = write_browser_response(&mut stream, 400, message);
+                            }
+                            CallbackRequest::ProviderError(error) => {
+                                let _ = write_browser_response(
+                                    &mut stream,
+                                    400,
+                                    "Sign-in failed. You can close this tab and return to Otaku Dashboard.",
+                                );
+                                return Err(CoreError::rejected(format!(
+                                    "Google sign-in failed: {error}"
+                                )));
+                            }
+                            CallbackRequest::Complete(ott) => {
+                                return match self.verify_ott_login(&ott) {
+                                    Ok(user) => {
+                                        let _ = write_browser_response(
+                                            &mut stream,
+                                            200,
+                                            "Signed in. You can close this tab and return to Otaku Dashboard.",
+                                        );
+                                        Ok(user)
+                                    }
+                                    Err(error) => {
+                                        let _ = write_browser_response(
+                                            &mut stream,
+                                            400,
+                                            "Sign-in could not be completed. Return to Otaku Dashboard for details.",
+                                        );
+                                        Err(error)
+                                    }
+                                };
+                            }
+                        }
                     }
-                    let Ok(parsed) = Url::parse(&format!("http://localhost{target}")) else {
-                        let _ = write_browser_response(&mut stream, 400, "Bad request.");
-                        continue;
-                    };
-                    if parsed.path() != callback_url.path() {
-                        let _ = write_browser_response(&mut stream, 404, "Not found.");
-                        continue;
-                    }
-                    let params: HashMap<String, String> =
-                        url::form_urlencoded::parse(parsed.query().unwrap_or("").as_bytes())
-                            .into_owned()
-                            .collect();
-                    if params.get("state").map(String::as_str) != Some(state.as_str()) {
-                        let _ = write_browser_response(
-                            &mut stream,
-                            400,
-                            "Invalid sign-in request. Return to Otaku Dashboard and try again.",
-                        );
-                        continue;
-                    }
-                    if let Some(error) = params.get("error") {
-                        let _ = write_browser_response(
-                            &mut stream,
-                            400,
-                            "Sign-in failed. You can close this tab and return to Otaku Dashboard.",
-                        );
-                        return Err(CoreError::rejected(format!(
-                            "Google sign-in failed: {error}"
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(error) => {
+                        return Err(CoreError::unconfirmed(format!(
+                            "Local sign-in listener failed: {error}"
                         )));
                     }
-                    let Some(ott) = params.get("ott").filter(|v| !v.is_empty()) else {
-                        let _ = write_browser_response(
-                            &mut stream,
-                            400,
-                            "Missing sign-in token. Return to Otaku Dashboard and try again.",
-                        );
-                        continue;
-                    };
-                    let _ = write_browser_response(
-                        &mut stream,
-                        200,
-                        "Signed in. You can close this tab and return to Otaku Dashboard.",
-                    );
-                    return self.verify_ott_login(ott);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(80));
-                }
-                Err(error) => {
-                    return Err(CoreError::unconfirmed(format!(
-                        "Local sign-in listener failed: {error}"
-                    )));
                 }
             }
+            std::thread::sleep(Duration::from_millis(40));
         }
     }
 
@@ -859,6 +844,98 @@ pub struct CreateFormItem {
     pub section: String,
 }
 
+enum CallbackRequest {
+    Complete(String),
+    ProviderError(String),
+    BadRequest(&'static str),
+    NotFound,
+}
+
+fn callback_bind_hosts(host: &str) -> Vec<&'static str> {
+    match host {
+        // `localhost` resolves to ::1 first on many Linux/macOS systems, so
+        // listen on both loopback families when the URL uses that name.
+        "localhost" => vec!["127.0.0.1", "::1"],
+        "127.0.0.1" => vec!["127.0.0.1"],
+        "::1" => vec!["::1"],
+        _ => Vec::new(),
+    }
+}
+
+fn bind_callback_listeners(host: &str, port: u16) -> Result<Vec<TcpListener>, String> {
+    let bind_hosts = callback_bind_hosts(host);
+    if bind_hosts.is_empty() {
+        return Err(
+            "Native auth callback URL must use a loopback host (localhost, 127.0.0.1, or [::1])."
+                .to_string(),
+        );
+    }
+    let mut listeners = Vec::with_capacity(bind_hosts.len());
+    for (index, bind_host) in bind_hosts.iter().enumerate() {
+        match TcpListener::bind((*bind_host, port)) {
+            Ok(listener) => {
+                listener.set_nonblocking(true).map_err(|e| {
+                    format!("Could not configure sign-in listener on {bind_host}:{port} ({e}).")
+                })?;
+                listeners.push(listener);
+            }
+            // A system without IPv6 can still serve `localhost` over IPv4.
+            // A port conflict on either family is a real failure, though: the
+            // browser might reach whichever process owns that address.
+            Err(error)
+                if index > 0
+                    && !matches!(
+                        error.kind(),
+                        std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
+                    ) => {}
+            Err(error) => {
+                return Err(format!(
+                    "Could not listen for the Google sign-in callback on {bind_host}:{port} ({error}). Is another app using that port? Set NATIVE_AUTH_CALLBACK_URL to a free trusted loopback port."
+                ));
+            }
+        }
+    }
+    Ok(listeners)
+}
+
+fn inspect_callback_request(
+    request: &str,
+    callback_path: &str,
+    expected_state: &str,
+) -> CallbackRequest {
+    let first_line = request.lines().next().unwrap_or("");
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("");
+    if method != "GET" || !target.starts_with('/') {
+        return CallbackRequest::BadRequest("Bad request.");
+    }
+    let Ok(parsed) = Url::parse(&format!("http://localhost{target}")) else {
+        return CallbackRequest::BadRequest("Bad request.");
+    };
+    if parsed.path() != callback_path {
+        return CallbackRequest::NotFound;
+    }
+    let params: HashMap<String, String> =
+        url::form_urlencoded::parse(parsed.query().unwrap_or("").as_bytes())
+            .into_owned()
+            .collect();
+    if params.get("state").map(String::as_str) != Some(expected_state) {
+        return CallbackRequest::BadRequest(
+            "Invalid sign-in request. Return to Otaku Dashboard and try again.",
+        );
+    }
+    if let Some(error) = params.get("error") {
+        return CallbackRequest::ProviderError(error.clone());
+    }
+    match params.get("ott").filter(|v| !v.is_empty()) {
+        Some(ott) => CallbackRequest::Complete(ott.clone()),
+        None => CallbackRequest::BadRequest(
+            "Missing sign-in token. Return to Otaku Dashboard and try again.",
+        ),
+    }
+}
+
 fn friendly_reqwest(error: &reqwest::Error) -> String {
     if error.is_timeout() {
         "request timed out".to_string()
@@ -905,5 +982,365 @@ fn open_in_browser(url: &str) -> std::io::Result<()> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         Command::new("xdg-open").arg(url).spawn().map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::config::Config;
+    use std::io;
+    use std::io::{Read, Write};
+    use std::thread::{self, JoinHandle};
+
+    #[test]
+    fn callback_routing_verifies_state_and_preserves_ttl_args() {
+        let request =
+            "GET /native/callback?state=abc123&ott=one-time HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        match inspect_callback_request(request, "/native/callback", "abc123") {
+            CallbackRequest::Complete(ott) => assert_eq!(ott, "one-time"),
+            _ => panic!("valid callback should complete"),
+        }
+
+        let wrong_state = "GET /native/callback?state=other&ott=one-time HTTP/1.1\r\n\r\n";
+        assert!(matches!(
+            inspect_callback_request(wrong_state, "/native/callback", "abc123"),
+            CallbackRequest::BadRequest(_)
+        ));
+
+        let provider_error =
+            "GET /native/callback?state=abc123&error=access_denied HTTP/1.1\r\n\r\n";
+        match inspect_callback_request(provider_error, "/native/callback", "abc123") {
+            CallbackRequest::ProviderError(error) => assert_eq!(error, "access_denied"),
+            _ => panic!("provider error should be reported"),
+        }
+
+        let missing_token = "GET /native/callback?state=abc123 HTTP/1.1\r\n\r\n";
+        assert!(matches!(
+            inspect_callback_request(missing_token, "/native/callback", "abc123"),
+            CallbackRequest::BadRequest(_)
+        ));
+
+        let wrong_path = "GET /other?state=abc123&ott=one-time HTTP/1.1\r\n\r\n";
+        assert!(matches!(
+            inspect_callback_request(wrong_path, "/native/callback", "abc123"),
+            CallbackRequest::NotFound
+        ));
+
+        let post = "POST /native/callback?state=abc123&ott=one-time HTTP/1.1\r\n\r\n";
+        assert!(matches!(
+            inspect_callback_request(post, "/native/callback", "abc123"),
+            CallbackRequest::BadRequest(_)
+        ));
+    }
+
+    #[test]
+    fn localhost_callback_listens_on_both_loopback_families() {
+        assert_eq!(callback_bind_hosts("localhost"), vec!["127.0.0.1", "::1"]);
+        assert_eq!(callback_bind_hosts("127.0.0.1"), vec!["127.0.0.1"]);
+        assert_eq!(callback_bind_hosts("::1"), vec!["::1"]);
+        assert!(callback_bind_hosts("example.test").is_empty());
+    }
+
+    #[test]
+    fn google_native_login_completes_valid_ott_flow() {
+        let mock = TcpListener::bind("127.0.0.1:0").expect("mock listener");
+        mock.set_nonblocking(true).expect("mock nonblocking");
+        let mock_url = format!("http://{}", mock.local_addr().expect("mock addr"));
+        let captured_callback: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let captured_for_server = captured_callback.clone();
+
+        let server = thread::spawn(move || -> Result<(), String> {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            for index in 0..4 {
+                let stream = loop {
+                    if Instant::now() >= deadline {
+                        return Err(format!("mock timed out after {index} requests"));
+                    }
+                    match mock.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => return Err(format!("mock accept failed: {error}")),
+                    }
+                };
+                let mut stream = stream;
+                let request = read_test_request(&mut stream)?;
+                match index {
+                    0 => {
+                        if request.method != "POST" || request.path != "/api/auth/sign-in/social" {
+                            return Err(format!("unexpected sign-in request: {request:?}"));
+                        }
+                        if request.headers.get("origin").map(String::as_str)
+                            != Some("http://localhost:3001")
+                        {
+                            return Err("sign-in request used the wrong Origin header".to_string());
+                        }
+                        let body: Value = serde_json::from_str(&request.body)
+                            .map_err(|e| format!("bad sign-in body: {e}"))?;
+                        let callback = body
+                            .get("callbackURL")
+                            .and_then(Value::as_str)
+                            .ok_or("missing callbackURL")?
+                            .to_string();
+                        let error_callback = body
+                            .get("errorCallbackURL")
+                            .and_then(Value::as_str)
+                            .ok_or("missing errorCallbackURL")?;
+                        if callback != error_callback
+                            || !callback.contains("http://127.0.0.1:")
+                            || !callback.contains("/native/callback?state=")
+                        {
+                            return Err(format!("unexpected callbackURL: {callback}"));
+                        }
+                        *captured_for_server.lock().expect("capture lock") = Some(callback);
+                        write_test_response(
+                            &mut stream,
+                            200,
+                            &[],
+                            r#"{"url":"https://accounts.google.com/o/oauth2/v2/auth?test=1"}"#,
+                        )?;
+                    }
+                    1 => {
+                        if request.method != "POST"
+                            || request.path != "/api/auth/cross-domain/one-time-token/verify"
+                        {
+                            return Err(format!("unexpected verify request: {request:?}"));
+                        }
+                        let body: Value = serde_json::from_str(&request.body)
+                            .map_err(|e| format!("bad verify body: {e}"))?;
+                        if body.get("token").and_then(Value::as_str) != Some("test-ott") {
+                            return Err("verify request did not carry the OTT".to_string());
+                        }
+                        write_test_response(
+                            &mut stream,
+                            200,
+                            &[(
+                                "Set-Cookie",
+                                "better-auth.session_token=test-session; Path=/; HttpOnly; SameSite=Lax",
+                            )],
+                            "{}",
+                        )?;
+                    }
+                    2 => {
+                        if request.method != "GET" || request.path != "/api/auth/convex/token" {
+                            return Err(format!("unexpected token request: {request:?}"));
+                        }
+                        if request.headers.get("cookie").map(String::as_str)
+                            != Some("better-auth.session_token=test-session")
+                        {
+                            return Err(
+                                "token request did not carry the session cookie".to_string()
+                            );
+                        }
+                        write_test_response(&mut stream, 200, &[], r#"{"token":"test-jwt"}"#)?;
+                    }
+                    3 => {
+                        if request.method != "POST" || request.path != "/api/query" {
+                            return Err(format!("unexpected query request: {request:?}"));
+                        }
+                        if request.headers.get("authorization").map(String::as_str)
+                            != Some("Bearer test-jwt")
+                        {
+                            return Err("query request did not carry the JWT".to_string());
+                        }
+                        let body: Value = serde_json::from_str(&request.body)
+                            .map_err(|e| format!("bad query body: {e}"))?;
+                        if body.get("path").and_then(Value::as_str) != Some("auth:getCurrentUser") {
+                            return Err("unexpected query path".to_string());
+                        }
+                        write_test_response(
+                            &mut stream,
+                            200,
+                            &[],
+                            r#"{"status":"success","value":{"name":"Google Tester","email":"tester@example.test","banned":false}}"#,
+                        )?;
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            Ok(())
+        });
+
+        let probe = TcpListener::bind("127.0.0.1:0").expect("probe listener");
+        let callback_port = probe.local_addr().expect("probe addr").port();
+        drop(probe);
+        let config_dir = std::env::temp_dir().join(format!("otaku-google-test-{}", Uuid::new_v4()));
+        let config = Config {
+            convex_url: mock_url.clone(),
+            convex_site_url: mock_url.clone(),
+            auth_origin: "http://localhost:3001".to_string(),
+            native_auth_callback_url: format!("http://127.0.0.1:{callback_port}/native/callback"),
+            preorder_public_url: mock_url,
+            dev_tools_enabled: false,
+            dev_auth_email: None,
+            dev_auth_password: None,
+            config_dir: config_dir.clone(),
+        };
+
+        let callback_result: Arc<Mutex<Option<(String, String)>>> = Arc::new(Mutex::new(None));
+        let callback_thread: Arc<Mutex<Option<JoinHandle<()>>>> = Arc::new(Mutex::new(None));
+        let captured_for_opener = captured_callback.clone();
+        let callback_result_for_opener = callback_result.clone();
+        let callback_thread_for_opener = callback_thread.clone();
+        let opener = move |start_url: &str| -> io::Result<()> {
+            if !start_url.starts_with("https://accounts.google.com/") {
+                return Err(io::Error::other("unexpected Google start URL"));
+            }
+            let callback = captured_for_opener
+                .lock()
+                .expect("capture lock")
+                .clone()
+                .ok_or_else(|| io::Error::other("callback URL was not captured"))?;
+            let handle = thread::spawn(move || {
+                let parsed = Url::parse(&callback).expect("callback URL");
+                let port = parsed.port().expect("callback port");
+                let path_only = parsed.path();
+                let state_query = parsed.query().unwrap_or("");
+                let wrong =
+                    send_callback_request(port, &format!("{path_only}?state=wrong&ott=test-ott"))
+                        .expect("wrong-state callback");
+                let valid =
+                    send_callback_request(port, &format!("{path_only}?{state_query}&ott=test-ott"))
+                        .expect("valid callback");
+                *callback_result_for_opener.lock().expect("result lock") = Some((wrong, valid));
+            });
+            *callback_thread_for_opener.lock().expect("thread lock") = Some(handle);
+            Ok(())
+        };
+
+        let client = ConvexClient::new(config.clone()).expect("client");
+        let cancel = AtomicBool::new(false);
+        let user = client
+            .google_native_login_with(&cancel, opener)
+            .expect("Google native login");
+        assert_eq!(user.display_name(), "Google Tester");
+        server
+            .join()
+            .expect("mock thread panicked")
+            .expect("mock server failed");
+        callback_thread
+            .lock()
+            .expect("thread lock")
+            .take()
+            .expect("callback thread missing")
+            .join()
+            .expect("callback thread panicked");
+        let (wrong, valid) = callback_result
+            .lock()
+            .expect("result lock")
+            .take()
+            .expect("callback result missing");
+        assert!(wrong.contains("400 Bad Request"), "{wrong}");
+        assert!(wrong.contains("Invalid sign-in request"), "{wrong}");
+        assert!(valid.contains("200 OK"), "{valid}");
+        assert!(valid.contains("Signed in"), "{valid}");
+        assert_eq!(
+            crate::core::session_store::load_cookie(&config.session_file()).as_deref(),
+            Some("better-auth.session_token=test-session")
+        );
+        let _ = std::fs::remove_dir_all(&config_dir);
+    }
+
+    #[derive(Debug)]
+    struct TestRequest {
+        method: String,
+        path: String,
+        headers: HashMap<String, String>,
+        body: String,
+    }
+
+    fn read_test_request(stream: &mut TcpStream) -> Result<TestRequest, String> {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .map_err(|e| format!("set timeout: {e}"))?;
+        let mut data = Vec::new();
+        let mut buffer = [0u8; 2048];
+        loop {
+            let read = stream
+                .read(&mut buffer)
+                .map_err(|e| format!("read request: {e}"))?;
+            if read == 0 {
+                return Err("connection closed before headers".to_string());
+            }
+            data.extend_from_slice(&buffer[..read]);
+            let Some(header_end) = data
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n".as_slice())
+            else {
+                continue;
+            };
+            let head = String::from_utf8_lossy(&data[..header_end]).to_string();
+            let mut lines = head.lines();
+            let first_line = lines.next().unwrap_or("");
+            let mut first_parts = first_line.split_whitespace();
+            let method = first_parts.next().unwrap_or("").to_string();
+            let path = first_parts.next().unwrap_or("").to_string();
+            let mut headers = HashMap::new();
+            for line in lines {
+                if let Some((name, value)) = line.split_once(':') {
+                    headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+                }
+            }
+            let content_length = headers
+                .get("content-length")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(0);
+            let body_start = header_end + 4;
+            while data.len() < body_start + content_length {
+                let read = stream
+                    .read(&mut buffer)
+                    .map_err(|e| format!("read body: {e}"))?;
+                if read == 0 {
+                    break;
+                }
+                data.extend_from_slice(&buffer[..read]);
+            }
+            let body_end = (body_start + content_length).min(data.len());
+            let body = String::from_utf8_lossy(&data[body_start..body_end]).to_string();
+            return Ok(TestRequest {
+                method,
+                path,
+                headers,
+                body,
+            });
+        }
+    }
+
+    fn write_test_response(
+        stream: &mut TcpStream,
+        status: u16,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> Result<(), String> {
+        let reason = match status {
+            200 => "OK",
+            400 => "Bad Request",
+            _ => "Error",
+        };
+        let mut response = format!(
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+            body.len()
+        );
+        for (name, value) in headers {
+            response.push_str(&format!("{name}: {value}\r\n"));
+        }
+        response.push_str("\r\n");
+        response.push_str(body);
+        stream
+            .write_all(response.as_bytes())
+            .map_err(|e| format!("write response: {e}"))
+    }
+
+    fn send_callback_request(port: u16, target: &str) -> io::Result<String> {
+        let mut stream = TcpStream::connect(("127.0.0.1", port))?;
+        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+        let request =
+            format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes())?;
+        let mut response = String::new();
+        stream.read_to_string(&mut response)?;
+        Ok(response)
     }
 }

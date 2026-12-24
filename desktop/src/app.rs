@@ -519,7 +519,7 @@ impl AppRoot {
                 div()
                     .text_size(px(12.))
                     .text_color(muted())
-                    .child("Google uses your system browser and needs the callback URL to be a trusted origin on the Convex auth deployment. Dev login is local only."),
+                    .child("Google opens your system browser. It needs the Google Cloud OAuth client to authorize the deployment's callback URL and the Convex auth deployment to trust this loopback origin. Dev login is local only."),
             );
 
         div()
