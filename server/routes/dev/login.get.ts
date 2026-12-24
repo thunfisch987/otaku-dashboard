@@ -76,7 +76,7 @@ export default defineHandler(async (event) => {
 			statusText: 'Dev login is not configured',
 			message:
 				'Set DEV_AUTH_EMAIL and DEV_AUTH_PASSWORD in .env.local, then ' +
-				'restart Nuxt. See AGENTS.md, "Verifying signed-in surfaces".',
+				'restart Nuxt. See AGENTS.md, "Verifying signed-in web surfaces in dev".',
 		});
 	}
 

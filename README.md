@@ -10,8 +10,8 @@ Rules that must not be broken when changing this codebase are in
 
 ## Stack
 
-- **Nuxt 4** (`app/`) with Vue 3 and TypeScript, using `@nuxt/ui` v4 and
-  Tailwind.
+- **Nuxt 5 alpha** (`5.0.0-alpha.0`, `app/`) with Vue 3 and TypeScript, using
+  `@nuxt/ui` v4 and Tailwind.
 - **Desktop app** (`desktop/`): native Rust + GPUI operator app sharing the
   same Convex deployment and Better Auth accounts. Operator-only; the public
   preorder page remains on the Nuxt web surface. See
@@ -58,6 +58,7 @@ desktop/                        native Rust + GPUI operator app (see desktop/REA
 ## Requirements
 
 - Bun 1.5.x (`devEngines` in `package.json` pins 1.5.0).
+- Rust 1.100 or newer for the native desktop app.
 - Access to a Convex dev deployment, plus `BETTER_AUTH_SECRET`, `SITE_URL`, and
   Google OAuth credentials.
 
@@ -125,7 +126,9 @@ cp "$(git worktree list --porcelain | awk '/^worktree /{print $2; exit}')/.env.l
 
 Do not copy `node_modules` between checkouts: it is hundreds of megabytes, can be
 stale against the branch's lockfile, and installing from Bun's shared cache takes
-a few seconds.
+a few seconds. For native desktop work, also build `desktop/.env` from
+`.env.local` with `./desktop/scripts/sync-env.sh`; never copy `desktop/target/`
+between checkouts.
 
 ## Native desktop app
 
@@ -174,7 +177,10 @@ Windows MSI installers are built with the desktop packaging scripts and the
 `bun check -p convex/tsconfig.json` for the Convex functions. Bun's native
 checker skips `.vue` files, so both steps are required.
 
-## Verifying signed-in surfaces
+## Verifying signed-in web surfaces
+
+These steps cover the Nuxt web surfaces; for the native desktop app see
+[desktop/README.md](./desktop/README.md#quick-start).
 
 Operator pages need a real Better Auth session because Convex checks the
 session-derived identity on every query — bypassing the route guard renders a

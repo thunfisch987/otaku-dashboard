@@ -30,9 +30,9 @@ environment variables, and the full dev-login walkthrough live in
 
 ## Data maturity
 
-- The app is not in use yet and holds no production data. Treat the schema as
-  free to change: no backfills, migrations, or compatibility shims for legacy
-  rows, and dev data may be reset or reseeded.
+- The shared backend is not in use yet and holds no production data. Treat the
+  schema as free to change: no backfills, migrations, or compatibility shims
+  for legacy rows, and dev data may be reset or reseeded.
 
 ## Native desktop app
 
@@ -56,7 +56,10 @@ environment variables, and the full dev-login walkthrough live in
 - If a repository rule conflicts with the requested task, explain the conflict
   and get human approval before breaking the rule.
 
-## Interface
+## Web interface
+
+These rules apply to the Nuxt web surfaces; native desktop UI rules live in
+[desktop/AGENTS.md](./desktop/AGENTS.md#interface).
 
 - Keep the interface in English; do not add localization infrastructure unless
   requested. Use concise, descriptive copy, clear status/error feedback, and
@@ -87,18 +90,22 @@ environment variables, and the full dev-login walkthrough live in
 
 ## Tooling
 
-- Use Bun for package management and scripts. After dependency changes, run
-  `bun install`.
-- Run `bun run lint`, `bun run typecheck`, `bun run format:check`, and
-  `bun run test` before finishing. `lint` runs Bun's native linter and Nuxt
-  ESLint (covering Vue SFCs), `typecheck` runs `nuxt typecheck` for the Nuxt
-  app/Vue SFCs and `bun check` for the Convex TypeScript project, `test` runs
-  the fast `bun test` suite for Convex and pure TS tests, and `lint:eslint` runs
-  the full ESLint pass. `test:edge` reruns the Convex suite under Vitest's edge
-  runtime as a fidelity check; Nuxt/Vue tests (`*.nuxt.test.ts`) belong to
-  Vitest. The pre-commit hook runs
-  `bun fmt --staged`. If a check fails in untouched pre-existing code, report
-  it as pre-existing and do not fix unrelated files as part of this change.
+- Use Bun for package management and scripts for the Nuxt app and Convex
+  backend. After dependency changes, run `bun install`.
+- For changes outside `desktop/`, run `bun run lint`, `bun run typecheck`,
+  `bun run format:check`, and `bun run test` before finishing. `lint` runs
+  Bun's native linter and Nuxt ESLint (covering Vue SFCs), `typecheck` runs
+  `nuxt typecheck` for the Nuxt app/Vue SFCs and `bun check` for the Convex
+  TypeScript project, `test` runs the fast `bun test` suite for Convex and pure
+  TS tests, and `lint:eslint` runs the full ESLint pass. `test:edge` reruns the
+  Convex suite under Vitest's edge runtime as a fidelity check; Nuxt/Vue tests
+  (`*.nuxt.test.ts`) belong to Vitest. For changes under `desktop/`, run the
+  Cargo checks in [desktop/AGENTS.md](./desktop/AGENTS.md#tooling); desktop is
+  excluded from the Bun format/lint/ESLint configs, so those commands do not
+  cover Rust. When a change touches both surfaces, run both check sets.
+  The pre-commit hook runs `bun fmt --staged`. If a check fails in untouched
+  pre-existing code, report it as pre-existing and do not fix unrelated files
+  as part of this change.
 - Store shared agent skills in `.agents/skills/<name>/SKILL.md`; do not add
   tool-specific skill directories. Unused registry skills live outside
   `.agents/skills`.
@@ -114,15 +121,16 @@ name them:
   `council-review`, `council-ship`, and `second-opinion` map to those modes.
 - `ship-change`: commit, push, open a PR, babysit, merge, rebase, or clean up
   branches/worktrees; read-only git-state requests are report-only.
-- `ui-options`: compare layout or interaction alternatives, including requests
-  like "plan ways to display…", variant branches, and screenshot comparisons.
+- `ui-options`: compare layout or interaction alternatives on web or native
+  desktop surfaces, including requests like "plan ways to display…", variant
+  branches, and screenshot comparisons.
 - `catch-up`: when the user says "catch up" or "catch me up" on an old thread;
   assess whether the work is still needed, drop/clean up if obsolete or
   rebase/verify if current, then give a short recap.
-- `nuxt-ui`: component APIs and slot names before writing UI.
+- `nuxt-ui`: web component APIs and slot names before writing Nuxt UI.
 - `testing`: running or extending the `bun test` + `convex-test` suite, the
-  Vitest edge-runtime check, and Nuxt/Vue test conventions; separates
-  permanent regression tests from temporary proof.
+  Vitest edge-runtime check, Nuxt/Vue test conventions, and Rust tests under
+  `desktop/`; separates permanent regression tests from temporary proof.
 - Convex and Better Auth registry skills load by description when relevant,
   including `convex-test`/`convex-verify`/`convex-authz` for tests or auth
   checks and `better-auth-*` for auth work. `better-auth-best-practices` is
@@ -138,7 +146,9 @@ silently.
 
 A fresh worktree needs dependencies and `.env.local`; follow
 [README.md](./README.md#setup). Copy `.env.local` from the primary checkout
-(never commit it) and never copy `node_modules`.
+(never commit it) and never copy `node_modules`. For native desktop work, also
+build `desktop/.env` with `./desktop/scripts/sync-env.sh`; never commit `.env`
+or copy `desktop/target/` into the repository.
 
 ## Convex deployment
 
@@ -157,12 +167,18 @@ A fresh worktree needs dependencies and `.env.local`; follow
   confirming from its startup output that it serves this checkout; otherwise
   use a free port. Stop a server you started when you finish, unless I asked
   you to leave it running.
+- The native desktop app starts no dev server; run it with `cargo run` from
+  `desktop/`. Its Google sign-in callback defaults to loopback port 3000, so
+  keep that port free when using native Google sign-in.
 
-## Verifying signed-in surfaces in dev
+## Verifying signed-in web surfaces in dev
+
+These steps cover the Nuxt web surfaces; native desktop verification lives in
+[desktop/AGENTS.md](./desktop/AGENTS.md#verifying-signed-in-surfaces-in-dev).
 
 Operator pages need a real Better Auth session; bypassing the route guard
 renders a page that cannot load or write data. Sign in through the dev login in
-[README.md](./README.md#verifying-signed-in-surfaces), including its
+[README.md](./README.md#verifying-signed-in-web-surfaces), including its
 `ENABLE_DEV_TOOLS` and `DEV_AUTH_*` setup and restart. Convex functions read the
 deployment environment, not `.env.local`: set those variables on the deployment
 with `bunx convex env set` (see README, "Convex deployment environment") and

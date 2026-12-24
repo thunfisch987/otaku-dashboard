@@ -86,16 +86,17 @@ Operator-only scope: no customer-facing public preorder page in the native app.
    banners, and modal overlays remain custom-drawn; Kit Dialog/AlertDialog/Select/
    DataTable/date pickers remain follow-ups.
 9. Packaging/installers: Arch AppImage + Windows MSI scripts, CI workflow, runtime env
-   loading from the user config dir, embedded logo/icon; local checks pass and the AppImage
-   was built/verified locally. The Windows MSI build is wired to the Windows CI runner and
-   is pending its first CI run.
+   loading from the user config dir, embedded logo/icon; local checks pass, the AppImage
+   was built/verified locally, and both installers have built successfully in CI.
 
 ## Verification
 
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
 - Launch native app on the local Wayland session, screenshot, verify login/dashboard/
   inventory/POS/sales/forms and key interactions against the dev Convex deployment.
-- Clean up any `[rust-smoke]` records created during verification.
+- The read-only smoke example signs in as the dev operator, reads data, and signs
+  out; for a session-restore check run `cargo run --example smoke -- --keep-session`
+  from `desktop/`.
 
 ## Out of scope / follow-ups
 
