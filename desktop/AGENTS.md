@@ -73,13 +73,17 @@ walkthrough live in [desktop/README.md](./README.md) and
   verified on Linux. Design for a typical desktop window; there is no
   tablet/phone or public preorder surface in the native app. Review each page at
   relevant window sizes.
-- Prefer GPUI Kit where it is already adopted (`open_window`/`Root`,
-  `Input`/`InputState`). Buttons, cards, chips, modals, and toasts are custom
-  ledger widgets in `src/ui/widgets.rs`; use those shared widgets instead of
-  one-off variants. Use the palette and fonts from `src/ui/theme.rs`; avoid
-  hardcoding new palette colors outside the theme. The broader GPUI Kit
-  component/theming pass is a known follow-up; do not start it as incidental
-  cleanup unless asked.
+- Prefer GPUI Kit components where adopted: `open_window`/`Root`,
+  `Input`/`InputState`, `Button`, `Toggle`, `Tag`, `Alert`, `Checkbox`, and
+  `Notification` (use the shared helpers in `src/ui/widgets.rs` and
+  `src/app.rs` instead of one-off variants). Ledger cards/tickets, stat cards,
+  empty states, and modal overlays remain custom-drawn in `src/ui/widgets.rs`
+  and pages; use those shared widgets. Use the palette and fonts from
+  `src/ui/theme.rs`; `theme::install` maps them onto GPUI Kit's theme so Kit
+  controls and custom ledger surfaces stay coherent. Avoid hardcoding new
+  palette colors outside the theme. Remaining Kit components (Dialog/
+  AlertDialog for modals, Select, DataTable, date pickers, etc.) are known
+  follow-ups; adopt them only when a task calls for it.
 - Keep feature UI and styling local; pages own layout and shared components own
   their appearance. Extract shared components only when they are genuinely
   reused.

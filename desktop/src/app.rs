@@ -3,6 +3,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::notification::Notification;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, FontWeight, IntoElement, Render, Subscription, Window, div, img, px,
@@ -71,13 +73,6 @@ impl NoticeKind {
     }
 }
 
-#[derive(Clone)]
-pub struct ToastMessage {
-    pub seq: u64,
-    pub message: String,
-    pub kind: NoticeKind,
-}
-
 pub struct AppRoot {
     pub config: Config,
     pub client: Arc<ConvexClient>,
@@ -87,8 +82,7 @@ pub struct AppRoot {
     pub login_cancel: Option<Arc<AtomicBool>>,
     pub login_error: Option<String>,
     pub page: Page,
-    pub toast: Option<ToastMessage>,
-    pub toast_seq: u64,
+    pub pending_notifications: Vec<(NoticeKind, String)>,
     pub dashboard: DashboardState,
     pub inventory: InventoryState,
     pub pos: PosState,
@@ -124,8 +118,7 @@ impl AppRoot {
             login_cancel: None,
             login_error: None,
             page: Page::Dashboard,
-            toast: None,
-            toast_seq: 0,
+            pending_notifications: Vec::new(),
             dashboard: DashboardState::default(),
             inventory,
             pos: PosState::new(),
@@ -164,28 +157,12 @@ impl AppRoot {
         self.login_busy = None;
         self.login_cancel = None;
         self.login_error = Some("Your session ended. Sign in again.".to_string());
-        self.toast = None;
+        self.pending_notifications.clear();
         cx.notify();
     }
 
     pub fn notify(&mut self, message: impl Into<String>, kind: NoticeKind, cx: &mut Context<Self>) {
-        self.toast_seq += 1;
-        let seq = self.toast_seq;
-        self.toast = Some(ToastMessage {
-            seq,
-            message: message.into(),
-            kind,
-        });
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(5)).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.toast.as_ref().is_some_and(|toast| toast.seq == seq) {
-                    this.toast = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        self.pending_notifications.push((kind, message.into()));
         cx.notify();
     }
 
@@ -798,40 +775,10 @@ impl AppRoot {
             )
             .into_any_element()
     }
-
-    fn render_toast(&self, toast: ToastMessage) -> AnyElement {
-        let bg = match toast.kind {
-            NoticeKind::Error => red_2(),
-            NoticeKind::Success => green(),
-            NoticeKind::Warning => yellow(),
-        };
-        let fg = if toast.kind == NoticeKind::Warning {
-            ink()
-        } else {
-            white()
-        };
-        div()
-            .absolute()
-            .right(px(22.))
-            .bottom(px(22.))
-            .max_w(px(430.))
-            .px(px(14.))
-            .py(px(10.))
-            .bg(bg)
-            .text_color(fg)
-            .border_1()
-            .border_color(ink())
-            .rounded(px(10.))
-            .font_family(SANS)
-            .font_weight(BOLD)
-            .text_size(px(13.))
-            .child(toast.message)
-            .into_any_element()
-    }
 }
 
 impl Render for AppRoot {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut root = div()
             .relative()
             .size_full()
@@ -872,8 +819,18 @@ impl Render for AppRoot {
             }
         }
 
-        if let Some(toast) = self.toast.clone() {
-            root = root.child(self.render_toast(toast));
+        if !self.pending_notifications.is_empty() {
+            let pending = std::mem::take(&mut self.pending_notifications);
+            cx.defer_in(window, move |_, window, cx| {
+                for (kind, message) in pending {
+                    let notification = match kind {
+                        NoticeKind::Success => Notification::success(message),
+                        NoticeKind::Warning => Notification::warning(message),
+                        NoticeKind::Error => Notification::error(message),
+                    };
+                    window.push_notification(notification, cx);
+                }
+            });
         }
 
         root
