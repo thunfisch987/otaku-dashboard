@@ -116,9 +116,9 @@ walkthrough live in [desktop/README.md](./README.md) and
 - Stop an app process you started when finished unless the user asked you to
   leave it running.
 
-## Build CPU gate
+## Build CPU limit
 
-A background gate (`t3-rust-build-gate.service`) pauses `cargo`/`rustc`/build processes in this project whenever another T3 Code thread is running, and resumes them automatically once no other thread is running. If a build appears stalled, leave it running and continue with non-build work; do not kill or retry it.
+A background gate (`t3-rust-build-gate.service`, with script/config under `~/.local` and `~/.config`) pins every thread of `cargo`/`rustc`/build processes in this project to a share of logical CPUs (default 50%, configurable through `cpu_percent` in `~/.config/t3-rust-build-gate.json` without restarting; invalid live edits are ignored). It also pins all `sccache` processes, including the shared daemon, so other projects routed through it can be capped too. Builds are never paused when other T3 Code threads run, so leave long builds running. Separately, repo `desktop/.cargo/config.toml` caps parallel Cargo jobs at 4 and mold at 4 threads for every contributor and CI; changing `cpu_percent` updates only the gate's process-affinity cap, not those job counts.
 
 ## Setting up a new worktree
 

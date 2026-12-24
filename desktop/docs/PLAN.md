@@ -34,8 +34,13 @@ Operator-only scope: no customer-facing public preorder page in the native app.
 - **Scope:** operator-only desktop app. Forms still copy public preorder links using a
   configurable web base URL (`PREORDER_PUBLIC_URL`), but the native app does not serve the
   customer-facing page. Convex functions/schema/env are not modified.
-- **Build gate:** AGENTS.md notes `t3-rust-build-gate.service` pauses cargo/rustc while
-  another T3 Code thread is running; leave builds running, do non-build work meanwhile.
+- **Build CPU limit:** `t3-rust-build-gate.service` pins every thread of
+  `cargo`/`rustc`/build processes to ~50% of logical CPUs (configurable live in
+  `~/.config/t3-rust-build-gate.json`) instead of pausing them while another T3
+  Code thread is running; all `sccache` processes, including the shared daemon,
+  are pinned too. Repo `desktop/.cargo/config.toml` separately caps Cargo
+  parallelism at 4 jobs and mold at 4 threads for contributors and CI; live
+  `cpu_percent` changes only the gate's affinity cap.
 - **Packaging:** Linux AppImage targeting Arch x86_64 (staged AppDir, embedded fonts/logo,
   pinned checksum-verified appimagetool, `SOURCE_DATE_EPOCH` from git) and Windows x86_64
   MSI via WiX v5 + GitHub Actions Windows runner (static MSVC CRT, Start Menu shortcut,

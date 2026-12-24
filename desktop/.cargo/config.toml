@@ -1,6 +1,10 @@
+[build]
+# Cap parallel rustc jobs at 4 to keep desktop build CPU near 50%.
+jobs = 4
+
 [target.x86_64-unknown-linux-gnu]
 linker = "clang"
-rustflags = ["-C", "link-arg=-fuse-ld=mold"]
+rustflags = ["-C", "link-arg=-fuse-ld=mold", "-C", "link-arg=-Wl,--threads=4"]
 
 # Make the Windows installer self-contained (no VC++ redistributable needed).
 [target.x86_64-pc-windows-msvc]
