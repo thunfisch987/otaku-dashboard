@@ -20,31 +20,28 @@ use gpui_kit as gpui;
 use crate::app::AppRoot;
 use crate::core::config::{Config, ENV_FILE_NAMES, default_config_dir, env_search_dirs};
 
-fn load_env_dir(dir: &Path) -> bool {
+fn load_env_dir(dir: &Path) {
     for name in ENV_FILE_NAMES {
         let candidate = dir.join(name);
         if candidate.is_file() {
+            // dotenvy preserves real environment variables that are already set.
             let _ = dotenvy::from_path(&candidate);
-            if std::env::var("CONVEX_URL").is_ok() {
-                return true;
-            }
         }
     }
-    false
 }
 
 fn load_env_files() {
-    // Real environment variables win over files. Search the working directory,
-    // the per-user config directory (standard for installed builds), then next
-    // to the executable for portable layouts.
-    if std::env::var("CONVEX_URL").is_ok() {
-        return;
+    // Real environment variables win over files. Release (installed) builds
+    // only read the per-user config directory and portable locations next to
+    // the executable. Debug builds also read the current working directory
+    // and its parents first, preserving the development checkout flow.
+    let include_cwd = cfg!(debug_assertions);
+    if include_cwd {
+        let _ = dotenvy::dotenv();
     }
     let exe = std::env::current_exe().ok();
-    for dir in env_search_dirs(&default_config_dir(), exe.as_deref()) {
-        if load_env_dir(&dir) {
-            return;
-        }
+    for dir in env_search_dirs(&default_config_dir(), exe.as_deref(), include_cwd) {
+        load_env_dir(&dir);
     }
 }
 

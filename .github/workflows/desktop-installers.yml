@@ -108,6 +108,19 @@ jobs:
         permissions:
             contents: write
         steps:
+            - name: Check out repository
+              uses: actions/checkout@v4
+
+            - name: Verify tag matches desktop Cargo.toml version
+              run: |
+                  set -euo pipefail
+                  tag_version="${GITHUB_REF_NAME#desktop-v}"
+                  cargo_version="$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml | head -n 1)"
+                  if [[ "$tag_version" != "$cargo_version" ]]; then
+                    echo "Tag $GITHUB_REF_NAME does not match desktop/Cargo.toml version '$cargo_version'." >&2
+                    exit 1
+                  fi
+
             - name: Download installer artifacts
               uses: actions/download-artifact@v4
               with:

@@ -61,7 +61,8 @@ Operator-only desktop app:
 # 1. Build/overwrite the gitignored .env from the repo root .env.local (needs python3;
 #    secrets are hidden from output).
 ./scripts/sync-env.sh
-#    or copy .env.example to .env and fill it in.
+#    or copy .env.example to .env, fill it in, and uncomment the dev-only login
+#    block only for local development.
 
 # 2. Run the native desktop app.
 cargo run
@@ -85,12 +86,13 @@ the next start restores the session automatically.
 | `ENABLE_DEV_TOOLS`, `DEV_AUTH_EMAIL`, `DEV_AUTH_PASSWORD` | Dev operator login. Never set these on a production machine; disabled when `AUTH_ORIGIN` is `lilbitgay.de` or a subdomain. |
 | `OTAKU_CONFIG_DIR` | Optional override for the session storage directory. |
 
-`.env` and `.env.local` are gitignored. Installed builds also read
+`.env` and `.env.local` are gitignored. Installed (release) builds also read
 `otaku-dashboard.env` from the per-user config directory
-(`~/.config/otaku-dashboard/` on Linux, `%APPDATA%\otaku-dashboard\` on Windows); see
-[Packaging and installers](#packaging-and-installers). Real environment variables override
-env files. Non-loopback URLs must use `https://`; plain `http://` is accepted only for
-loopback hosts (`localhost`, `127.0.0.1`, `[::1]`).
+(`~/.config/otaku-dashboard/` on Linux, `%APPDATA%\otaku-dashboard\` on Windows), then
+next to the executable; debug builds additionally read the working directory and its
+parents first. See [Packaging and installers](#packaging-and-installers). Real environment
+variables override env files. Non-loopback URLs must use `https://`; plain `http://` is
+accepted only for loopback hosts (`localhost`, `127.0.0.1`, `[::1]`).
 
 ## Native auth model
 
@@ -179,11 +181,13 @@ the desktop app, on manual dispatch, and on `desktop-v*` tags, uploading the App
 MSI as workflow artifacts; tag pushes also create or update a draft GitHub release with both
 artifacts.
 
-Installers never bundle `.env` or credentials. Installed builds load the first env file
-found, in order, from the working directory, the per-user config directory, and next to
-the executable (and up to three parent directories). Within a directory the accepted
-names are `.env`, `.env.local`, and `otaku-dashboard.env`; real environment variables win
-over file values. Copy the shipped `otaku-dashboard.env.example` to:
+Installers never bundle `.env` or credentials. Release builds load env files from the
+per-user config directory, then next to the executable (and up to three parent
+directories); debug builds also check the working directory and its parents first.
+Within a directory the accepted names are `.env`, `.env.local`, and `otaku-dashboard.env`;
+later values only fill variables that are still unset, and real environment variables win
+over file values. Copy the shipped `otaku-dashboard.env.example` (in the AppImage docs
+directory or `Program Files\Otaku Dashboard\` for the MSI) to:
 
 - Linux: `~/.config/otaku-dashboard/otaku-dashboard.env` (`chmod 600`)
 - Windows: `%APPDATA%\otaku-dashboard\otaku-dashboard.env`
@@ -215,10 +219,13 @@ The script runs `cargo build --release --locked`, stages the release binary with
 fonts/logo, the icon and desktop entry, README, env example, and font licenses, then runs
 a pinned, checksum-verified `appimagetool` and AppImage type2 runtime (cached under
 `~/.cache/otaku-dashboard/tools/`). `SOURCE_DATE_EPOCH` defaults to the current git commit
-timestamp; rebuilds on the same Arch package snapshot produce identical bytes (the script
-prints the SHA-256). `SKIP_BUILD=1` reuses `target/release/otaku-dashboard`,
-`OTAKU_BINARY=/path` overrides the binary, `APPIMAGETOOL=/path` overrides the packager, and
-`APPIMAGE_RUNTIME_FILE=/path` overrides the pinned runtime.
+timestamp (or must be set explicitly when git metadata is unavailable); rebuilding with
+the same Arch package snapshot and toolchain produces identical bytes (the script prints
+the SHA-256). CI uses a dated Arch container image but runs `pacman -Syu`, so CI rebuilds
+over time can pick up newer Arch packages rather than preserving one package snapshot.
+`SKIP_BUILD=1` reuses `target/release/otaku-dashboard`, `OTAKU_BINARY=/path` overrides the
+binary, `APPIMAGETOOL=/path` overrides the packager, and `APPIMAGE_RUNTIME_FILE=/path`
+overrides the pinned runtime.
 
 Install/run:
 

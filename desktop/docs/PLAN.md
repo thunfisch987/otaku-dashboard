@@ -37,9 +37,10 @@ Operator-only scope: no customer-facing public preorder page in the native app.
 - **Packaging:** Linux AppImage targeting Arch x86_64 (staged AppDir, embedded fonts/logo,
   pinned checksum-verified appimagetool, `SOURCE_DATE_EPOCH` from git) and Windows x86_64
   MSI via WiX v5 + GitHub Actions Windows runner (static MSVC CRT, Start Menu shortcut,
-  env example + README installed). Installers never ship `.env`; installed builds load
-  `otaku-dashboard.env` from the per-user config directory. No Ubuntu/deb or macOS
-  packaging; auto-update and code signing are follow-ups.
+  env example + README installed). Installers never ship `.env`; release builds load
+  `otaku-dashboard.env` from the per-user config directory or portable next-to-exe paths
+  (debug builds also read the working directory). No Ubuntu/deb or macOS packaging;
+  auto-update and code signing are follow-ups.
 
 ## Modules
 
@@ -73,8 +74,9 @@ Operator-only scope: no customer-facing public preorder page in the native app.
    rejected/banned logins, session temp-file/dir hardening, smaller default window, docs
    accuracy, and safe `sync-env.sh` quoting.
 8. Packaging/installers: Arch AppImage + Windows MSI scripts, CI workflow, runtime env
-   loading from the user config dir, embedded logo/icon; locally verified AppImage build
-   (and Windows source checks); MSI build runs on the Windows CI runner — done.
+   loading from the user config dir, embedded logo/icon; local checks pass and the AppImage
+   was built/verified locally. The Windows MSI build is wired to the Windows CI runner and
+   is pending its first CI run.
 
 ## Verification
 

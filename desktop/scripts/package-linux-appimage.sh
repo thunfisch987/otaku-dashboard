@@ -16,8 +16,9 @@ if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "x86_64" ]]; then
   exit 1
 fi
 
-VERSION="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)}"
-if [[ -z "$VERSION" ]]; then
+unset VERSION
+APP_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+if [[ -z "$APP_VERSION" ]]; then
   echo "Could not read version from Cargo.toml" >&2
   exit 1
 fi
@@ -37,7 +38,7 @@ if [[ ! -x "$BIN" ]]; then
 fi
 
 OUTPUT_DIR="$DESKTOP_DIR/dist"
-OUTPUT="$OUTPUT_DIR/otaku-dashboard-${VERSION}-x86_64.AppImage"
+OUTPUT="$OUTPUT_DIR/otaku-dashboard-${APP_VERSION}-x86_64.AppImage"
 mkdir -p "$OUTPUT_DIR"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/otaku-dashboard-appimage.XXXXXX")"
@@ -116,7 +117,17 @@ if [[ ! -f "$APPIMAGE_RUNTIME_FILE" ]]; then
   exit 1
 fi
 
-SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$DESKTOP_DIR" log -1 --format=%ct 2>/dev/null || echo 0)}"
+if [[ -z "${SOURCE_DATE_EPOCH:-}" ]]; then
+  SOURCE_DATE_EPOCH="$(git -C "$DESKTOP_DIR" log -1 --format=%ct 2>/dev/null || true)"
+  if [[ ! "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]; then
+    echo "Could not determine SOURCE_DATE_EPOCH from git; set SOURCE_DATE_EPOCH explicitly." >&2
+    exit 1
+  fi
+fi
+if [[ ! "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]; then
+  echo "SOURCE_DATE_EPOCH must be a non-negative integer (got '$SOURCE_DATE_EPOCH')." >&2
+  exit 1
+fi
 export SOURCE_DATE_EPOCH
 export ARCH=x86_64
 export LC_ALL=C
@@ -127,6 +138,6 @@ APPIMAGE_EXTRACT_AND_RUN="${APPIMAGE_EXTRACT_AND_RUN:-1}" \
 
 chmod +x "$OUTPUT"
 echo "Built $OUTPUT"
-echo "Version: $VERSION"
+echo "Version: $APP_VERSION"
 echo "SOURCE_DATE_EPOCH: $SOURCE_DATE_EPOCH"
 sha256sum "$OUTPUT"

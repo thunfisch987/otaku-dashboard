@@ -19,10 +19,15 @@ pub fn default_config_dir() -> PathBuf {
 }
 
 /// Directories searched for a runtime env file, in precedence order:
-/// current working directory, per-user config directory, then the executable
-/// directory and up to three parents (for portable layout next to the binary).
-pub fn env_search_dirs(config_dir: &Path, exe: Option<&Path>) -> Vec<PathBuf> {
-    let mut dirs = vec![PathBuf::from("."), config_dir.to_path_buf()];
+/// the per-user config directory, then the executable directory and up to
+/// three parents (for portable layout next to the binary). Debug builds also
+/// check the current working directory first for a development checkout.
+pub fn env_search_dirs(config_dir: &Path, exe: Option<&Path>, include_cwd: bool) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if include_cwd {
+        dirs.push(PathBuf::from("."));
+    }
+    dirs.push(config_dir.to_path_buf());
     if let Some(mut dir) = exe.and_then(Path::parent).map(Path::to_path_buf) {
         for _ in 0..3 {
             dirs.push(dir.clone());
@@ -296,16 +301,20 @@ mod tests {
     }
 
     #[test]
-    fn env_search_prefers_cwd_and_config_dir_then_exe_ancestors() {
+    fn env_search_prefers_config_dir_then_exe_ancestors_and_optional_cwd() {
         let config = PathBuf::from("operator-config/otaku-dashboard");
         let exe = PathBuf::from("opt/otaku/usr/bin/otaku-dashboard");
-        let dirs = env_search_dirs(&config, Some(&exe));
-        assert_eq!(dirs[0], PathBuf::from("."));
-        assert_eq!(dirs[1], config);
-        assert_eq!(dirs[2], PathBuf::from("opt/otaku/usr/bin"));
-        assert_eq!(dirs[3], PathBuf::from("opt/otaku/usr"));
-        assert_eq!(dirs[4], PathBuf::from("opt/otaku"));
-        assert_eq!(dirs.len(), 5);
+
+        let release_dirs = env_search_dirs(&config, Some(&exe), false);
+        assert_eq!(release_dirs[0], config);
+        assert_eq!(release_dirs[1], PathBuf::from("opt/otaku/usr/bin"));
+        assert_eq!(release_dirs[2], PathBuf::from("opt/otaku/usr"));
+        assert_eq!(release_dirs[3], PathBuf::from("opt/otaku"));
+        assert_eq!(release_dirs.len(), 4);
+
+        let debug_dirs = env_search_dirs(&config, Some(&exe), true);
+        assert_eq!(debug_dirs[0], PathBuf::from("."));
+        assert_eq!(&debug_dirs[1..], release_dirs.as_slice());
     }
 
     #[test]
