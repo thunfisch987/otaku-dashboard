@@ -420,7 +420,14 @@ impl ConvexClient {
             ));
         }
         let port = callback_url.port_or_known_default().unwrap_or(80);
-        let listeners = bind_callback_listeners(&host, port).map_err(CoreError::rejected)?;
+        let (listeners, bound_port) =
+            bind_callback_listeners(&host, port).map_err(CoreError::rejected)?;
+        let mut callback_url = callback_url;
+        if bound_port != port {
+            callback_url.set_port(Some(bound_port)).map_err(|_| {
+                CoreError::rejected("Native auth callback URL has an invalid port.")
+            })?;
+        }
 
         let state = Uuid::new_v4().simple().to_string();
         let mut callback_with_state = callback_url.clone();
@@ -862,7 +869,7 @@ fn callback_bind_hosts(host: &str) -> Vec<&'static str> {
     }
 }
 
-fn bind_callback_listeners(host: &str, port: u16) -> Result<Vec<TcpListener>, String> {
+fn bind_callback_listeners(host: &str, port: u16) -> Result<(Vec<TcpListener>, u16), String> {
     let bind_hosts = callback_bind_hosts(host);
     if bind_hosts.is_empty() {
         return Err(
@@ -871,12 +878,27 @@ fn bind_callback_listeners(host: &str, port: u16) -> Result<Vec<TcpListener>, St
         );
     }
     let mut listeners = Vec::with_capacity(bind_hosts.len());
+    let mut bound_port = port;
     for (index, bind_host) in bind_hosts.iter().enumerate() {
-        match TcpListener::bind((*bind_host, port)) {
+        match TcpListener::bind((*bind_host, bound_port)) {
             Ok(listener) => {
                 listener.set_nonblocking(true).map_err(|e| {
-                    format!("Could not configure sign-in listener on {bind_host}:{port} ({e}).")
+                    format!(
+                        "Could not configure sign-in listener on {} ({e}).",
+                        format_bind_endpoint(bind_host, bound_port)
+                    )
                 })?;
+                if bound_port == 0 {
+                    bound_port = listener
+                        .local_addr()
+                        .map_err(|e| {
+                            format!(
+                                "Could not read the sign-in listener address on {} ({e}).",
+                                format_bind_endpoint(bind_host, bound_port)
+                            )
+                        })?
+                        .port();
+                }
                 listeners.push(listener);
             }
             // A system without IPv6 can still serve `localhost` over IPv4.
@@ -890,12 +912,21 @@ fn bind_callback_listeners(host: &str, port: u16) -> Result<Vec<TcpListener>, St
                     ) => {}
             Err(error) => {
                 return Err(format!(
-                    "Could not listen for the Google sign-in callback on {bind_host}:{port} ({error}). Is another app using that port? Set NATIVE_AUTH_CALLBACK_URL to a free trusted loopback port."
+                    "Could not listen for the Google sign-in callback on {} ({error}). Is another app using that port? Set NATIVE_AUTH_CALLBACK_URL to a free trusted loopback port.",
+                    format_bind_endpoint(bind_host, bound_port)
                 ));
             }
         }
     }
-    Ok(listeners)
+    Ok((listeners, bound_port))
+}
+
+fn format_bind_endpoint(host: &str, port: u16) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
 }
 
 fn inspect_callback_request(
@@ -994,7 +1025,7 @@ mod tests {
     use std::thread::{self, JoinHandle};
 
     #[test]
-    fn callback_routing_verifies_state_and_preserves_ttl_args() {
+    fn callback_routing_verifies_state_and_extracts_ott() {
         let request =
             "GET /native/callback?state=abc123&ott=one-time HTTP/1.1\r\nHost: localhost\r\n\r\n";
         match inspect_callback_request(request, "/native/callback", "abc123") {
@@ -1035,11 +1066,61 @@ mod tests {
     }
 
     #[test]
-    fn localhost_callback_listens_on_both_loopback_families() {
-        assert_eq!(callback_bind_hosts("localhost"), vec!["127.0.0.1", "::1"]);
-        assert_eq!(callback_bind_hosts("127.0.0.1"), vec!["127.0.0.1"]);
-        assert_eq!(callback_bind_hosts("::1"), vec!["::1"]);
-        assert!(callback_bind_hosts("example.test").is_empty());
+    fn callback_listeners_bind_loopback_and_reject_busy_ports() {
+        use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+        let (listeners, port) =
+            bind_callback_listeners("localhost", 0).expect("bind localhost listeners");
+        let addrs: Vec<_> = listeners
+            .iter()
+            .map(|listener| listener.local_addr().expect("listener addr"))
+            .collect();
+        assert!(
+            addrs
+                .iter()
+                .any(|addr| addr.ip() == IpAddr::V4(Ipv4Addr::LOCALHOST) && addr.port() == port),
+            "expected IPv4 loopback listener on port {port}: {addrs:?}"
+        );
+        let ipv6_supported = TcpListener::bind(("::1", 0)).is_ok();
+        if ipv6_supported {
+            assert!(
+                addrs.iter().any(|addr| {
+                    addr.ip() == IpAddr::V6(Ipv6Addr::LOCALHOST) && addr.port() == port
+                }),
+                "expected IPv6 loopback listener on port {port}: {addrs:?}"
+            );
+        } else {
+            assert_eq!(addrs.len(), 1);
+        }
+        drop(listeners);
+
+        let busy_v4 = TcpListener::bind("127.0.0.1:0").expect("busy v4 listener");
+        let busy_v4_port = busy_v4.local_addr().expect("busy v4 addr").port();
+        let error = match bind_callback_listeners("localhost", busy_v4_port) {
+            Ok(_) => panic!("busy IPv4 port should fail"),
+            Err(error) => error,
+        };
+        assert!(
+            error.contains(&format!("127.0.0.1:{busy_v4_port}")),
+            "{error}"
+        );
+        drop(busy_v4);
+
+        if ipv6_supported {
+            let busy_v6 = TcpListener::bind(("::1", 0)).expect("busy v6 listener");
+            let busy_v6_port = busy_v6.local_addr().expect("busy v6 addr").port();
+            // Only assert the bracketed IPv6 error when the IPv4 port is free,
+            // so the IPv4 bind succeeds and the IPv6 conflict is what fails.
+            if let Ok(probe_v4) = TcpListener::bind(("127.0.0.1", busy_v6_port)) {
+                drop(probe_v4);
+                let error = match bind_callback_listeners("localhost", busy_v6_port) {
+                    Ok(_) => panic!("busy IPv6 port should fail"),
+                    Err(error) => error,
+                };
+                assert!(error.contains(&format!("[::1]:{busy_v6_port}")), "{error}");
+            }
+            drop(busy_v6);
+        }
     }
 
     #[test]
@@ -1088,9 +1169,14 @@ mod tests {
                             .get("errorCallbackURL")
                             .and_then(Value::as_str)
                             .ok_or("missing errorCallbackURL")?;
+                        let callback_port = Url::parse(&callback)
+                            .ok()
+                            .and_then(|url| url.port())
+                            .unwrap_or(0);
                         if callback != error_callback
                             || !callback.contains("http://127.0.0.1:")
                             || !callback.contains("/native/callback?state=")
+                            || callback_port == 0
                         {
                             return Err(format!("unexpected callbackURL: {callback}"));
                         }
@@ -1163,20 +1249,17 @@ mod tests {
             Ok(())
         });
 
-        let probe = TcpListener::bind("127.0.0.1:0").expect("probe listener");
-        let callback_port = probe.local_addr().expect("probe addr").port();
-        drop(probe);
-        let config_dir = std::env::temp_dir().join(format!("otaku-google-test-{}", Uuid::new_v4()));
+        let config_dir = TempDirGuard::new();
         let config = Config {
             convex_url: mock_url.clone(),
             convex_site_url: mock_url.clone(),
             auth_origin: "http://localhost:3001".to_string(),
-            native_auth_callback_url: format!("http://127.0.0.1:{callback_port}/native/callback"),
+            native_auth_callback_url: "http://127.0.0.1:0/native/callback".to_string(),
             preorder_public_url: mock_url,
             dev_tools_enabled: false,
             dev_auth_email: None,
             dev_auth_password: None,
-            config_dir: config_dir.clone(),
+            config_dir: config_dir.path().to_path_buf(),
         };
 
         let callback_result: Arc<Mutex<Option<(String, String)>>> = Arc::new(Mutex::new(None));
@@ -1240,7 +1323,24 @@ mod tests {
             crate::core::session_store::load_cookie(&config.session_file()).as_deref(),
             Some("better-auth.session_token=test-session")
         );
-        let _ = std::fs::remove_dir_all(&config_dir);
+    }
+
+    struct TempDirGuard(std::path::PathBuf);
+
+    impl TempDirGuard {
+        fn new() -> Self {
+            Self(std::env::temp_dir().join(format!("otaku-google-test-{}", Uuid::new_v4())))
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 
     #[derive(Debug)]
