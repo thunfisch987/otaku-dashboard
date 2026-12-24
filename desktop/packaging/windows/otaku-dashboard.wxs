@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Otaku Dashboard"
+           Manufacturer="Anitoria Trier"
+           Version="$(var.Version)"
+           UpgradeCode="807129EB-E02F-4231-AFFC-EBDB047A4FFE"
+           Scope="perMachine"
+           Compressed="yes"
+           InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Otaku Dashboard is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/thunfisch987/otaku-dashboard" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicensePath)" />
+    <ui:WixUI Id="WixUI_Minimal" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Otaku Dashboard">
+        <Directory Id="LicensesFolder" Name="licenses" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Otaku Dashboard" />
+    </StandardDirectory>
+
+    <Component Id="MainExecutable" Directory="INSTALLFOLDER" Guid="9877CFB6-4D48-40E6-BBA2-F1C494485E63">
+      <File Id="OtakuDashboardExe"
+            Source="$(var.BinaryPath)"
+            Name="otaku-dashboard.exe"
+            KeyPath="yes">
+        <Shortcut Id="StartMenuShortcut"
+                  Directory="ApplicationProgramsFolder"
+                  Name="Otaku Dashboard"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Advertise="yes"
+                  Icon="AppIcon" />
+      </File>
+      <RemoveFolder Id="RemoveApplicationProgramsFolder"
+                    Directory="ApplicationProgramsFolder"
+                    On="uninstall" />
+    </Component>
+
+    <Component Id="EnvExample" Directory="INSTALLFOLDER" Guid="47C3B311-4DE7-408F-AB06-B29EF1252980">
+      <File Id="EnvExampleFile"
+            Source="$(var.EnvExamplePath)"
+            Name="otaku-dashboard.env.example"
+            KeyPath="yes" />
+    </Component>
+
+    <Component Id="Readme" Directory="INSTALLFOLDER" Guid="33E34444-B054-42FB-A00F-3A944B0CDAAC">
+      <File Id="ReadmeFile"
+            Source="$(var.ReadmePath)"
+            Name="README.md"
+            KeyPath="yes" />
+    </Component>
+
+    <Component Id="FontLicenses" Directory="LicensesFolder" Guid="7F65EA32-6CA1-4B8B-BEAC-438B84A3782D">
+      <File Id="BricolageLicense"
+            Source="$(var.BricolageLicensePath)"
+            Name="OFL-BricolageGrotesque.txt"
+            KeyPath="yes" />
+      <File Id="DmMonoLicense"
+            Source="$(var.DmMonoLicensePath)"
+            Name="OFL-DMMono.txt" />
+    </Component>
+
+    <Component Id="LicenseRtf" Directory="LicensesFolder" Guid="CCC97291-B231-43A8-8304-F58EC4593F37">
+      <File Id="LicenseRtfFile"
+            Source="$(var.LicensePath)"
+            Name="LICENSE.rtf"
+            KeyPath="yes" />
+    </Component>
+
+    <Feature Id="MainFeature" Title="Otaku Dashboard" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="EnvExample" />
+      <ComponentRef Id="Readme" />
+      <ComponentRef Id="FontLicenses" />
+      <ComponentRef Id="LicenseRtf" />
+    </Feature>
+  </Package>
+</Wix>

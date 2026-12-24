@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Otaku Dashboard
+Comment=Native desktop operator app for Otaku Dashboard event operations
+Exec=otaku-dashboard
+Icon=otaku-dashboard
+Terminal=false
+Categories=Office;Finance;
+Keywords=otaku;dashboard;inventory;pos;sales;preorder;
+StartupNotify=true
+StartupWMClass=otaku-dashboard
+X-AppImage-Name=Otaku Dashboard
+X-AppImage-Comment=Native desktop operator app for Otaku Dashboard event operations

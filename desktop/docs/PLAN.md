@@ -36,6 +36,13 @@ Operator-only scope: no customer-facing public preorder page in the native app.
   customer-facing page. Convex functions/schema/env are not modified.
 - **Build gate:** AGENTS.md notes `t3-rust-build-gate.service` pauses cargo/rustc while
   another T3 Code thread is running; leave builds running, do non-build work meanwhile.
+- **Packaging:** Linux AppImage targeting Arch x86_64 (staged AppDir, embedded fonts/logo,
+  pinned checksum-verified appimagetool, `SOURCE_DATE_EPOCH` from git) and Windows x86_64
+  MSI via WiX v5 + GitHub Actions Windows runner (static MSVC CRT, Start Menu shortcut,
+  env example + README installed). Installers never ship `.env`; release builds load
+  `otaku-dashboard.env` from the per-user config directory or portable next-to-exe paths
+  (debug builds also read the working directory). No Ubuntu/deb or macOS packaging;
+  auto-update and code signing are follow-ups.
 
 ## Modules
 
@@ -68,12 +75,15 @@ Operator-only scope: no customer-facing public preorder page in the native app.
    attempts, (re)scrollable product modal, past-close Enable guard, remote sign-out for
    rejected/banned logins, session temp-file/dir hardening, smaller default window, docs
    accuracy, and safe `sync-env.sh` quoting.
-
 8. GPUI Kit component/theming pass — aligned Kit palette/fonts with the ledger theme and
    migrated buttons, filter/category toggles, tags/badges, checkboxes, and toast
    notifications to Kit components. Ledger cards/tickets, stat cards, empty states,
    banners, and modal overlays remain custom-drawn; Kit Dialog/AlertDialog/Select/
    DataTable/date pickers remain follow-ups.
+9. Packaging/installers: Arch AppImage + Windows MSI scripts, CI workflow, runtime env
+   loading from the user config dir, embedded logo/icon; local checks pass and the AppImage
+   was built/verified locally. The Windows MSI build is wired to the Windows CI runner and
+   is pending its first CI run.
 
 ## Verification
 
@@ -89,7 +99,8 @@ Operator-only scope: no customer-facing public preorder page in the native app.
 - Google OAuth client redirect-URI registration for the Convex site callback (external
   Google Cloud Console step; see README). Dev operator login and trusted-origin auth
   setup are verified working.
-- Installers/auto-update, code signing.
+- Auto-update and code signing (installers/AppImage/MSI are set up; see README). macOS
+  and Ubuntu/deb packaging are out of scope.
 - Backend preconditions (expected totals, updatedAt) and form idempotency keys.
 - Checkout retry token is in-memory/in-session only; losing the process discards it.
 - Council follow-ups left for later: polling cost/caching (products/pricing-impact every

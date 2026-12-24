@@ -1,6 +1,51 @@
 use std::env;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Env file names the app accepts, in precedence order within one directory.
+pub const ENV_FILE_NAMES: [&str; 3] = [".env", ".env.local", "otaku-dashboard.env"];
+
+/// Resolved per-user config directory override or OS config dir, if available.
+pub fn env_config_dir() -> Option<PathBuf> {
+    if let Some(dir) = env::var("OTAKU_CONFIG_DIR")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        return Some(PathBuf::from(dir));
+    }
+    dirs::config_dir().map(|dir| dir.join("otaku-dashboard"))
+}
+
+/// Per-user config directory, also used for the saved session and installed env file.
+pub fn default_config_dir() -> PathBuf {
+    env_config_dir().unwrap_or_else(|| PathBuf::from(".otaku-dashboard"))
+}
+
+/// Directories searched for a runtime env file, in precedence order:
+/// the per-user config directory when available, then the executable directory
+/// and up to two parents (for portable layout next to the binary). Debug builds
+/// also check the current working directory first for a development checkout.
+pub fn env_search_dirs(
+    config_dir: Option<&Path>,
+    exe: Option<&Path>,
+    include_cwd: bool,
+) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if include_cwd {
+        dirs.push(PathBuf::from("."));
+    }
+    if let Some(config_dir) = config_dir {
+        dirs.push(config_dir.to_path_buf());
+    }
+    if let Some(mut dir) = exe.and_then(Path::parent).map(Path::to_path_buf) {
+        for _ in 0..3 {
+            dirs.push(dir.clone());
+            let Some(parent) = dir.parent() else { break };
+            dir = parent.to_path_buf();
+        }
+    }
+    dirs
+}
 
 #[derive(Clone)]
 pub struct Config {
@@ -64,15 +109,7 @@ impl Config {
             },
         };
 
-        let config_dir = match env::var("OTAKU_CONFIG_DIR")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-        {
-            Some(dir) => PathBuf::from(dir),
-            None => dirs::config_dir()
-                .map(|dir| dir.join("otaku-dashboard"))
-                .unwrap_or_else(|| PathBuf::from(".otaku-dashboard")),
-        };
+        let config_dir = default_config_dir();
 
         Ok(Self {
             convex_url,
@@ -271,6 +308,26 @@ mod tests {
         assert!(is_production_host("https://lilbitgay.de"));
         assert!(!is_production_host("https://notlilbitgay.de"));
         assert!(!is_production_host("http://localhost:3001"));
+    }
+
+    #[test]
+    fn env_search_prefers_config_dir_then_exe_ancestors_and_optional_cwd() {
+        let config = PathBuf::from("operator-config/otaku-dashboard");
+        let exe = PathBuf::from("opt/otaku/usr/bin/otaku-dashboard");
+
+        let release_dirs = env_search_dirs(Some(&config), Some(&exe), false);
+        assert_eq!(release_dirs[0], config);
+        assert_eq!(release_dirs[1], PathBuf::from("opt/otaku/usr/bin"));
+        assert_eq!(release_dirs[2], PathBuf::from("opt/otaku/usr"));
+        assert_eq!(release_dirs[3], PathBuf::from("opt/otaku"));
+        assert_eq!(release_dirs.len(), 4);
+
+        let debug_dirs = env_search_dirs(Some(&config), Some(&exe), true);
+        assert_eq!(debug_dirs[0], PathBuf::from("."));
+        assert_eq!(&debug_dirs[1..], release_dirs.as_slice());
+
+        let no_config_dirs = env_search_dirs(None, Some(&exe), false);
+        assert_eq!(no_config_dirs, release_dirs[1..].to_vec());
     }
 
     #[test]

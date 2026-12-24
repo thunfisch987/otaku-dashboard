@@ -1,0 +1,140 @@
+name: Desktop installers
+
+on:
+    workflow_dispatch:
+    push:
+        tags:
+            - 'desktop-v*'
+    pull_request:
+        paths:
+            - 'desktop/src/**'
+            - 'desktop/assets/**'
+            - 'desktop/packaging/**'
+            - 'desktop/scripts/**'
+            - 'desktop/.cargo/**'
+            - 'desktop/Cargo.toml'
+            - 'desktop/Cargo.lock'
+            - 'desktop/build.rs'
+            - 'desktop/.env.example'
+            - 'desktop/README.md'
+            - '.github/workflows/desktop-installers.yml'
+
+permissions:
+    contents: read
+
+concurrency:
+    group: desktop-installers-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    linux-appimage:
+        name: Linux AppImage (Arch x86_64)
+        runs-on: ubuntu-latest
+        container:
+            image: archlinux:base-devel-20261220.0.641360
+        steps:
+            - name: Bootstrap Arch container tools
+              run: pacman -Syu --noconfirm --needed git ca-certificates curl
+
+            - name: Check out repository
+              uses: actions/checkout@v4
+
+            - name: Install Arch build dependencies and Rust 1.100.1
+              run: |
+                  pacman -Syu --noconfirm --needed \
+                    clang mold pkgconf \
+                    fontconfig freetype2 \
+                    wayland wayland-protocols libxkbcommon libxkbcommon-x11 \
+                    libx11 libxcb xcb-util-cursor xcb-util-wm xcb-util-renderutil \
+                    libxcursor libxi libxrandr libglvnd mesa vulkan-icd-loader vulkan-headers
+                  curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh
+                  sh /tmp/rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.100.1
+                  echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+            - name: Build AppImage
+              working-directory: desktop
+              run: ./scripts/package-linux-appimage.sh
+
+            - name: Upload AppImage
+              uses: actions/upload-artifact@v4
+              with:
+                  name: otaku-dashboard-linux-appimage
+                  path: desktop/dist/*.AppImage
+                  if-no-files-found: error
+
+    windows-msi:
+        name: Windows MSI (x86_64)
+        runs-on: windows-latest
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@v4
+
+            - name: Install Rust 1.100.1
+              shell: pwsh
+              run: |
+                  rustup toolchain install 1.100.1 --profile minimal
+                  rustup default 1.100.1
+                  rustc --version
+
+            - name: Install .NET SDK and WiX Toolset v5
+              uses: actions/setup-dotnet@v4
+              with:
+                  dotnet-version: '8.0.x'
+
+            - name: Install WiX tool and UI extension
+              shell: pwsh
+              run: |
+                  dotnet tool install --global wix --version 5.0.2
+                  "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+                  & "$env:USERPROFILE\.dotnet\tools\wix.exe" extension add --global WixToolset.UI.wixext/5.0.2
+
+            - name: Build MSI
+              working-directory: desktop
+              shell: pwsh
+              run: ./scripts/package-windows.ps1
+
+            - name: Upload MSI
+              uses: actions/upload-artifact@v4
+              with:
+                  name: otaku-dashboard-windows-msi
+                  path: desktop/dist/*.msi
+                  if-no-files-found: error
+
+    draft-release:
+        name: Draft GitHub release
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        needs: [linux-appimage, windows-msi]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@v4
+
+            - name: Verify tag matches desktop Cargo.toml version
+              run: |
+                  set -euo pipefail
+                  tag_version="${GITHUB_REF_NAME#desktop-v}"
+                  cargo_version="$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml | head -n 1)"
+                  if [[ "$tag_version" != "$cargo_version" ]]; then
+                    echo "Tag $GITHUB_REF_NAME does not match desktop/Cargo.toml version '$cargo_version'." >&2
+                    exit 1
+                  fi
+
+            - name: Download installer artifacts
+              uses: actions/download-artifact@v4
+              with:
+                  path: artifacts
+
+            - name: Create or update draft release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+              run: |
+                  set -euo pipefail
+                  if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+                    gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+                      --title "Desktop $GITHUB_REF_NAME" --generate-notes
+                  fi
+                  find artifacts -type f \( -name '*.AppImage' -o -name '*.msi' \) -print0 \
+                    | xargs -0 gh release upload "$GITHUB_REF_NAME" --clobber
