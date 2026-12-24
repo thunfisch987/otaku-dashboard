@@ -118,12 +118,13 @@ impl Config {
         url::Url::parse(&self.native_auth_callback_url)
             .ok()
             .map(|u| {
-                format!(
-                    "{}://{}{}",
-                    u.scheme(),
-                    u.host_str().unwrap_or("localhost"),
-                    u.path()
-                )
+                let host = u.host_str().unwrap_or("localhost");
+                match u.port() {
+                    Some(port) => {
+                        format!("{}://{}:{}{}", u.scheme(), host, port, u.path())
+                    }
+                    None => format!("{}://{}{}", u.scheme(), host, u.path()),
+                }
             })
             .unwrap_or_else(|| self.native_auth_callback_url.clone())
     }
@@ -270,6 +271,29 @@ mod tests {
         assert!(is_production_host("https://lilbitgay.de"));
         assert!(!is_production_host("https://notlilbitgay.de"));
         assert!(!is_production_host("http://localhost:3001"));
+    }
+
+    #[test]
+    fn callback_display_includes_port_and_path() {
+        let config_for = |callback: &str| Config {
+            convex_url: "https://example.test".to_string(),
+            convex_site_url: "https://example.test".to_string(),
+            auth_origin: "http://localhost:3001".to_string(),
+            native_auth_callback_url: callback.to_string(),
+            preorder_public_url: "http://localhost:3001".to_string(),
+            dev_tools_enabled: false,
+            dev_auth_email: None,
+            dev_auth_password: None,
+            config_dir: PathBuf::from("/tmp/otaku-config"),
+        };
+        assert_eq!(
+            config_for("http://localhost:3000/native/callback").google_callback_host(),
+            "http://localhost:3000/native/callback"
+        );
+        assert_eq!(
+            config_for("http://[::1]:3000/native/callback").google_callback_host(),
+            "http://[::1]:3000/native/callback"
+        );
     }
 
     #[test]

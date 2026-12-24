@@ -78,6 +78,9 @@ Operator-only scope: no customer-facing public preorder page in the native app.
 
 - Public customer preorder page in native app (web companion only via copied link).
 - Passkey native support and production multi-origin auth backend changes.
+- Google OAuth client redirect-URI registration for the Convex site callback (external
+  Google Cloud Console step; see README). Dev operator login and trusted-origin auth
+  setup are verified working.
 - Installers/auto-update, code signing.
 - Backend preconditions (expected totals, updatedAt) and form idempotency keys.
 - Checkout retry token is in-memory/in-session only; losing the process discards it.
