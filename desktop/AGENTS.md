@@ -74,11 +74,12 @@ walkthrough live in [desktop/README.md](./README.md) and
   tablet/phone or public preorder surface in the native app. Review each page at
   relevant window sizes.
 - Prefer GPUI Kit components where adopted: `open_window`/`Root`,
-  `Input`/`InputState`, `Button`, `Toggle`, `Tag`, `Alert`, `Checkbox`, and
+  `Input`/`InputState`, `Button`, `Toggle`, `Tag`, `Checkbox`, and
   `Notification` (use the shared helpers in `src/ui/widgets.rs` and
   `src/app.rs` instead of one-off variants). Ledger cards/tickets, stat cards,
-  empty states, and modal overlays remain custom-drawn in `src/ui/widgets.rs`
-  and pages; use those shared widgets. Use the palette and fonts from
+  empty states, banners, and modal overlays remain custom-drawn in
+  `src/ui/widgets.rs` and pages; use those shared widgets. Use the palette and
+  fonts from
   `src/ui/theme.rs`; `theme::install` maps them onto GPUI Kit's theme so Kit
   controls and custom ledger surfaces stay coherent. Avoid hardcoding new
   palette colors outside the theme. Remaining Kit components (Dialog/

@@ -553,11 +553,11 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                             .gap(px(12.))
                             .child(bold_text(eur(sale.total_cents()), 24., ink()))
                             .child(
-                                button(
+                                danger_button(
                                     format!("sales-revert-{}", sale.id),
                                     "Revert",
-                                    BtnKind::DangerOutline,
                                     BtnSize::Sm,
+                                    cx,
                                 )
                                 .on_click(cx.listener(
                                     move |this, ev, window, cx| {
@@ -685,11 +685,11 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                             .on_click(cx.listener(AppRoot::sales_cancel_revert)),
                     )
                     .child(
-                        button(
+                        danger_button(
                             "sales-revert-confirm",
                             if reverting { "Reverting…" } else { "Revert sale" },
-                            BtnKind::DangerOutline,
                             BtnSize::Md,
+                            cx,
                         )
                         .when(reverting, |d| d.opacity(0.55))
                         .on_click(cx.listener(AppRoot::sales_confirm_revert)),

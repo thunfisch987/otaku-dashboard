@@ -1553,13 +1553,8 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                         .on_click(cx.listener(|this, _, _, cx| this.inv_export("selected", cx))),
                     )
                     .child(
-                        button(
-                            "inv-bulk-delete",
-                            "Delete selected",
-                            BtnKind::DangerOutline,
-                            BtnSize::Sm,
-                        )
-                        .on_click(cx.listener(AppRoot::inv_open_bulk_delete)),
+                        danger_button("inv-bulk-delete", "Delete selected", BtnSize::Sm, cx)
+                            .on_click(cx.listener(AppRoot::inv_open_bulk_delete)),
                     )
                     .child(
                         button("inv-clear-selection", "Clear", BtnKind::Ghost, BtnSize::Sm)
@@ -1619,29 +1614,24 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                 .font_family(MONO)
                 .text_size(px(10.))
                 .child(
-                    div()
+                    Checkbox::new("inv-select-all")
+                        .checked(all_selected)
+                        .indeterminate(
+                            !all_selected
+                                && filtered
+                                    .iter()
+                                    .any(|p| this.inventory.selected.contains(&p.id)),
+                        )
+                        .accessibility_label("Select all shown products")
+                        .flex_none()
                         .w(px(38.))
                         .px(px(10.))
                         .py(px(8.))
-                        .flex()
+                        .items_center()
                         .justify_center()
-                        .child(
-                            Checkbox::new("inv-select-all")
-                                .checked(all_selected)
-                                .indeterminate(
-                                    !all_selected
-                                        && filtered
-                                            .iter()
-                                            .any(|p| this.inventory.selected.contains(&p.id)),
-                                )
-                                .on_click(cx.listener(|this, _checked, window, cx| {
-                                    this.inv_toggle_select_all(
-                                        &gpui_kit::ClickEvent::default(),
-                                        window,
-                                        cx,
-                                    )
-                                })),
-                        ),
+                        .on_click(cx.listener(|this, _checked, window, cx| {
+                            this.inv_toggle_select_all(&gpui_kit::ClickEvent::default(), window, cx)
+                        })),
                 )
                 .child(
                     div()
@@ -1687,19 +1677,18 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                 .text_size(px(13.))
                 .text_color(ink())
                 .child(
-                    div()
+                    Checkbox::new(format!("inv-select-{}", product.id))
+                        .checked(is_selected)
+                        .accessibility_label(format!("Select {}", product.productname))
+                        .flex_none()
                         .w(px(38.))
                         .px(px(10.))
                         .py(px(9.))
-                        .flex()
+                        .items_center()
                         .justify_center()
-                        .child(
-                            Checkbox::new(format!("inv-select-{}", product.id))
-                                .checked(is_selected)
-                                .on_click(cx.listener(move |this, _checked, _, cx| {
-                                    this.inv_toggle_selected(&id, cx)
-                                })),
-                        ),
+                        .on_click(cx.listener(move |this, _checked, _, cx| {
+                            this.inv_toggle_selected(&id, cx)
+                        })),
                 )
                 .child(
                     div()
@@ -2117,11 +2106,11 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                                 .on_click(cx.listener(AppRoot::inv_close_modal)),
                         )
                         .child(
-                            button(
+                            danger_button(
                                 "del-modal-confirm",
                                 if busy { "Deleting…" } else { "Delete product" },
-                                BtnKind::DangerOutline,
                                 BtnSize::Md,
+                                cx,
                             )
                             .when(busy, |d| d.opacity(0.55))
                             .on_click(cx.listener(AppRoot::inv_confirm_delete)),
@@ -2206,11 +2195,11 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                                 .on_click(cx.listener(AppRoot::inv_close_modal)),
                         )
                         .child(
-                            button(
+                            danger_button(
                                 "bulk-modal-confirm",
                                 if busy { "Deleting…" } else { "Delete selected" },
-                                BtnKind::DangerOutline,
                                 BtnSize::Md,
+                                cx,
                             )
                             .when(busy, |d| d.opacity(0.55))
                             .on_click(cx.listener(AppRoot::inv_confirm_bulk_delete)),

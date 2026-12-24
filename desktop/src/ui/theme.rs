@@ -72,7 +72,7 @@ pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
 /// Aligns GPUI Kit's semantic and component palette with the ledger theme.
 ///
 /// Custom ledger widgets keep using the palette functions above; GPUI Kit
-/// controls (buttons, tags, alerts, inputs, checkboxes, notifications, …)
+/// controls (buttons, tags, inputs, checkboxes, notifications, …)
 /// read these mapped tokens instead of falling back to Kit's default blue-grey
 /// palette.
 pub fn install(cx: &mut gpui_kit::App) {

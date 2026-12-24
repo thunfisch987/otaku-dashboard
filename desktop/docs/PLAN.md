@@ -14,10 +14,11 @@ Operator-only scope: no customer-facing public preorder page in the native app.
   - Rust stable was updated from 1.99.1 to 1.100.1 because GPUI 0.3.0 requires it.
 - **GPUI Kit:** adopted for initialization, bundled assets/theme, `open_window` (which
   wraps the view in Kit's `Root`), text inputs (`Input`/`InputState`), buttons, filter
-  toggles, tags/badges, alerts, checkboxes, and notifications. `src/ui/theme.rs` maps
-  the ledger palette/fonts onto Kit's semantic and component tokens through
-  `theme::install`. Ledger cards/tickets, stat cards, empty states, and modal overlays
-  remain custom-drawn; Kit dialogs/selects/date pickers/tables are still follow-ups.
+  toggles, tags/badges, checkboxes, and notifications. `src/ui/theme.rs` maps the
+  ledger palette/fonts onto Kit's semantic and component tokens through
+  `theme::install`. Ledger cards/tickets, stat cards, empty states, banners, and modal
+  overlays remain custom-drawn; Kit dialogs/selects/date pickers/tables are still
+  follow-ups.
   Rationale: GPUI Kit 1.0.0 pins GPUI 0.3.0 and replaces the riskiest hand-rolled
   controls while keeping the ledger look.
 - **Auth:** native app talks to Better Auth directly.
@@ -69,9 +70,9 @@ Operator-only scope: no customer-facing public preorder page in the native app.
    accuracy, and safe `sync-env.sh` quoting.
 
 8. GPUI Kit component/theming pass — aligned Kit palette/fonts with the ledger theme and
-   migrated buttons, filter/category toggles, tags/badges, alerts/banners, checkboxes,
-   and toast notifications to Kit components. Ledger cards/tickets, stat cards, empty
-   states, and modal overlays remain custom-drawn; Kit Dialog/AlertDialog/Select/
+   migrated buttons, filter/category toggles, tags/badges, checkboxes, and toast
+   notifications to Kit components. Ledger cards/tickets, stat cards, empty states,
+   banners, and modal overlays remain custom-drawn; Kit Dialog/AlertDialog/Select/
    DataTable/date pickers remain follow-ups.
 
 ## Verification

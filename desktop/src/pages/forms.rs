@@ -1015,15 +1015,15 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                         .on_click(cx.listener(AppRoot::review_cancel_remove)),
                 )
                 .child(
-                    button(
+                    danger_button(
                         "remove-confirm",
                         if busy {
                             "Removing…"
                         } else {
                             "Remove preorder"
                         },
-                        BtnKind::DangerOutline,
                         BtnSize::Md,
+                        cx,
                     )
                     .when(busy, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::review_confirm_remove)),

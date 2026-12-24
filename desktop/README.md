@@ -35,10 +35,10 @@ Operator-only desktop app:
   rendering. Targets Windows/Linux; developed and verified on Linux.
 - **GPUI Kit** provides app initialization, bundled assets/theme, `open_window` (which
   wraps the view in Kit’s `Root`), text inputs (`Input`/`InputState`), buttons,
-  filter toggles, tags/badges, alerts, checkboxes, and notifications. `theme::install`
+  filter toggles, tags/badges, checkboxes, and notifications. `theme::install`
   maps the ledger palette and fonts onto Kit’s semantic/component tokens. Ledger
-  cards/tickets, stat cards, empty states, and modal overlays stay custom-drawn; Kit
-  dialogs/selects/date pickers/tables are not adopted yet.
+  cards/tickets, stat cards, empty states, banners, and modal overlays stay
+  custom-drawn; Kit dialogs/selects/date pickers/tables are not adopted yet.
 - **Convex HTTP API** for reads/writes; **Better Auth** endpoints on the Convex site for
   native login and cookie → JWT exchange. No Convex functions, schema, or env changes are
   required for dev.
@@ -191,8 +191,8 @@ cargo run --example smoke
   change is intentionally out of scope.
 - **Theming / Kit adoption:** the app aligns GPUI Kit’s theme with the ledger palette and
   uses Kit for init, assets/theme, `open_window` (`Root` wrapper), text inputs, buttons,
-  filter toggles, tags/badges, alerts, checkboxes, and notifications. Ledger
-  cards/tickets, stat cards, empty states, and modal overlays remain custom-drawn; Kit
+  filter toggles, tags/badges, checkboxes, and notifications. Ledger cards/tickets,
+  stat cards, empty states, banners, and modal overlays remain custom-drawn; Kit
   dialogs/selects/date pickers/tables are still follow-ups.
 - **POS expected-total race:** the client re-prices immediately before calling
   `transactions:checkout`, but the shared backend mutation has no expected-total
@@ -232,7 +232,7 @@ src/pages/sales.rs          day navigation, receipts, revert overlay, CSV
 src/pages/forms.rs          form cards, builder, review/prep totals, orders, exports
 src/ui/input.rs             GPUI Kit InputState helpers/wrapper
 src/ui/theme.rs             ledger palette/fonts + GPUI Kit theme mapping
-src/ui/widgets.rs           shared Kit-backed buttons/toggles/tags/alerts + ledger cards
+src/ui/widgets.rs           shared Kit-backed buttons/toggles/tags + ledger cards/banners
 assets/                     bundled logo + Bricolage Grotesque/DM Mono TTFs
 scripts/sync-env.sh         build .env from the repo root .env.local
 docs/PLAN.md                native implementation plan and decisions

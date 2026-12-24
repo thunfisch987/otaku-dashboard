@@ -1,6 +1,5 @@
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _, Toggle};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _, Toggle};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::{
     App, ClickEvent, Div, FontWeight, IntoElement, ParentElement, Rgba, SharedString, Styled,
@@ -17,7 +16,6 @@ pub enum BtnKind {
     Ink,
     Yellow,
     Ghost,
-    DangerOutline,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,17 +25,33 @@ pub enum BtnSize {
     Lg,
 }
 
+fn style_button(button: Button, size: BtnSize) -> Button {
+    let (h, px_size, py_size, text_size) = match size {
+        BtnSize::Sm => (28., 9., 3., 12.),
+        BtnSize::Md => (36., 12., 6., 14.),
+        BtnSize::Lg => (44., 16., 8., 15.),
+    };
+    let button = match size {
+        BtnSize::Sm => button.xsmall(),
+        BtnSize::Md => button,
+        BtnSize::Lg => button.large(),
+    };
+    button
+        .h(px(h))
+        .px(px(px_size))
+        .py(px(py_size))
+        .rounded(px(8.))
+        .font_family(SANS)
+        .font_weight(BOLD)
+        .text_size(px(text_size))
+}
+
 pub fn button(
     id: impl Into<gpui_kit::ElementId>,
     label: impl Into<SharedString>,
     kind: BtnKind,
     size: BtnSize,
 ) -> Button {
-    let (h, px_size, py_size, text_size) = match size {
-        BtnSize::Sm => (28., 9., 3., 12.),
-        BtnSize::Md => (36., 12., 6., 14.),
-        BtnSize::Lg => (44., 16., 8., 15.),
-    };
     let mut button = match kind {
         BtnKind::Default => Button::new(id).label(label),
         BtnKind::Primary => Button::new(id).label(label).primary(),
@@ -45,21 +59,8 @@ pub fn button(
         BtnKind::Ink => Button::new(id).label(label).secondary(),
         BtnKind::Yellow => Button::new(id).label(label).warning(),
         BtnKind::Ghost => Button::new(id).label(label).ghost(),
-        BtnKind::DangerOutline => Button::new(id).label(label).danger().outline(),
     };
-    button = match size {
-        BtnSize::Sm => button.xsmall(),
-        BtnSize::Md => button,
-        BtnSize::Lg => button.large(),
-    };
-    button = button
-        .h(px(h))
-        .px(px(px_size))
-        .py(px(py_size))
-        .rounded(px(8.))
-        .font_family(SANS)
-        .font_weight(BOLD)
-        .text_size(px(text_size));
+    button = style_button(button, size);
     if matches!(
         kind,
         BtnKind::Primary | BtnKind::Blue | BtnKind::Ink | BtnKind::Yellow
@@ -67,6 +68,29 @@ pub fn button(
         button = button.border_1().border_color(ink());
     }
     button
+}
+
+/// Solid ledger danger outline: paper fill, solid red border and text, soft red
+/// hover. Kit's built-in danger outline uses a translucent tinted border.
+pub fn danger_button(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    size: BtnSize,
+    cx: &gpui_kit::App,
+) -> Button {
+    let button = Button::new(id).label(label).custom(
+        ButtonCustomVariant::new(cx)
+            .color(red_2().into())
+            .foreground(red_2().into())
+            .hover_foreground(red_2().into())
+            .hover(red_soft().into())
+            .active(red_soft().into()),
+    );
+    style_button(button, size)
+        .bg(paper_2())
+        .text_color(red_2())
+        .border_1()
+        .border_color(red_2())
 }
 
 /// Pill toggle used for mutually exclusive filters and category chips.
@@ -250,44 +274,63 @@ pub fn stat_card(label_text: &str, value: &str, note: &str, accent: Rgba) -> Div
         )
 }
 
-pub fn banner(kind: &str, title: &str, message: Option<&str>) -> Alert {
-    let (bg, alert) = match kind {
-        "error" => (
-            red_soft(),
-            Alert::error(
-                format!("banner-error-{title}"),
-                message.unwrap_or("").to_string(),
-            ),
-        ),
-        "success" => (
-            green_soft(),
-            Alert::success(
-                format!("banner-success-{title}"),
-                message.unwrap_or("").to_string(),
-            ),
-        ),
-        "warning" => (
-            yellow_soft(),
-            Alert::warning(
-                format!("banner-warning-{title}"),
-                message.unwrap_or("").to_string(),
-            ),
-        ),
-        _ => (
-            blue_soft(),
-            Alert::info(
-                format!("banner-info-{title}"),
-                message.unwrap_or("").to_string(),
-            ),
-        ),
+pub fn banner(kind: &str, title: &str, message: Option<&str>) -> Div {
+    let (bg, mark) = match kind {
+        "error" => (red_soft(), "!"),
+        "success" => (green_soft(), "✓"),
+        "warning" => (yellow_soft(), "▲"),
+        _ => (blue_soft(), "i"),
     };
-    alert
-        .title(title.to_string())
+    div()
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(px(10.))
+        .w_full()
+        .px(px(12.))
+        .py(px(9.))
         .bg(bg)
-        .text_color(ink())
         .border_1()
         .border_color(ink())
         .rounded(px(9.))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(22.))
+                .rounded(px(999.))
+                .bg(ink())
+                .text_color(paper_2())
+                .font_family(MONO)
+                .text_size(px(12.))
+                .child(mark),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .flex_1()
+                .min_w(px(0.))
+                .child(
+                    div()
+                        .font_family(SANS)
+                        .font_weight(BOLD)
+                        .text_size(px(14.))
+                        .text_color(ink())
+                        .child(title.to_string()),
+                )
+                .when_some(message, |d, msg| {
+                    d.child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(ink_2())
+                            .child(msg.to_string()),
+                    )
+                }),
+        )
 }
 
 pub fn empty_state(mark: &str, title: &str, message: &str) -> Div {
