@@ -66,6 +66,14 @@ pub struct Shape {
     pub uppercase_headings: bool,
 }
 
+#[derive(Clone, Copy)]
+pub struct ThemeMeta {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub description: &'static str,
+    pub swatches: [u32; 4],
+}
+
 pub static TICKET_LIGHT: Palette = Palette {
     canvas: Rgba {
         r: 0.9647,
@@ -589,6 +597,13 @@ pub static TICKET_SHAPE: Shape = Shape {
     radius_lg: 12.0000,
     hard_shadow: false,
     uppercase_headings: false,
+};
+
+pub static TICKET_META: ThemeMeta = ThemeMeta {
+    key: "ticket",
+    label: "Ticket / print",
+    description: "Warm paper and ink with red, indigo, and amber accents.",
+    swatches: [0xf6efe1, 0xd43a22, 0x1b1612, 0xefb03a],
 };
 
 pub static PHANTOM_BOLD_LIGHT: Palette = Palette {
@@ -1116,6 +1131,13 @@ pub static PHANTOM_BOLD_SHAPE: Shape = Shape {
     uppercase_headings: true,
 };
 
+pub static PHANTOM_BOLD_META: ThemeMeta = ThemeMeta {
+    key: "phantom-bold",
+    label: "Phantom · Bold",
+    description: "Anton and Barlow with slanted chrome, hard shadows, and acid yellow.",
+    swatches: [0xf1eee6, 0xd4001f, 0x0d0d0d, 0xffd21f],
+};
+
 pub static PHANTOM_CALM_LIGHT: Palette = Palette {
     canvas: Rgba {
         r: 0.9451,
@@ -1639,6 +1661,13 @@ pub static PHANTOM_CALM_SHAPE: Shape = Shape {
     radius_lg: 2.0000,
     hard_shadow: false,
     uppercase_headings: true,
+};
+
+pub static PHANTOM_CALM_META: ThemeMeta = ThemeMeta {
+    key: "phantom-calm",
+    label: "Phantom · Calm",
+    description: "Same palette and type as Bold, with straight edges and flat controls.",
+    swatches: [0xf1eee6, 0xd4001f, 0x0d0d0d, 0xffd21f],
 };
 
 pub static NUXT_LIGHT: Palette = Palette {
@@ -2165,3 +2194,13 @@ pub static NUXT_SHAPE: Shape = Shape {
     hard_shadow: false,
     uppercase_headings: false,
 };
+
+pub static NUXT_META: ThemeMeta = ThemeMeta {
+    key: "nuxt",
+    label: "Nuxt UI default",
+    description: "The original fuchsia and slate Nuxt UI look with system fonts.",
+    swatches: [0xffffff, 0xc026d3, 0x334155, 0xe2e8f0],
+};
+
+pub static THEME_METAS: [ThemeMeta; 4] =
+    [TICKET_META, PHANTOM_BOLD_META, PHANTOM_CALM_META, NUXT_META];

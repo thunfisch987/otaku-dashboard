@@ -30,6 +30,7 @@ sortPackageJson = false
 ignorePatterns = [
 	"convex/_generated/**",
 	"app/assets/css/generated/**",
+	"app/theme/catalog.generated.ts",
 	"convex/betterAuth/_generated/**",
 	".agents/skills/convex-*/**",
 	".agents/skills/better-auth-*/**",

@@ -42,9 +42,10 @@ app/
   middleware/auth.global.ts     redirects signed-out users to /
   auth.config.ts                Better Auth browser client
   assets/css/themes.css         document-level theme rules (tokens are generated)
+  theme/catalog.generated.ts    generated theme ids, labels, descriptions, swatches
 design/
-  tokens.json                   shared theme palettes, fonts, and shape tokens
-  generate.ts                   generates web CSS + desktop Rust theme tokens
+  tokens.json                   shared theme palettes, fonts, metadata, and shape scales
+  generate.ts                   generates web CSS, catalog, and desktop tokens
 convex/
   schema.ts                     tables and indexes
   products.ts                   inventory CRUD + Onigiri category pricing
@@ -170,7 +171,7 @@ Windows MSI installers are built with the desktop packaging scripts and the
 | `bun run format:check`   | Check formatting without writing                       |
 | `bun run typecheck`      | Type-check the Nuxt app and Convex functions           |
 | `bun run test`           | Fast Bun test suite for Convex and pure TS tests       |
-| `bun run tokens`         | Regenerate web CSS and Rust theme tokens from JSON     |
+| `bun run tokens`         | Regenerate CSS, theme catalog, and Rust tokens         |
 | `bun run test:edge`      | Convex suite under Vitest's edge runtime               |
 | `bun run seed:dev`       | Create/refresh the dev operator and demo data          |
 | `bun run seed:dev:reset` | Wipe demo rows first, then seed                        |
@@ -192,14 +193,17 @@ header (**Theme**) and persists `theme`/`mode` in `appearance.conf` under the
 per-user config directory. Light/dark follows the system unless overridden in
 the app.
 
-`design/tokens.json` is the single source of truth. Edit it, run
-`bun run tokens`, and commit the regenerated `app/assets/css/generated/tokens.css`
-and `desktop/src/ui/tokens.rs`. `bun test` checks that both outputs match the
-JSON and that text/solid-control color pairs meet WCAG AA contrast in every
-theme and mode. Component-level shape overrides for the Phantom themes live
-in `app/utils/themeUi.ts` and reach Nuxt UI through `<UTheme>`; document-level
-rules stay in `app/assets/css/themes.css`, and desktop roles are mapped in
-`desktop/src/ui/theme.rs`.
+`design/tokens.json` holds the shared palettes, fonts, theme metadata
+(labels, descriptions, swatches), and base shape scales. Edit it, run
+`bun run tokens`, and commit the regenerated
+`app/assets/css/generated/tokens.css`, `app/theme/catalog.generated.ts`,
+and `desktop/src/ui/tokens.rs`. `bun test` checks that all three outputs match
+the JSON and that text/solid-control color pairs meet WCAG AA contrast in every
+theme and mode. Web and desktop radius fields are separate intentional scales
+for Nuxt UI's rem scale and GPUI's pixel scale. Component-level shape overrides
+for the Phantom themes live in `app/utils/themeUi.ts` and reach Nuxt UI through
+`<UTheme>`; document-level rules stay in `app/assets/css/themes.css`, and
+desktop roles are mapped in `desktop/src/ui/theme.rs`.
 
 ## Verifying signed-in surfaces
 

@@ -1,22 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
 	COLOR_TOKENS,
 	CSS_PATH,
 	RUST_PATH,
+	WEB_CATALOG_PATH,
 	generateCss,
 	generateRust,
+	generateWebCatalog,
 	loadThemes,
+	mix,
 } from './generate';
-
-const THEMES_CATALOG_PATH = join(
-	fileURLToPath(new URL('..', import.meta.url)),
-	'app',
-	'utils',
-	'themes.ts',
-);
 
 const REQUIRED_TEXT_PAIRS: [string, string, number][] = [
 	['ink', 'canvas', 4.5],
@@ -69,15 +63,26 @@ function contrast(a: string, b: string): number {
 }
 
 describe('design tokens', () => {
-	test('generated CSS and Rust are current', () => {
+	test('generated CSS, web catalog, and Rust are current', () => {
 		expect(readFileSync(CSS_PATH, 'utf8')).toBe(generateCss());
+		expect(readFileSync(WEB_CATALOG_PATH, 'utf8')).toBe(
+			generateWebCatalog(),
+		);
 		expect(readFileSync(RUST_PATH, 'utf8')).toBe(generateRust());
 	});
 
-	test('every theme and mode defines every color token', () => {
-		const { themes } = loadThemes();
-		expect(themes.length).toBeGreaterThanOrEqual(4);
+	test('every theme and mode defines every color token and metadata', () => {
+		const { defaultTheme, themes } = loadThemes();
+		const ids = themes.map((theme) => theme.id);
+		expect(new Set(ids).size).toBe(ids.length);
+		expect(ids).toContain(defaultTheme);
 		for (const theme of themes) {
+			expect(theme.label.trim()).not.toBe('');
+			expect(theme.description.trim()).not.toBe('');
+			expect(theme.swatches.length).toBe(4);
+			for (const swatch of theme.swatches) {
+				expect(swatch).toMatch(/^#[0-9a-f]{6,8}$/);
+			}
 			for (const mode of ['light', 'dark'] as const) {
 				for (const token of COLOR_TOKENS) {
 					expect(theme.colors[mode][token]).toMatch(
@@ -88,12 +93,9 @@ describe('design tokens', () => {
 		}
 	});
 
-	test('web theme catalog lists every generated theme', () => {
-		const { themes } = loadThemes();
-		const catalog = readFileSync(THEMES_CATALOG_PATH, 'utf8');
-		for (const theme of themes) {
-			expect(catalog).toContain(`id: '${theme.id}'`);
-		}
+	test('short hex colors normalize before mixing', () => {
+		expect(mix('#888', '#000', 0)).toBe('#888888');
+		expect(mix('#8888', '#000000', 0)).toBe('#888888');
 	});
 
 	test('text and solid-control pairs meet contrast targets', () => {

@@ -5,7 +5,7 @@ use std::sync::{OnceLock, RwLock};
 use gpui_kit::component::{Edges, Theme, ThemeColor, ThemeMode};
 use gpui_kit::{Anchor, BoxShadow, FontWeight, Pixels, Rgba, WindowAppearance, px};
 
-use crate::ui::tokens::{self, Fonts, Palette, Shape};
+use crate::ui::tokens::{self, Fonts, Palette, Shape, ThemeMeta};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ThemeId {
@@ -24,12 +24,7 @@ impl ThemeId {
     ];
 
     pub fn key(self) -> &'static str {
-        match self {
-            ThemeId::Ticket => "ticket",
-            ThemeId::PhantomBold => "phantom-bold",
-            ThemeId::PhantomCalm => "phantom-calm",
-            ThemeId::NuxtDefault => "nuxt",
-        }
+        self.meta().key
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
@@ -37,34 +32,23 @@ impl ThemeId {
     }
 
     pub fn label(self) -> &'static str {
-        match self {
-            ThemeId::Ticket => "Ticket / print",
-            ThemeId::PhantomBold => "Phantom · Bold",
-            ThemeId::PhantomCalm => "Phantom · Calm",
-            ThemeId::NuxtDefault => "Nuxt UI default",
-        }
+        self.meta().label
     }
 
     pub fn description(self) -> &'static str {
-        match self {
-            ThemeId::Ticket => "Warm paper and ink with red, indigo, and amber accents.",
-            ThemeId::PhantomBold => {
-                "Anton and Barlow with hard shadows and acid-yellow highlights."
-            }
-            ThemeId::PhantomCalm => {
-                "Same palette and type as Bold, with straight edges and flat controls."
-            }
-            ThemeId::NuxtDefault => {
-                "The original fuchsia and slate Nuxt UI look with system fonts."
-            }
-        }
+        self.meta().description
     }
 
     pub fn swatches(self) -> [u32; 4] {
+        self.meta().swatches
+    }
+
+    fn meta(self) -> &'static ThemeMeta {
         match self {
-            ThemeId::Ticket => [0xf6efe1, 0xd43a22, 0x1b1612, 0xefb03a],
-            ThemeId::PhantomBold | ThemeId::PhantomCalm => [0xf1eee6, 0xd4001f, 0x0d0d0d, 0xffd21f],
-            ThemeId::NuxtDefault => [0xffffff, 0xc026d3, 0x334155, 0xe2e8f0],
+            ThemeId::Ticket => &tokens::TICKET_META,
+            ThemeId::PhantomBold => &tokens::PHANTOM_BOLD_META,
+            ThemeId::PhantomCalm => &tokens::PHANTOM_CALM_META,
+            ThemeId::NuxtDefault => &tokens::NUXT_META,
         }
     }
 
@@ -607,13 +591,40 @@ mod tests {
         assert_eq!(ModePreference::from_key("unknown"), None);
     }
 
+    fn luminance(color: Rgba) -> f32 {
+        0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
+    }
+
+    #[test]
+    fn theme_metadata_matches_generated_catalog() {
+        let generated: Vec<&str> = tokens::THEME_METAS.iter().map(|meta| meta.key).collect();
+        let order: Vec<&str> = ThemeId::ALL.iter().map(|theme| theme.key()).collect();
+        assert_eq!(order, generated);
+        for theme in ThemeId::ALL {
+            assert_eq!(theme.key(), theme.meta().key);
+            assert!(!theme.label().is_empty());
+            assert!(!theme.description().is_empty());
+            assert_eq!(theme.swatches().len(), 4);
+        }
+    }
+
     #[test]
     fn every_theme_has_distinct_light_and_dark_palettes() {
         for theme in ThemeId::ALL {
-            assert_ne!(theme.light().canvas.r, theme.dark().canvas.r);
-            assert_ne!(theme.light().ink.r, theme.dark().ink.r);
+            let light = theme.light();
+            let dark = theme.dark();
+            assert!(
+                luminance(light.canvas) > luminance(dark.canvas),
+                "{} light canvas should be lighter than dark",
+                theme.key()
+            );
+            assert!(
+                luminance(light.ink) < luminance(dark.ink),
+                "{} light ink should be darker than dark",
+                theme.key()
+            );
             assert!(!theme.fonts().sans.is_empty());
-            assert!(theme.shape().radius_scale >= 0.0);
+            assert!(theme.shape().radius >= 0.0);
         }
     }
 

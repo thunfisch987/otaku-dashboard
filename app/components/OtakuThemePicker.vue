@@ -10,7 +10,7 @@
 		<template #content="{ close }">
 			<div
 				class="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-0.5 p-2"
-				role="group"
+				role="radiogroup"
 				aria-label="Theme"
 			>
 				<p
@@ -22,7 +22,7 @@
 					v-for="option in themes"
 					:key="option.id"
 					type="button"
-					role="menuitemradio"
+					role="radio"
 					:aria-checked="theme === option.id"
 					class="flex w-full cursor-pointer items-start gap-3 rounded-md px-2 py-2 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
 					:class="theme === option.id ? 'bg-elevated' : ''"

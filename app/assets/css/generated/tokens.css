@@ -1263,9 +1263,3 @@ html[data-theme="nuxt"].dark {
 	--font-display: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 	--font-condensed: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 }
-
-body {
-	background-color: var(--app-canvas);
-	color: var(--app-ink);
-	font-family: var(--font-sans);
-}

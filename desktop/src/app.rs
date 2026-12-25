@@ -821,7 +821,7 @@ impl AppRoot {
                         div()
                             .text_size(px(13.))
                             .text_color(ink_2())
-                            .child("Applies to this desktop app and the shared web dashboard. Light and dark follow your system unless you choose otherwise."),
+                            .child("Applies to this desktop app. Light and dark follow your system unless you choose otherwise."),
                     ),
             );
 
@@ -933,6 +933,7 @@ impl AppRoot {
             .items_center()
             .justify_center()
             .bg(overlay())
+            .occlude()
             .child(card)
             .into_any_element()
     }

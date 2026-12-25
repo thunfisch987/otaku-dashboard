@@ -15,12 +15,14 @@ body {
 	color: var(--app-warning-text);
 }
 
-/* Raw page headings are plain HTML rather than Nuxt UI components, so their
-   Phantom display typography stays in base CSS. */
-html:is([data-theme='phantom-bold'], [data-theme='phantom-calm'])
-	:is(h1, h2, h3) {
-	font-family: var(--font-display);
-	font-weight: 400;
-	letter-spacing: 0.01em;
-	text-transform: uppercase;
+/* Base heading typography for Phantom themes; Tailwind utilities still win
+   because this sits in the base layer. */
+@layer base {
+	html:is([data-theme='phantom-bold'], [data-theme='phantom-calm'])
+		:is(h1, h2, h3) {
+		font-family: var(--font-display);
+		font-weight: 400;
+		letter-spacing: 0.01em;
+		text-transform: uppercase;
+	}
 }
