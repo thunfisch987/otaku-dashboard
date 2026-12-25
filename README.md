@@ -10,7 +10,7 @@ Rules that must not be broken when changing this codebase are in
 
 ## Stack
 
-- **Nuxt 5 alpha** (`5.0.0-alpha.0`, `app/`) with Vue 3 and TypeScript, using
+- **Nuxt 5 alpha** (`5.0.0-alpha.1`, `app/`) with Vue 3 and TypeScript, using
   `@nuxt/ui` v4 and Tailwind.
 - **Desktop app** (`desktop/`): native Rust + GPUI operator app sharing the
   same Convex deployment and Better Auth accounts. Operator-only; the public
