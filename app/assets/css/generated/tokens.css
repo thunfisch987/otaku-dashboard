@@ -1263,3 +1263,564 @@ html[data-theme="nuxt"].dark {
 	--font-display: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 	--font-condensed: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 }
+
+html[data-theme="nuxt"][data-primary="red"] {
+	--ui-color-primary-50: var(--color-red-50);
+	--ui-color-primary-100: var(--color-red-100);
+	--ui-color-primary-200: var(--color-red-200);
+	--ui-color-primary-300: var(--color-red-300);
+	--ui-color-primary-400: var(--color-red-400);
+	--ui-color-primary-500: var(--color-red-500);
+	--ui-color-primary-600: var(--color-red-600);
+	--ui-color-primary-700: var(--color-red-700);
+	--ui-color-primary-800: var(--color-red-800);
+	--ui-color-primary-900: var(--color-red-900);
+	--ui-color-primary-950: var(--color-red-950);
+	--ui-primary: var(--color-red-600);
+	--app-primary: var(--color-red-600);
+	--app-primary-hover: var(--color-red-700);
+	--app-primary-soft: var(--color-red-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-red-600);
+	--app-selection: var(--color-red-100);
+	--app-row-active: var(--color-red-100);
+}
+
+html[data-theme="nuxt"][data-primary="red"].dark {
+	--ui-primary: var(--color-red-400);
+	--app-primary: var(--color-red-400);
+	--app-primary-hover: var(--color-red-300);
+	--app-primary-soft: var(--color-red-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-red-400);
+	--app-selection: var(--color-red-950);
+	--app-row-active: var(--color-red-900);
+}
+
+html[data-theme="nuxt"][data-primary="orange"] {
+	--ui-color-primary-50: var(--color-orange-50);
+	--ui-color-primary-100: var(--color-orange-100);
+	--ui-color-primary-200: var(--color-orange-200);
+	--ui-color-primary-300: var(--color-orange-300);
+	--ui-color-primary-400: var(--color-orange-400);
+	--ui-color-primary-500: var(--color-orange-500);
+	--ui-color-primary-600: var(--color-orange-600);
+	--ui-color-primary-700: var(--color-orange-700);
+	--ui-color-primary-800: var(--color-orange-800);
+	--ui-color-primary-900: var(--color-orange-900);
+	--ui-color-primary-950: var(--color-orange-950);
+	--ui-primary: var(--color-orange-700);
+	--app-primary: var(--color-orange-700);
+	--app-primary-hover: var(--color-orange-800);
+	--app-primary-soft: var(--color-orange-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-orange-700);
+	--app-selection: var(--color-orange-100);
+	--app-row-active: var(--color-orange-100);
+}
+
+html[data-theme="nuxt"][data-primary="orange"].dark {
+	--ui-primary: var(--color-orange-400);
+	--app-primary: var(--color-orange-400);
+	--app-primary-hover: var(--color-orange-300);
+	--app-primary-soft: var(--color-orange-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-orange-400);
+	--app-selection: var(--color-orange-950);
+	--app-row-active: var(--color-orange-900);
+}
+
+html[data-theme="nuxt"][data-primary="amber"] {
+	--ui-color-primary-50: var(--color-amber-50);
+	--ui-color-primary-100: var(--color-amber-100);
+	--ui-color-primary-200: var(--color-amber-200);
+	--ui-color-primary-300: var(--color-amber-300);
+	--ui-color-primary-400: var(--color-amber-400);
+	--ui-color-primary-500: var(--color-amber-500);
+	--ui-color-primary-600: var(--color-amber-600);
+	--ui-color-primary-700: var(--color-amber-700);
+	--ui-color-primary-800: var(--color-amber-800);
+	--ui-color-primary-900: var(--color-amber-900);
+	--ui-color-primary-950: var(--color-amber-950);
+	--ui-primary: var(--color-amber-700);
+	--app-primary: var(--color-amber-700);
+	--app-primary-hover: var(--color-amber-800);
+	--app-primary-soft: var(--color-amber-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-amber-700);
+	--app-selection: var(--color-amber-100);
+	--app-row-active: var(--color-amber-100);
+}
+
+html[data-theme="nuxt"][data-primary="amber"].dark {
+	--ui-primary: var(--color-amber-400);
+	--app-primary: var(--color-amber-400);
+	--app-primary-hover: var(--color-amber-300);
+	--app-primary-soft: var(--color-amber-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-amber-400);
+	--app-selection: var(--color-amber-950);
+	--app-row-active: var(--color-amber-900);
+}
+
+html[data-theme="nuxt"][data-primary="yellow"] {
+	--ui-color-primary-50: var(--color-yellow-50);
+	--ui-color-primary-100: var(--color-yellow-100);
+	--ui-color-primary-200: var(--color-yellow-200);
+	--ui-color-primary-300: var(--color-yellow-300);
+	--ui-color-primary-400: var(--color-yellow-400);
+	--ui-color-primary-500: var(--color-yellow-500);
+	--ui-color-primary-600: var(--color-yellow-600);
+	--ui-color-primary-700: var(--color-yellow-700);
+	--ui-color-primary-800: var(--color-yellow-800);
+	--ui-color-primary-900: var(--color-yellow-900);
+	--ui-color-primary-950: var(--color-yellow-950);
+	--ui-primary: var(--color-yellow-700);
+	--app-primary: var(--color-yellow-700);
+	--app-primary-hover: var(--color-yellow-800);
+	--app-primary-soft: var(--color-yellow-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-yellow-700);
+	--app-selection: var(--color-yellow-100);
+	--app-row-active: var(--color-yellow-100);
+}
+
+html[data-theme="nuxt"][data-primary="yellow"].dark {
+	--ui-primary: var(--color-yellow-400);
+	--app-primary: var(--color-yellow-400);
+	--app-primary-hover: var(--color-yellow-300);
+	--app-primary-soft: var(--color-yellow-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-yellow-400);
+	--app-selection: var(--color-yellow-950);
+	--app-row-active: var(--color-yellow-900);
+}
+
+html[data-theme="nuxt"][data-primary="lime"] {
+	--ui-color-primary-50: var(--color-lime-50);
+	--ui-color-primary-100: var(--color-lime-100);
+	--ui-color-primary-200: var(--color-lime-200);
+	--ui-color-primary-300: var(--color-lime-300);
+	--ui-color-primary-400: var(--color-lime-400);
+	--ui-color-primary-500: var(--color-lime-500);
+	--ui-color-primary-600: var(--color-lime-600);
+	--ui-color-primary-700: var(--color-lime-700);
+	--ui-color-primary-800: var(--color-lime-800);
+	--ui-color-primary-900: var(--color-lime-900);
+	--ui-color-primary-950: var(--color-lime-950);
+	--ui-primary: var(--color-lime-700);
+	--app-primary: var(--color-lime-700);
+	--app-primary-hover: var(--color-lime-800);
+	--app-primary-soft: var(--color-lime-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-lime-700);
+	--app-selection: var(--color-lime-100);
+	--app-row-active: var(--color-lime-100);
+}
+
+html[data-theme="nuxt"][data-primary="lime"].dark {
+	--ui-primary: var(--color-lime-400);
+	--app-primary: var(--color-lime-400);
+	--app-primary-hover: var(--color-lime-300);
+	--app-primary-soft: var(--color-lime-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-lime-400);
+	--app-selection: var(--color-lime-950);
+	--app-row-active: var(--color-lime-900);
+}
+
+html[data-theme="nuxt"][data-primary="green"] {
+	--ui-color-primary-50: var(--color-green-50);
+	--ui-color-primary-100: var(--color-green-100);
+	--ui-color-primary-200: var(--color-green-200);
+	--ui-color-primary-300: var(--color-green-300);
+	--ui-color-primary-400: var(--color-green-400);
+	--ui-color-primary-500: var(--color-green-500);
+	--ui-color-primary-600: var(--color-green-600);
+	--ui-color-primary-700: var(--color-green-700);
+	--ui-color-primary-800: var(--color-green-800);
+	--ui-color-primary-900: var(--color-green-900);
+	--ui-color-primary-950: var(--color-green-950);
+	--ui-primary: var(--color-green-700);
+	--app-primary: var(--color-green-700);
+	--app-primary-hover: var(--color-green-800);
+	--app-primary-soft: var(--color-green-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-green-700);
+	--app-selection: var(--color-green-100);
+	--app-row-active: var(--color-green-100);
+}
+
+html[data-theme="nuxt"][data-primary="green"].dark {
+	--ui-primary: var(--color-green-400);
+	--app-primary: var(--color-green-400);
+	--app-primary-hover: var(--color-green-300);
+	--app-primary-soft: var(--color-green-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-green-400);
+	--app-selection: var(--color-green-950);
+	--app-row-active: var(--color-green-900);
+}
+
+html[data-theme="nuxt"][data-primary="emerald"] {
+	--ui-color-primary-50: var(--color-emerald-50);
+	--ui-color-primary-100: var(--color-emerald-100);
+	--ui-color-primary-200: var(--color-emerald-200);
+	--ui-color-primary-300: var(--color-emerald-300);
+	--ui-color-primary-400: var(--color-emerald-400);
+	--ui-color-primary-500: var(--color-emerald-500);
+	--ui-color-primary-600: var(--color-emerald-600);
+	--ui-color-primary-700: var(--color-emerald-700);
+	--ui-color-primary-800: var(--color-emerald-800);
+	--ui-color-primary-900: var(--color-emerald-900);
+	--ui-color-primary-950: var(--color-emerald-950);
+	--ui-primary: var(--color-emerald-700);
+	--app-primary: var(--color-emerald-700);
+	--app-primary-hover: var(--color-emerald-800);
+	--app-primary-soft: var(--color-emerald-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-emerald-700);
+	--app-selection: var(--color-emerald-100);
+	--app-row-active: var(--color-emerald-100);
+}
+
+html[data-theme="nuxt"][data-primary="emerald"].dark {
+	--ui-primary: var(--color-emerald-400);
+	--app-primary: var(--color-emerald-400);
+	--app-primary-hover: var(--color-emerald-300);
+	--app-primary-soft: var(--color-emerald-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-emerald-400);
+	--app-selection: var(--color-emerald-950);
+	--app-row-active: var(--color-emerald-900);
+}
+
+html[data-theme="nuxt"][data-primary="teal"] {
+	--ui-color-primary-50: var(--color-teal-50);
+	--ui-color-primary-100: var(--color-teal-100);
+	--ui-color-primary-200: var(--color-teal-200);
+	--ui-color-primary-300: var(--color-teal-300);
+	--ui-color-primary-400: var(--color-teal-400);
+	--ui-color-primary-500: var(--color-teal-500);
+	--ui-color-primary-600: var(--color-teal-600);
+	--ui-color-primary-700: var(--color-teal-700);
+	--ui-color-primary-800: var(--color-teal-800);
+	--ui-color-primary-900: var(--color-teal-900);
+	--ui-color-primary-950: var(--color-teal-950);
+	--ui-primary: var(--color-teal-700);
+	--app-primary: var(--color-teal-700);
+	--app-primary-hover: var(--color-teal-800);
+	--app-primary-soft: var(--color-teal-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-teal-700);
+	--app-selection: var(--color-teal-100);
+	--app-row-active: var(--color-teal-100);
+}
+
+html[data-theme="nuxt"][data-primary="teal"].dark {
+	--ui-primary: var(--color-teal-400);
+	--app-primary: var(--color-teal-400);
+	--app-primary-hover: var(--color-teal-300);
+	--app-primary-soft: var(--color-teal-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-teal-400);
+	--app-selection: var(--color-teal-950);
+	--app-row-active: var(--color-teal-900);
+}
+
+html[data-theme="nuxt"][data-primary="cyan"] {
+	--ui-color-primary-50: var(--color-cyan-50);
+	--ui-color-primary-100: var(--color-cyan-100);
+	--ui-color-primary-200: var(--color-cyan-200);
+	--ui-color-primary-300: var(--color-cyan-300);
+	--ui-color-primary-400: var(--color-cyan-400);
+	--ui-color-primary-500: var(--color-cyan-500);
+	--ui-color-primary-600: var(--color-cyan-600);
+	--ui-color-primary-700: var(--color-cyan-700);
+	--ui-color-primary-800: var(--color-cyan-800);
+	--ui-color-primary-900: var(--color-cyan-900);
+	--ui-color-primary-950: var(--color-cyan-950);
+	--ui-primary: var(--color-cyan-700);
+	--app-primary: var(--color-cyan-700);
+	--app-primary-hover: var(--color-cyan-800);
+	--app-primary-soft: var(--color-cyan-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-cyan-700);
+	--app-selection: var(--color-cyan-100);
+	--app-row-active: var(--color-cyan-100);
+}
+
+html[data-theme="nuxt"][data-primary="cyan"].dark {
+	--ui-primary: var(--color-cyan-400);
+	--app-primary: var(--color-cyan-400);
+	--app-primary-hover: var(--color-cyan-300);
+	--app-primary-soft: var(--color-cyan-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-cyan-400);
+	--app-selection: var(--color-cyan-950);
+	--app-row-active: var(--color-cyan-900);
+}
+
+html[data-theme="nuxt"][data-primary="sky"] {
+	--ui-color-primary-50: var(--color-sky-50);
+	--ui-color-primary-100: var(--color-sky-100);
+	--ui-color-primary-200: var(--color-sky-200);
+	--ui-color-primary-300: var(--color-sky-300);
+	--ui-color-primary-400: var(--color-sky-400);
+	--ui-color-primary-500: var(--color-sky-500);
+	--ui-color-primary-600: var(--color-sky-600);
+	--ui-color-primary-700: var(--color-sky-700);
+	--ui-color-primary-800: var(--color-sky-800);
+	--ui-color-primary-900: var(--color-sky-900);
+	--ui-color-primary-950: var(--color-sky-950);
+	--ui-primary: var(--color-sky-700);
+	--app-primary: var(--color-sky-700);
+	--app-primary-hover: var(--color-sky-800);
+	--app-primary-soft: var(--color-sky-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-sky-700);
+	--app-selection: var(--color-sky-100);
+	--app-row-active: var(--color-sky-100);
+}
+
+html[data-theme="nuxt"][data-primary="sky"].dark {
+	--ui-primary: var(--color-sky-400);
+	--app-primary: var(--color-sky-400);
+	--app-primary-hover: var(--color-sky-300);
+	--app-primary-soft: var(--color-sky-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-sky-400);
+	--app-selection: var(--color-sky-950);
+	--app-row-active: var(--color-sky-900);
+}
+
+html[data-theme="nuxt"][data-primary="blue"] {
+	--ui-color-primary-50: var(--color-blue-50);
+	--ui-color-primary-100: var(--color-blue-100);
+	--ui-color-primary-200: var(--color-blue-200);
+	--ui-color-primary-300: var(--color-blue-300);
+	--ui-color-primary-400: var(--color-blue-400);
+	--ui-color-primary-500: var(--color-blue-500);
+	--ui-color-primary-600: var(--color-blue-600);
+	--ui-color-primary-700: var(--color-blue-700);
+	--ui-color-primary-800: var(--color-blue-800);
+	--ui-color-primary-900: var(--color-blue-900);
+	--ui-color-primary-950: var(--color-blue-950);
+	--ui-primary: var(--color-blue-600);
+	--app-primary: var(--color-blue-600);
+	--app-primary-hover: var(--color-blue-700);
+	--app-primary-soft: var(--color-blue-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-blue-600);
+	--app-selection: var(--color-blue-100);
+	--app-row-active: var(--color-blue-100);
+}
+
+html[data-theme="nuxt"][data-primary="blue"].dark {
+	--ui-primary: var(--color-blue-400);
+	--app-primary: var(--color-blue-400);
+	--app-primary-hover: var(--color-blue-300);
+	--app-primary-soft: var(--color-blue-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-blue-400);
+	--app-selection: var(--color-blue-950);
+	--app-row-active: var(--color-blue-900);
+}
+
+html[data-theme="nuxt"][data-primary="indigo"] {
+	--ui-color-primary-50: var(--color-indigo-50);
+	--ui-color-primary-100: var(--color-indigo-100);
+	--ui-color-primary-200: var(--color-indigo-200);
+	--ui-color-primary-300: var(--color-indigo-300);
+	--ui-color-primary-400: var(--color-indigo-400);
+	--ui-color-primary-500: var(--color-indigo-500);
+	--ui-color-primary-600: var(--color-indigo-600);
+	--ui-color-primary-700: var(--color-indigo-700);
+	--ui-color-primary-800: var(--color-indigo-800);
+	--ui-color-primary-900: var(--color-indigo-900);
+	--ui-color-primary-950: var(--color-indigo-950);
+	--ui-primary: var(--color-indigo-500);
+	--app-primary: var(--color-indigo-500);
+	--app-primary-hover: var(--color-indigo-600);
+	--app-primary-soft: var(--color-indigo-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-indigo-500);
+	--app-selection: var(--color-indigo-100);
+	--app-row-active: var(--color-indigo-100);
+}
+
+html[data-theme="nuxt"][data-primary="indigo"].dark {
+	--ui-primary: var(--color-indigo-400);
+	--app-primary: var(--color-indigo-400);
+	--app-primary-hover: var(--color-indigo-300);
+	--app-primary-soft: var(--color-indigo-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-indigo-400);
+	--app-selection: var(--color-indigo-950);
+	--app-row-active: var(--color-indigo-900);
+}
+
+html[data-theme="nuxt"][data-primary="violet"] {
+	--ui-color-primary-50: var(--color-violet-50);
+	--ui-color-primary-100: var(--color-violet-100);
+	--ui-color-primary-200: var(--color-violet-200);
+	--ui-color-primary-300: var(--color-violet-300);
+	--ui-color-primary-400: var(--color-violet-400);
+	--ui-color-primary-500: var(--color-violet-500);
+	--ui-color-primary-600: var(--color-violet-600);
+	--ui-color-primary-700: var(--color-violet-700);
+	--ui-color-primary-800: var(--color-violet-800);
+	--ui-color-primary-900: var(--color-violet-900);
+	--ui-color-primary-950: var(--color-violet-950);
+	--ui-primary: var(--color-violet-600);
+	--app-primary: var(--color-violet-600);
+	--app-primary-hover: var(--color-violet-700);
+	--app-primary-soft: var(--color-violet-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-violet-600);
+	--app-selection: var(--color-violet-100);
+	--app-row-active: var(--color-violet-100);
+}
+
+html[data-theme="nuxt"][data-primary="violet"].dark {
+	--ui-primary: var(--color-violet-400);
+	--app-primary: var(--color-violet-400);
+	--app-primary-hover: var(--color-violet-300);
+	--app-primary-soft: var(--color-violet-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-violet-400);
+	--app-selection: var(--color-violet-950);
+	--app-row-active: var(--color-violet-900);
+}
+
+html[data-theme="nuxt"][data-primary="purple"] {
+	--ui-color-primary-50: var(--color-purple-50);
+	--ui-color-primary-100: var(--color-purple-100);
+	--ui-color-primary-200: var(--color-purple-200);
+	--ui-color-primary-300: var(--color-purple-300);
+	--ui-color-primary-400: var(--color-purple-400);
+	--ui-color-primary-500: var(--color-purple-500);
+	--ui-color-primary-600: var(--color-purple-600);
+	--ui-color-primary-700: var(--color-purple-700);
+	--ui-color-primary-800: var(--color-purple-800);
+	--ui-color-primary-900: var(--color-purple-900);
+	--ui-color-primary-950: var(--color-purple-950);
+	--ui-primary: var(--color-purple-600);
+	--app-primary: var(--color-purple-600);
+	--app-primary-hover: var(--color-purple-700);
+	--app-primary-soft: var(--color-purple-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-purple-600);
+	--app-selection: var(--color-purple-100);
+	--app-row-active: var(--color-purple-100);
+}
+
+html[data-theme="nuxt"][data-primary="purple"].dark {
+	--ui-primary: var(--color-purple-400);
+	--app-primary: var(--color-purple-400);
+	--app-primary-hover: var(--color-purple-300);
+	--app-primary-soft: var(--color-purple-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-purple-400);
+	--app-selection: var(--color-purple-950);
+	--app-row-active: var(--color-purple-900);
+}
+
+html[data-theme="nuxt"][data-primary="fuchsia"] {
+	--ui-color-primary-50: var(--color-fuchsia-50);
+	--ui-color-primary-100: var(--color-fuchsia-100);
+	--ui-color-primary-200: var(--color-fuchsia-200);
+	--ui-color-primary-300: var(--color-fuchsia-300);
+	--ui-color-primary-400: var(--color-fuchsia-400);
+	--ui-color-primary-500: var(--color-fuchsia-500);
+	--ui-color-primary-600: var(--color-fuchsia-600);
+	--ui-color-primary-700: var(--color-fuchsia-700);
+	--ui-color-primary-800: var(--color-fuchsia-800);
+	--ui-color-primary-900: var(--color-fuchsia-900);
+	--ui-color-primary-950: var(--color-fuchsia-950);
+	--ui-primary: var(--color-fuchsia-600);
+	--app-primary: var(--color-fuchsia-600);
+	--app-primary-hover: var(--color-fuchsia-700);
+	--app-primary-soft: var(--color-fuchsia-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-fuchsia-600);
+	--app-selection: var(--color-fuchsia-100);
+	--app-row-active: var(--color-fuchsia-100);
+}
+
+html[data-theme="nuxt"][data-primary="fuchsia"].dark {
+	--ui-primary: var(--color-fuchsia-400);
+	--app-primary: var(--color-fuchsia-400);
+	--app-primary-hover: var(--color-fuchsia-300);
+	--app-primary-soft: var(--color-fuchsia-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-fuchsia-400);
+	--app-selection: var(--color-fuchsia-950);
+	--app-row-active: var(--color-fuchsia-900);
+}
+
+html[data-theme="nuxt"][data-primary="pink"] {
+	--ui-color-primary-50: var(--color-pink-50);
+	--ui-color-primary-100: var(--color-pink-100);
+	--ui-color-primary-200: var(--color-pink-200);
+	--ui-color-primary-300: var(--color-pink-300);
+	--ui-color-primary-400: var(--color-pink-400);
+	--ui-color-primary-500: var(--color-pink-500);
+	--ui-color-primary-600: var(--color-pink-600);
+	--ui-color-primary-700: var(--color-pink-700);
+	--ui-color-primary-800: var(--color-pink-800);
+	--ui-color-primary-900: var(--color-pink-900);
+	--ui-color-primary-950: var(--color-pink-950);
+	--ui-primary: var(--color-pink-600);
+	--app-primary: var(--color-pink-600);
+	--app-primary-hover: var(--color-pink-700);
+	--app-primary-soft: var(--color-pink-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-pink-600);
+	--app-selection: var(--color-pink-100);
+	--app-row-active: var(--color-pink-100);
+}
+
+html[data-theme="nuxt"][data-primary="pink"].dark {
+	--ui-primary: var(--color-pink-400);
+	--app-primary: var(--color-pink-400);
+	--app-primary-hover: var(--color-pink-300);
+	--app-primary-soft: var(--color-pink-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-pink-400);
+	--app-selection: var(--color-pink-950);
+	--app-row-active: var(--color-pink-900);
+}
+
+html[data-theme="nuxt"][data-primary="rose"] {
+	--ui-color-primary-50: var(--color-rose-50);
+	--ui-color-primary-100: var(--color-rose-100);
+	--ui-color-primary-200: var(--color-rose-200);
+	--ui-color-primary-300: var(--color-rose-300);
+	--ui-color-primary-400: var(--color-rose-400);
+	--ui-color-primary-500: var(--color-rose-500);
+	--ui-color-primary-600: var(--color-rose-600);
+	--ui-color-primary-700: var(--color-rose-700);
+	--ui-color-primary-800: var(--color-rose-800);
+	--ui-color-primary-900: var(--color-rose-900);
+	--ui-color-primary-950: var(--color-rose-950);
+	--ui-primary: var(--color-rose-600);
+	--app-primary: var(--color-rose-600);
+	--app-primary-hover: var(--color-rose-700);
+	--app-primary-soft: var(--color-rose-100);
+	--app-on-primary: #ffffff;
+	--app-ring: var(--color-rose-600);
+	--app-selection: var(--color-rose-100);
+	--app-row-active: var(--color-rose-100);
+}
+
+html[data-theme="nuxt"][data-primary="rose"].dark {
+	--ui-primary: var(--color-rose-400);
+	--app-primary: var(--color-rose-400);
+	--app-primary-hover: var(--color-rose-300);
+	--app-primary-soft: var(--color-rose-950);
+	--app-on-primary: var(--color-slate-900);
+	--app-ring: var(--color-rose-400);
+	--app-selection: var(--color-rose-950);
+	--app-row-active: var(--color-rose-900);
+}

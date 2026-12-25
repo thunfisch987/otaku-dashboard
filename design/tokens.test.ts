@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import tailwindColors from 'tailwindcss/colors';
 import {
 	COLOR_TOKENS,
 	CSS_PATH,
+	DEFAULT_PRIMARY_COLOR,
+	PRIMARY_COLORS,
 	RUST_PATH,
 	WEB_CATALOG_PATH,
 	generateCss,
@@ -62,6 +65,37 @@ function contrast(a: string, b: string): number {
 	return (hi + 0.05) / (lo + 0.05);
 }
 
+function oklchLuminance(value: string): number {
+	const match = /^oklch\(([\d.]+)%\s+([\d.-]+)\s+([\d.-]+)\)$/.exec(value);
+	if (!match) throw new Error(`Expected an oklch color, got ${value}`);
+	const [l, c, h] = [
+		Number(match[1]) / 100,
+		Number(match[2]),
+		(Number(match[3]) * Math.PI) / 180,
+	];
+	const a = c * Math.cos(h);
+	const b = c * Math.sin(h);
+	const lPrime = l + 0.3963377774 * a + 0.2158037573 * b;
+	const mPrime = l - 0.1055613458 * a - 0.0638541728 * b;
+	const sPrime = l - 0.0894841775 * a - 1.291485548 * b;
+	const ll = lPrime ** 3;
+	const mm = mPrime ** 3;
+	const ss = sPrime ** 3;
+	const channels = [
+		4.0767416621 * ll - 3.3077115913 * mm + 0.2309699292 * ss,
+		-1.2684380046 * ll + 2.6097574011 * mm - 0.3413193965 * ss,
+		-0.0041960863 * ll - 0.7034186147 * mm + 1.707614701 * ss,
+	].map((channel) => Math.min(1, Math.max(0, channel)));
+	return (
+		0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!
+	);
+}
+
+function contrastFromLuminance(a: number, b: number): number {
+	const [hi, lo] = [a, b].toSorted((x, y) => y - x);
+	return (hi + 0.05) / (lo + 0.05);
+}
+
 describe('design tokens', () => {
 	test('generated CSS, web catalog, and Rust are current', () => {
 		expect(readFileSync(CSS_PATH, 'utf8')).toBe(generateCss());
@@ -96,6 +130,29 @@ describe('design tokens', () => {
 	test('short hex colors normalize before mixing', () => {
 		expect(mix('#888', '#000', 0)).toBe('#888888');
 		expect(mix('#8888', '#000000', 0)).toBe('#888888');
+	});
+
+	test('every Nuxt UI primary color has overrides and readable solid shades', () => {
+		const css = generateCss();
+		const ids = PRIMARY_COLORS.map((color) => color.id);
+		expect(new Set(ids).size).toBe(ids.length);
+		expect(ids).toContain(DEFAULT_PRIMARY_COLOR);
+		const darkInverted = oklchLuminance(tailwindColors.slate[900]);
+		for (const color of PRIMARY_COLORS) {
+			const selector = `html[data-theme="nuxt"][data-primary="${color.id}"]`;
+			expect(css).toContain(`${selector} {`);
+			expect(css).toContain(`${selector}.dark {`);
+			const ramp = tailwindColors[color.id];
+			expect(
+				contrastFromLuminance(
+					oklchLuminance(ramp[color.lightShade]),
+					1,
+				),
+			).toBeGreaterThanOrEqual(4.5);
+			expect(
+				contrastFromLuminance(oklchLuminance(ramp[400]), darkInverted),
+			).toBeGreaterThanOrEqual(4.5);
+		}
 	});
 
 	test('text and solid-control pairs meet contrast targets', () => {

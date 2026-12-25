@@ -14,12 +14,13 @@
 <script setup lang="ts">
 import { getThemeUi } from '~/utils/themeUi';
 
-const { theme } = useTheme();
+const { theme, primaryColor } = useTheme();
 const themeUi = computed(() => getThemeUi(theme.value));
 
 useHead({
 	htmlAttrs: {
 		'data-theme': () => theme.value,
+		'data-primary': () => primaryColor.value,
 	},
 });
 </script>

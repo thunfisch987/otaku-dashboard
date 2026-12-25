@@ -52,6 +52,37 @@ export type ColorToken = (typeof COLOR_TOKENS)[number];
 export type Mode = 'light' | 'dark';
 export type Palette = Record<ColorToken, string>;
 
+/**
+ * Primary palettes offered for the web's "Nuxt UI default" theme. The selected
+ * palette swaps the generated fuchsia ramp for Tailwind's matching color ramp
+ * without touching the other three shared themes.
+ *
+ * `lightShade` is the lightest step that still clears 4.5:1 against white
+ * (`--ui-text-inverted` in light mode). Dark mode uses 400 with the dark
+ * mode's dark inverted text, matching Nuxt UI's own 500/400 recipe.
+ */
+export const PRIMARY_COLORS = [
+	{ id: 'red', label: 'Red', lightShade: 600 },
+	{ id: 'orange', label: 'Orange', lightShade: 700 },
+	{ id: 'amber', label: 'Amber', lightShade: 700 },
+	{ id: 'yellow', label: 'Yellow', lightShade: 700 },
+	{ id: 'lime', label: 'Lime', lightShade: 700 },
+	{ id: 'green', label: 'Green', lightShade: 700 },
+	{ id: 'emerald', label: 'Emerald', lightShade: 700 },
+	{ id: 'teal', label: 'Teal', lightShade: 700 },
+	{ id: 'cyan', label: 'Cyan', lightShade: 700 },
+	{ id: 'sky', label: 'Sky', lightShade: 700 },
+	{ id: 'blue', label: 'Blue', lightShade: 600 },
+	{ id: 'indigo', label: 'Indigo', lightShade: 500 },
+	{ id: 'violet', label: 'Violet', lightShade: 600 },
+	{ id: 'purple', label: 'Purple', lightShade: 600 },
+	{ id: 'fuchsia', label: 'Fuchsia', lightShade: 600 },
+	{ id: 'pink', label: 'Pink', lightShade: 600 },
+	{ id: 'rose', label: 'Rose', lightShade: 600 },
+] as const;
+
+export const DEFAULT_PRIMARY_COLOR = 'fuchsia';
+
 export interface Fonts {
 	sans: string;
 	display: string;
@@ -313,6 +344,39 @@ function cssVarBlock(selector: string, theme: ThemeDef, mode: Mode): string {
 	return lines.join('\n');
 }
 
+function primaryColorCssBlock(color: (typeof PRIMARY_COLORS)[number]): string {
+	const base = `html[data-theme="nuxt"][data-primary="${color.id}"]`;
+	const lines: string[] = [`${base} {`];
+	for (const shade of SHADES) {
+		lines.push(
+			`\t--ui-color-primary-${shade}: var(--color-${color.id}-${shade});`,
+		);
+	}
+	lines.push(
+		`\t--ui-primary: var(--color-${color.id}-${color.lightShade});`,
+		`\t--app-primary: var(--color-${color.id}-${color.lightShade});`,
+		`\t--app-primary-hover: var(--color-${color.id}-${color.lightShade + 100});`,
+		`\t--app-primary-soft: var(--color-${color.id}-100);`,
+		'\t--app-on-primary: #ffffff;',
+		`\t--app-ring: var(--color-${color.id}-${color.lightShade});`,
+		`\t--app-selection: var(--color-${color.id}-100);`,
+		`\t--app-row-active: var(--color-${color.id}-100);`,
+		'}',
+		'',
+		`${base}.dark {`,
+		`\t--ui-primary: var(--color-${color.id}-400);`,
+		`\t--app-primary: var(--color-${color.id}-400);`,
+		`\t--app-primary-hover: var(--color-${color.id}-300);`,
+		`\t--app-primary-soft: var(--color-${color.id}-950);`,
+		'\t--app-on-primary: var(--color-slate-900);',
+		`\t--app-ring: var(--color-${color.id}-400);`,
+		`\t--app-selection: var(--color-${color.id}-950);`,
+		`\t--app-row-active: var(--color-${color.id}-900);`,
+		'}',
+	);
+	return lines.join('\n');
+}
+
 const FONT_FACES = `@font-face {
 	font-family: 'Bricolage Grotesque';
 	src: url('/fonts/bricolage-grotesque.woff2') format('woff2');
@@ -411,6 +475,10 @@ export function generateCss(): string {
 		);
 		blocks.push('');
 	}
+	for (const color of PRIMARY_COLORS) {
+		blocks.push(primaryColorCssBlock(color));
+		blocks.push('');
+	}
 	return blocks.join('\n');
 }
 
@@ -446,6 +514,30 @@ export function generateWebCatalog(): string {
 			`\t\tswatches: [${theme.swatches.map(tsString).join(', ')}],`,
 		);
 		lines.push('\t},');
+	}
+	lines.push('];');
+	lines.push('');
+	const colorIds = PRIMARY_COLORS.map((color) => tsString(color.id)).join(
+		' | ',
+	);
+	lines.push(`export type PrimaryColorId = ${colorIds};`);
+	lines.push('');
+	lines.push(
+		`export const DEFAULT_PRIMARY_COLOR: PrimaryColorId = ${tsString(DEFAULT_PRIMARY_COLOR)};`,
+	);
+	lines.push('');
+	lines.push('export interface PrimaryColorOption {');
+	lines.push('\tid: PrimaryColorId;');
+	lines.push('\tlabel: string;');
+	lines.push('}');
+	lines.push('');
+	lines.push(
+		'export const PRIMARY_COLOR_OPTIONS: readonly PrimaryColorOption[] = [',
+	);
+	for (const color of PRIMARY_COLORS) {
+		lines.push(
+			`\t{ id: ${tsString(color.id)}, label: ${tsString(color.label)} },`,
+		);
 	}
 	lines.push('];');
 	lines.push('');
