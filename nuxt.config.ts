@@ -36,9 +36,11 @@ export default defineNuxtConfig({
 	future: {
 		compatibilityVersion: 5,
 	},
+	features: {
+		asyncContext: true,
+	},
 	experimental: {
 		writeEarlyHints: true,
-		asyncContext: true,
 		extractAsyncDataHandlers: true,
 		typescriptPlugin: true,
 		buildCache: true,
