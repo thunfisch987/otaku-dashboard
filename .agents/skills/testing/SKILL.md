@@ -1,6 +1,6 @@
 ---
 name: testing
-description: 'Run and extend the Bun + convex-test suite, the Vitest edge-runtime check, and Nuxt/Vue test conventions, applying the proof-vs-permanent-tests bar.'
+description: 'Run and extend the Bun + convex-test suite, the Vitest edge-runtime check, Nuxt/Vue test conventions, and Rust desktop tests, applying the proof-vs-permanent-tests bar.'
 ---
 
 # Testing
@@ -25,6 +25,12 @@ description: 'Run and extend the Bun + convex-test suite, the Vitest edge-runtim
   environment) once the first one exists.
 - `convex/test.setup.ts` exports the lazy module map passed to
   `convexTest(schema, modules)`.
+- Native desktop tests use Cargo from `desktop/`: `cargo test` runs the Rust
+  unit tests in `src/`, and `cargo fmt --check` plus
+  `cargo clippy --all-targets -- -D warnings` are required checks. Bun's
+  format/lint configs ignore `desktop/`, so Bun checks do not cover Rust.
+  Live native checks need `desktop/.env` from
+  `./desktop/scripts/sync-env.sh` and the seeded dev operator.
 
 ## Running
 
@@ -32,6 +38,9 @@ description: 'Run and extend the Bun + convex-test suite, the Vitest edge-runtim
 - One file: `bun run test convex/transactions.test.ts`
 - One test: `bun run test -t "replaying a checkoutId"`
 - Convex under edge runtime: `bun run test:edge`
+- Desktop Rust suite: `cd desktop && cargo test`
+- Desktop lint/format: `cd desktop && cargo fmt --check && cargo clippy --all-targets -- -D warnings`
+- Desktop live read-only smoke (signs in/out): `cd desktop && cargo run --example smoke`
 
 ## Extending
 
@@ -48,6 +57,10 @@ description: 'Run and extend the Bun + convex-test suite, the Vitest edge-runtim
 - Assert both the returned values and the database state via `t.run`, including
   the negative case: a rejected request must leave stock, sales, and totals
   unchanged.
+- Desktop Rust tests live beside their modules under `desktop/src/` as
+  `#[cfg(test)]` tests; keep the same proof bar. For native UI changes, launch
+  the app from `desktop/` as described in `desktop/README.md` (no browser
+  surface) and state which pages and window sizes were checked.
 
 ## Proof vs permanent tests
 
@@ -60,5 +73,8 @@ description: 'Run and extend the Bun + convex-test suite, the Vitest edge-runtim
   fold overlapping cases into one focused test.
 - For narrow fixes and UI polish, direct proof (repro before/after or running
   the app) is enough. Delete temporary repro tests unless they clear this bar.
+  Native UI verification follows `desktop/AGENTS.md`: run the app or smoke
+  example for direct proof, and keep Rust unit tests only when they guard a
+  realistic regression.
 - Never weaken an assertion to make it pass: a failing negative assertion is a
   real defect in the function, not the test.

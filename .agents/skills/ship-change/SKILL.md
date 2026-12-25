@@ -6,10 +6,12 @@ description: Deliver a finished change as a merged pull request — branch/workt
 # Ship change
 
 This repository lands work through short-lived branches and squash-merged pull
-requests, with a local council review before push and Vercel checks on every PR.
-`origin` has two push URLs (GitHub and Tangled), so one push updates both.
-Follow project `AGENTS.md` and `README.md` for branch rules, checks, worktree
-setup, and cleanup constraints.
+requests, with a local council review before push and Vercel checks for the
+web/backend on every PR. `origin` has two push URLs (GitHub and Tangled), so one
+push updates both. Native desktop installers are built by the `Desktop installers`
+GitHub Actions workflow (draft GitHub releases on `desktop-v*` tags); auto-update
+and code signing are not set up yet. Follow project `AGENTS.md` and `README.md`
+for branch rules, checks, worktree setup, and cleanup constraints.
 
 ## 1. Preflight
 
@@ -18,14 +20,17 @@ checkout for this change. If an unrelated checkout has uncommitted changes,
 report instead of carrying them into the PR. Branch from `origin/main` unless
 the work depends on current local state, per the AGENTS.md Git section (state
 the base in the workspace line). For a fresh worktree follow README "Setup"
-(`bun install
---frozen-lockfile`, copy `.env.local` from the primary checkout; never copy
-`node_modules`).
+(`bun install --frozen-lockfile`, copy `.env.local` from the primary checkout;
+never copy `node_modules`). For desktop work, also build `desktop/.env` with
+`./desktop/scripts/sync-env.sh` and never copy `desktop/target/`.
 
 ## 2. Checks
 
-Run `bun run lint`, `bun run typecheck`, `bun run format:check`, and
-`bun run test`; report actual results. A failure in untouched pre-existing
+For changes outside `desktop/`, run `bun run lint`, `bun run typecheck`,
+`bun run format:check`, and `bun run test`; report actual results. For changes
+under `desktop/` (or touching both surfaces), also run from `desktop/`:
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
+`cargo test`; Bun checks do not cover Rust. A failure in untouched pre-existing
 code may be reported as pre-existing instead of fixing unrelated files as part
 of this change. Prove
 behavior directly (repro before/after, running the app, focused test); delete
@@ -33,14 +38,14 @@ temporary repro tests unless they clear the repo's testing bar, and keep a
 permanent test only when it guards a realistic regression. Never add tests or
 helpers just to chase nits or raise scores. For UI changes, when screenshots or
 visual verification are requested, verify the affected surfaces per AGENTS.md
-and attach before/after screenshots with viewports and surfaces named;
-otherwise state what was not verified.
+and attach before/after screenshots with viewports/window sizes and surfaces
+named; otherwise state what was not verified.
 
 ## 3. Commit
 
 - Subject: `type(scope): summary`, imperative, 72 characters or less. Scopes
-  include `inventory`, `sales`, `preorder`, `mobile`, `auth`, `renovate`,
-  `docs`, `agent`.
+  include `inventory`, `sales`, `preorder`, `mobile`, `desktop`, `auth`,
+  `renovate`, `docs`, `agent`.
 - Body only for the reason, tradeoff, or verification notes; no co-author or
   "generated with" trailers.
 - Commit the whole reviewed change. Commit by default when the user asked for
@@ -92,10 +97,14 @@ PR body:
 
 - `bun run lint`, `bun run typecheck`, `bun run format:check`, `bun run test` —
   pass, or note any pre-existing failure in untouched code explicitly.
+- If `desktop/` changed: `cargo fmt --check`,
+  `cargo clippy --all-targets -- -D warnings`, `cargo test` — pass, or note
+  pre-existing failures explicitly.
 - Proof: <repro before/after, scenario run, or focused test; add
   "Tests kept: none" when no permanent test is warranted>
-- <surfaces checked, viewport sizes, and before/after screenshots when visual
-  verification was in scope or requested; or state what was not verified>
+- <surfaces checked, viewport/window sizes, and before/after screenshots when
+  visual verification was in scope or requested; or state what was not
+  verified>
 ```
 
 When asked to babysit or merge, arm `watch_pull_request` and wait for its wake
@@ -164,5 +173,8 @@ delete clean merged branches and clean worktrees whose branch is verified merged
 linked worktree, report the `git worktree remove` and `git branch -D` commands
 for the primary instead of running them. Never force-remove a worktree.
 
-Report the PR URL and merge commit SHA. When deploy is automatic, say the
-deploy is running; do not claim production works without checking it.
+Report the PR URL and merge commit SHA. When deploy is automatic for the
+web/backend, say the deploy is running; do not claim production works without
+checking it. Native desktop installers are built by the `Desktop installers`
+workflow (see `desktop/README.md#packaging-and-installers`); auto-update and
+code signing are not set up yet.

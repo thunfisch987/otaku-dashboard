@@ -1,13 +1,12 @@
 # Otaku Dashboard — Native Desktop (Rust + GPUI)
 
 A native desktop operator app for Anitoria Trier event operations, built in Rust with
-**GPUI 0.3** and **GPUI Kit 1.0**. It shares the **same Convex deployment, data, and
-Better Auth accounts** as the Nuxt dashboard at the repository root, so both surfaces work
-from one ledger.
+**GPUI 0.3** and **GPUI Kit 1.0**. It lives in `desktop/` alongside the Nuxt
+dashboard at the repository root and shares the **same Convex deployment, data, and
+Better Auth accounts**, so both surfaces work from one ledger.
 
-The desktop app lives in `desktop/`; the Nuxt app and Convex backend live at the
-repository root. The earlier Rust browser prototype and its history/tag were removed once
-the native app replaced it.
+The earlier Rust browser prototype and its history/tag were removed once the native
+app replaced it.
 
 ## Scope
 
@@ -75,8 +74,10 @@ cargo run
 ```
 
 On the login screen, click **Continue as dev operator** when `ENABLE_DEV_TOOLS=true` and
-`DEV_AUTH_EMAIL` / `DEV_AUTH_PASSWORD` are set in `.env` (the same seeded dev operator the
-Nuxt app uses). The session cookie is saved under the per-user config directory
+`DEV_AUTH_EMAIL` / `DEV_AUTH_PASSWORD` are set on the Convex deployment and in `.env`
+(the same seeded dev operator the Nuxt app uses; run `bun run seed:dev` from the repository
+root to create it, and see root README "Convex deployment environment" for the deployment
+variables). The session cookie is saved under the per-user config directory
 (`~/.config/otaku-dashboard/session.json` on Linux, `%APPDATA%`-equivalent on Windows) so
 the next start restores the session automatically.
 

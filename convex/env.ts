@@ -69,7 +69,7 @@ export function getDevAuthEmail(): string {
 		throw new Error(
 			'DEV_AUTH_EMAIL is not set on this Convex deployment. Set it with ' +
 				'`bunx convex env set DEV_AUTH_EMAIL` (see AGENTS.md, ' +
-				'"Verifying signed-in surfaces").',
+				'"Verifying signed-in web surfaces in dev").',
 		);
 	}
 	return email;
@@ -88,7 +88,7 @@ export function getDevAuthPassword(): string {
 			'DEV_AUTH_PASSWORD must be set to at least 12 characters on this ' +
 				'Convex deployment. Set it with ' +
 				'`bunx convex env set DEV_AUTH_PASSWORD` (see AGENTS.md, ' +
-				'"Verifying signed-in surfaces").',
+				'"Verifying signed-in web surfaces in dev").',
 		);
 	}
 	return password;
