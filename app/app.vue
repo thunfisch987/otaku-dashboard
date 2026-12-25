@@ -2,9 +2,19 @@
 	<NuxtRouteAnnouncer />
 	<NuxtPwaManifest />
 	<UApp>
-		<NuxtLoadingIndicator color="#E11D48" />
+		<NuxtLoadingIndicator color="var(--ui-primary)" />
 		<NuxtLayout>
 			<NuxtPage />
 		</NuxtLayout>
 	</UApp>
 </template>
+
+<script setup lang="ts">
+const { theme } = useTheme();
+
+useHead({
+	htmlAttrs: {
+		'data-theme': () => theme.value,
+	},
+});
+</script>

@@ -20,6 +20,7 @@
 		"seed:dev": "convex run devSeed:seed",
 		"seed:dev:reset": "convex run devSeed:seed '{\"reset\":true}'",
 		"test": "bun test",
+		"tokens": "bun run design/generate.ts",
 		"test:edge": "vitest run",
 		"typecheck": "nuxt typecheck && bun check -p convex/tsconfig.json",
 		"postinstall": "nuxt prepare",

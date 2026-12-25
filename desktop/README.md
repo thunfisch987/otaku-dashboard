@@ -28,6 +28,10 @@ Operator-only desktop app:
   exports. The customer-facing `/preorder/<slug>` page itself is **not** part of the native
   app; the app copies links for the existing web surface (configured by
   `PREORDER_PUBLIC_URL`).
+- Appearance: header **Theme** picker offering Ticket / print, Phantom · Bold,
+  Phantom · Calm, and Nuxt UI default, with System / Light / Dark appearance.
+  Preferences persist in `appearance.conf` under the per-user config directory;
+  colors and fonts are generated from `../design/tokens.json`.
 
 ## Stack
 

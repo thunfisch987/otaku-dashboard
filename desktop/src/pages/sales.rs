@@ -401,7 +401,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
         page = page.child(
             ticket().p(px(28.)).items_center().child(
                 div()
-                    .font_family(MONO)
+                    .font_family(mono())
                     .text_size(px(13.))
                     .text_color(ink_2())
                     .child(format!("Loading sales records for {day_label}…")),
@@ -427,8 +427,8 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                 .py(px(10.))
                 .bg(yellow_soft())
                 .border_1()
-                .border_color(ink())
-                .rounded(px(10.))
+                .border_color(border())
+                .rounded(rd(10.))
                 .child(
                     div()
                         .flex()
@@ -458,7 +458,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                         .flex_1()
                         .flex()
                         .justify_end()
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(11.))
                         .text_color(ink_2())
                         .child(format!("{day_label} · Europe/Berlin")),
@@ -502,11 +502,11 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                                     .py(px(6.))
                                     .bg(paper())
                                     .border_1()
-                                    .border_color(ink())
-                                    .rounded(px(8.))
+                                    .border_color(border())
+                                    .rounded(rd(8.))
                                     .child(
                                         div()
-                                            .font_family(MONO)
+                                            .font_family(mono())
                                             .font_weight(MEDIUM)
                                             .text_size(px(16.))
                                             .text_color(ink())
@@ -514,7 +514,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                                     )
                                     .child(
                                         div()
-                                            .font_family(MONO)
+                                            .font_family(mono())
                                             .text_size(px(9.))
                                             .text_color(muted())
                                             .child(format!("#{:02}", index + 1)),
@@ -528,7 +528,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                                     .child(bold_text(sale.operator_name.clone(), 16., ink()))
                                     .child(
                                         div()
-                                            .font_family(MONO)
+                                            .font_family(mono())
                                             .text_size(px(9.))
                                             .text_color(muted())
                                             .child(sale.id.clone()),
@@ -576,7 +576,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                 .bg(paper())
                 .border_1()
                 .border_color(ink().opacity(0.25))
-                .rounded(px(8.));
+                .rounded(rd(8.));
             for item in &sale.items {
                 items_box = items_box.child(
                     div()
@@ -593,7 +593,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                         )
                         .child(
                             div()
-                                .font_family(MONO)
+                                .font_family(mono())
                                 .text_size(px(11.))
                                 .text_color(ink_2())
                                 .child(format!(

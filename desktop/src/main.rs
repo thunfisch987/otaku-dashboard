@@ -108,14 +108,26 @@ fn main() {
                 Cow::Borrowed(include_bytes!("../assets/fonts/BricolageGrotesque.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/fonts/DMMono-Regular.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/fonts/DMMono-Medium.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/fonts/Anton-Regular.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Regular.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Medium.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-SemiBold.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Bold.ttf").as_slice()),
+                Cow::Borrowed(
+                    include_bytes!("../assets/fonts/BarlowCondensed-SemiBold.ttf").as_slice(),
+                ),
+                Cow::Borrowed(
+                    include_bytes!("../assets/fonts/BarlowCondensed-Bold.ttf").as_slice(),
+                ),
             ]) {
                 eprintln!("Warning: could not load bundled fonts: {error:#}");
             }
             // Initializes GPUI Kit Base + Component (theme, root, inputs, dialogs,
             // notifications, tables, …). Must run before opening the window.
             gpui::init(cx);
-            // Align Kit's semantic palette and fonts with the ledger theme.
-            crate::ui::theme::install(cx);
+            // Load the persisted theme and mode, then align Kit's semantic
+            // palette and fonts with it.
+            crate::ui::theme::install(cx, &config.config_dir);
 
             let bounds = Bounds::centered(None, size(px(1320.), px(720.)), cx);
             let config_for_window = config.clone();

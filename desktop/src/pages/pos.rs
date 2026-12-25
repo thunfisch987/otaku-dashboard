@@ -617,8 +617,8 @@ fn pos_product_card(
         .p(px(12.))
         .bg(if in_cart > 0 { blue_soft() } else { paper_2() })
         .border_1()
-        .border_color(ink())
-        .rounded(px(11.))
+        .border_color(border())
+        .rounded(rd(11.))
         .gap(px(4.))
         .on_click(cx.listener(move |this, ev, window, cx| {
             this.pos_add_to_cart(id.clone(), ev, window, cx)
@@ -639,7 +639,7 @@ fn pos_product_card(
     } else {
         card = card.child(
             div()
-                .font_family(MONO)
+                .font_family(mono())
                 .text_size(px(9.))
                 .text_color(muted())
                 .child(category_label(&product.category).to_uppercase()),
@@ -648,7 +648,7 @@ fn pos_product_card(
     card = card.child(
         div().flex().flex_col().gap(px(2.)).child(
             div()
-                .font_family(SANS)
+                .font_family(sans())
                 .font_weight(BOLD)
                 .text_size(px(15.))
                 .text_color(ink())
@@ -664,7 +664,7 @@ fn pos_product_card(
             .when(helper_note, |d| {
                 d.child(
                     div()
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(9.))
                         .text_color(red_2())
                         .child("Regular price"),
@@ -672,7 +672,7 @@ fn pos_product_card(
             })
             .child(
                 div()
-                    .font_family(MONO)
+                    .font_family(mono())
                     .text_size(px(10.))
                     .text_color(if remaining <= 0 { red_2() } else { ink_2() })
                     .child(if remaining <= 0 {
@@ -836,7 +836,7 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                                     .w(px(26.))
                                     .flex()
                                     .justify_center()
-                                    .font_family(SANS)
+                                    .font_family(sans())
                                     .font_weight(BOLD)
                                     .text_size(px(15.))
                                     .child(line.quantity.to_string()),
@@ -872,7 +872,7 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
             .justify_between()
             .pt(px(8.))
             .border_t_1()
-            .border_color(ink())
+            .border_color(border())
             .child(bold_text("Total", 20., ink()))
             .child(bold_text(eur(total_cents), 22., ink())),
     );
@@ -892,8 +892,8 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
             .items_start()
             .bg(helper_bg)
             .border_1()
-            .border_color(ink())
-            .rounded(px(9.))
+            .border_color(border())
+            .rounded(rd(9.))
             .on_click(cx.listener(|this, _checked, window, cx| {
                 this.pos_toggle_helper(&gpui_kit::ClickEvent::default(), window, cx)
             }))
@@ -932,7 +932,7 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                 ))
                 .child(
                     div()
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(11.))
                         .text_color(muted())
                         .child(format!(
@@ -1005,8 +1005,8 @@ fn render_confirm_overlay(
         .w_full()
         .bg(paper_2())
         .border_1()
-        .border_color(ink())
-        .rounded(px(9.))
+        .border_color(border())
+        .rounded(rd(9.))
         .overflow_hidden()
         .child(
             div()
@@ -1015,7 +1015,7 @@ fn render_confirm_overlay(
                 .w_full()
                 .bg(ink())
                 .text_color(paper_2())
-                .font_family(MONO)
+                .font_family(mono())
                 .text_size(px(10.))
                 .child(div().flex_1().px(px(10.)).py(px(7.)).child("PRODUCT"))
                 .child(div().w(px(50.)).px(px(6.)).py(px(7.)).child("QTY"))
@@ -1069,7 +1069,7 @@ fn render_confirm_overlay(
                         .w(px(86.))
                         .px(px(10.))
                         .py(px(8.))
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(12.))
                         .child(line.stock_after.to_string()),
                 ),
@@ -1085,7 +1085,7 @@ fn render_confirm_overlay(
                 .justify_between()
                 .pt(px(8.))
                 .border_t_1()
-                .border_color(ink())
+                .border_color(border())
                 .child(bold_text("Total", 20., ink()))
                 .child(bold_text(eur(quote.total_cents), 24., ink())),
         )
@@ -1194,7 +1194,7 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                 .child(bold_text("Products", 22., ink()))
                 .child(
                     div()
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(10.))
                         .text_color(muted())
                         .child("Prices in € · stock updates every 5 s"),
@@ -1239,7 +1239,7 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     if !loaded && loading {
         catalog = catalog.child(
             div()
-                .font_family(MONO)
+                .font_family(mono())
                 .text_size(px(13.))
                 .text_color(ink_2())
                 .child("Loading products from Convex…"),

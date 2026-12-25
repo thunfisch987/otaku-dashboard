@@ -38,6 +38,10 @@ app/
   components/Preorder/          preorder review UI
   composables/useAppConvexAuth.ts  session + Convex identity
   middleware/auth.global.ts     redirects signed-out users to /
+  assets/css/themes.css         theme shape overrides (picker tokens are generated)
+design/
+  tokens.json                   shared theme palettes, fonts, and shape tokens
+  generate.ts                   generates web CSS + desktop Rust theme tokens
   auth.config.ts                Better Auth browser client
 convex/
   schema.ts                     tables and indexes
@@ -164,6 +168,7 @@ Windows MSI installers are built with the desktop packaging scripts and the
 | `bun run format:check`   | Check formatting without writing                       |
 | `bun run typecheck`      | Type-check the Nuxt app and Convex functions           |
 | `bun run test`           | Fast Bun test suite for Convex and pure TS tests       |
+| `bun run tokens`         | Regenerate web CSS and Rust theme tokens from JSON     |
 | `bun run test:edge`      | Convex suite under Vitest's edge runtime               |
 | `bun run seed:dev`       | Create/refresh the dev operator and demo data          |
 | `bun run seed:dev:reset` | Wipe demo rows first, then seed                        |
@@ -173,6 +178,24 @@ Windows MSI installers are built with the desktop packaging scripts and the
 `typecheck` runs `nuxt typecheck` (vue-tsc) for the Nuxt app and Vue SFCs, then
 `bun check -p convex/tsconfig.json` for the Convex functions. Bun's native
 checker skips `.vue` files, so both steps are required.
+
+## Themes
+
+The website and native desktop app share four themes: **Ticket / print**
+(default), **Phantom · Bold**, **Phantom · Calm**, and **Nuxt UI default**.
+Each has a light and a dark palette. On the website the picker lives in the
+header next to the color-mode switch and persists in the `otaku-theme` cookie;
+the public preorder page uses the same cookie. The desktop picker lives in the
+header (**Theme**) and persists `theme`/`mode` in `appearance.conf` under the
+per-user config directory. Light/dark follows the system unless overridden in
+the app.
+
+`design/tokens.json` is the single source of truth. Edit it, run
+`bun run tokens`, and commit the regenerated `app/assets/css/generated/tokens.css`
+and `desktop/src/ui/tokens.rs`. `bun test` checks that both outputs match the
+JSON and that text/solid-control color pairs meet WCAG AA contrast in every
+theme and mode. Hand-written structural rules live in `app/assets/css/themes.css`
+and `desktop/src/ui/theme.rs`.
 
 ## Verifying signed-in surfaces
 

@@ -33,15 +33,20 @@ fn style_button(button: Button, size: BtnSize) -> Button {
         BtnSize::Md => button,
         BtnSize::Lg => button.large(),
     };
-    button
+    let button = button
         .h(px(h))
         .px(px(px_size))
         .py(px(py_size))
-        .rounded(px(8.))
-        .font_family(SANS)
+        .rounded(rd(8.))
+        .font_family(if is_phantom() { condensed() } else { sans() })
         .font_weight(BOLD)
         .text_size(px(text_size))
-        .cursor_pointer()
+        .cursor_pointer();
+    if is_hard_shadow() {
+        button.shadow(shadow(3.))
+    } else {
+        button
+    }
 }
 
 struct LedgerButtonColors {
@@ -87,7 +92,7 @@ pub fn button(
     };
     button = style_button(button, size);
     if matches!(kind, BtnKind::Ink) {
-        button = button.border_1().border_color(ink());
+        button = button.border_1().border_color(border());
     }
     button
 }
@@ -104,11 +109,11 @@ pub fn primary_button(
         size,
         cx,
         LedgerButtonColors {
-            border: ink(),
+            border: border(),
             bg: red(),
-            fg: white(),
+            fg: on_primary(),
             hover_bg: red_2(),
-            hover_fg: white(),
+            hover_fg: on_primary(),
         },
     )
 }
@@ -125,11 +130,11 @@ pub fn blue_button(
         size,
         cx,
         LedgerButtonColors {
-            border: ink(),
+            border: border(),
             bg: blue(),
-            fg: white(),
+            fg: on_info(),
             hover_bg: blue_2(),
-            hover_fg: white(),
+            hover_fg: on_info(),
         },
     )
 }
@@ -146,11 +151,11 @@ pub fn yellow_button(
         size,
         cx,
         LedgerButtonColors {
-            border: ink(),
+            border: border(),
             bg: yellow(),
-            fg: ink(),
+            fg: on_warning(),
             hover_bg: yellow_hover(),
-            hover_fg: ink(),
+            hover_fg: on_warning(),
         },
     )
 }
@@ -169,9 +174,9 @@ pub fn danger_button(
         size,
         cx,
         LedgerButtonColors {
-            border: red_2(),
+            border: danger(),
             bg: paper_2(),
-            fg: red_2(),
+            fg: danger(),
             hover_bg: red_soft(),
             hover_fg: ink(),
         },
@@ -191,10 +196,10 @@ pub fn filter_chip(
         .h(px(28.))
         .px(px(10.))
         .py(px(0.))
-        .rounded(px(999.))
+        .rounded(rd(999.))
         .border_1()
-        .border_color(ink())
-        .font_family(SANS)
+        .border_color(border())
+        .font_family(sans())
         .font_weight(SEMIBOLD)
         .text_size(px(12.))
         .bg(if active { ink() } else { paper_2() })
@@ -206,12 +211,12 @@ pub fn filter_chip(
 }
 
 pub fn badge(label: impl Into<SharedString>, bg: Rgba, fg: Rgba) -> Tag {
-    Tag::custom(bg.into(), fg.into(), ink().into())
+    Tag::custom(bg.into(), fg.into(), border().into())
         .flex_none()
-        .rounded(px(999.))
+        .rounded(rd(999.))
         .px(px(8.))
         .py(px(2.))
-        .font_family(MONO)
+        .font_family(mono())
         .text_size(px(11.))
         .font_weight(MEDIUM)
         .child(label.into())
@@ -228,13 +233,18 @@ pub fn status_badge(label: &str, class: &str) -> Tag {
 }
 
 pub fn ticket() -> Div {
-    div()
+    let ticket = div()
         .flex()
         .flex_col()
         .bg(paper_2())
         .border_1()
-        .border_color(ink())
-        .rounded(px(12.))
+        .border_color(border())
+        .rounded(rd(12.));
+    if is_hard_shadow() {
+        ticket.shadow(shadow(4.))
+    } else {
+        ticket
+    }
 }
 
 pub fn page_heading(eyebrow: &str, title: &str, subtitle: &str) -> Div {
@@ -244,18 +254,18 @@ pub fn page_heading(eyebrow: &str, title: &str, subtitle: &str) -> Div {
         .gap(px(4.))
         .child(
             div()
-                .font_family(MONO)
+                .font_family(mono())
                 .text_size(px(12.))
                 .text_color(red())
                 .child(eyebrow.to_string().to_uppercase()),
         )
         .child(
             div()
-                .font_family(SANS)
-                .font_weight(BOLD)
+                .font_family(display())
+                .font_weight(display_weight())
                 .text_size(px(34.))
                 .text_color(ink())
-                .child(title.to_string()),
+                .child(heading_text(title)),
         )
         .child(
             div()
@@ -274,7 +284,7 @@ pub fn field(label: &str, child: impl IntoElement) -> Div {
         .min_w(px(0.))
         .child(
             div()
-                .font_family(MONO)
+                .font_family(mono())
                 .text_size(px(11.))
                 .text_color(ink_2())
                 .child(label.to_string().to_uppercase()),
@@ -288,7 +298,7 @@ pub fn field_input(label: &str, input: &gpui_kit::Entity<crate::ui::input::TextI
 
 pub fn label(text: &str) -> Div {
     div()
-        .font_family(MONO)
+        .font_family(mono())
         .text_size(px(11.))
         .text_color(ink_2())
         .child(text.to_string().to_uppercase())
@@ -301,11 +311,11 @@ pub fn section_title(title: &str, subtitle: Option<&str>) -> Div {
         .gap(px(2.))
         .child(
             div()
-                .font_family(SANS)
-                .font_weight(BOLD)
+                .font_family(display())
+                .font_weight(display_weight())
                 .text_size(px(21.))
                 .text_color(ink())
-                .child(title.to_string()),
+                .child(heading_text(title)),
         )
         .when_some(subtitle, |d, sub| {
             d.child(
@@ -325,8 +335,8 @@ pub fn stat_card(label_text: &str, value: &str, note: &str, accent: Rgba) -> Div
         .min_w(px(180.))
         .bg(paper_2())
         .border_1()
-        .border_color(ink())
-        .rounded(px(10.))
+        .border_color(border())
+        .rounded(rd(10.))
         .overflow_hidden()
         .child(
             div()
@@ -339,15 +349,15 @@ pub fn stat_card(label_text: &str, value: &str, note: &str, accent: Rgba) -> Div
                 .border_color(accent)
                 .child(
                     div()
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(11.))
                         .text_color(ink_2())
                         .child(label_text.to_string().to_uppercase()),
                 )
                 .child(
                     div()
-                        .font_family(SANS)
-                        .font_weight(BOLD)
+                        .font_family(display())
+                        .font_weight(display_weight())
                         .text_size(px(30.))
                         .text_color(ink())
                         .child(value.to_string()),
@@ -378,8 +388,8 @@ pub fn banner(kind: &str, title: &str, message: Option<&str>) -> Div {
         .py(px(9.))
         .bg(bg)
         .border_1()
-        .border_color(ink())
-        .rounded(px(9.))
+        .border_color(border())
+        .rounded(rd(9.))
         .child(
             div()
                 .flex()
@@ -387,10 +397,10 @@ pub fn banner(kind: &str, title: &str, message: Option<&str>) -> Div {
                 .items_center()
                 .justify_center()
                 .size(px(22.))
-                .rounded(px(999.))
+                .rounded(rd(999.))
                 .bg(ink())
                 .text_color(paper_2())
-                .font_family(MONO)
+                .font_family(mono())
                 .text_size(px(12.))
                 .child(mark),
         )
@@ -403,7 +413,7 @@ pub fn banner(kind: &str, title: &str, message: Option<&str>) -> Div {
                 .min_w(px(0.))
                 .child(
                     div()
-                        .font_family(SANS)
+                        .font_family(sans())
                         .font_weight(BOLD)
                         .text_size(px(14.))
                         .text_color(ink())
@@ -432,8 +442,8 @@ pub fn empty_state(mark: &str, title: &str, message: &str) -> Div {
         .py(px(34.))
         .bg(paper_2().opacity(0.6))
         .border_1()
-        .border_color(ink())
-        .rounded(px(10.))
+        .border_color(border())
+        .rounded(rd(10.))
         .child(
             div()
                 .text_size(px(26.))
@@ -442,11 +452,11 @@ pub fn empty_state(mark: &str, title: &str, message: &str) -> Div {
         )
         .child(
             div()
-                .font_family(SANS)
-                .font_weight(BOLD)
+                .font_family(display())
+                .font_weight(display_weight())
                 .text_size(px(18.))
                 .text_color(ink())
-                .child(title.to_string()),
+                .child(heading_text(title)),
         )
         .child(
             div()
@@ -458,7 +468,7 @@ pub fn empty_state(mark: &str, title: &str, message: &str) -> Div {
 
 pub fn bold_text(text: impl Into<SharedString>, size: f32, color: Rgba) -> Div {
     div()
-        .font_family(SANS)
+        .font_family(sans())
         .font_weight(BOLD)
         .text_size(px(size))
         .text_color(color)
@@ -467,7 +477,7 @@ pub fn bold_text(text: impl Into<SharedString>, size: f32, color: Rgba) -> Div {
 
 pub fn mono_text(text: impl Into<SharedString>, size: f32, color: Rgba) -> Div {
     div()
-        .font_family(MONO)
+        .font_family(mono())
         .font_weight(FontWeight::NORMAL)
         .text_size(px(size))
         .text_color(color)

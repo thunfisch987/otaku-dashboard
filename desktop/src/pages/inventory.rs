@@ -1087,7 +1087,7 @@ pub fn stock_csv(products: &[Product]) -> String {
 
 fn stock_class(amount: i64) -> (&'static str, Rgba, Rgba) {
     if amount <= 0 {
-        ("OUT OF STOCK", red(), white())
+        ("OUT OF STOCK", red(), on_primary())
     } else if amount <= 3 {
         (
             if amount == 1 {
@@ -1278,8 +1278,8 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     .py(px(8.))
                     .bg(blue_soft())
                     .border_1()
-                    .border_color(ink())
-                    .rounded(px(8.))
+                    .border_color(border())
+                    .rounded(rd(8.))
                     .text_size(px(12.))
                     .text_color(ink())
                     .child(impact.clone()),
@@ -1523,11 +1523,11 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
             .py(px(8.))
             .bg(blue_soft())
             .border_1()
-            .border_color(ink())
-            .rounded(px(9.))
+            .border_color(border())
+            .rounded(rd(9.))
             .child(
                 div()
-                    .font_family(SANS)
+                    .font_family(sans())
                     .font_weight(BOLD)
                     .text_size(px(13.))
                     .text_color(ink())
@@ -1566,7 +1566,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                 .py(px(28.))
                 .flex()
                 .justify_center()
-                .font_family(MONO)
+                .font_family(mono())
                 .text_size(px(13.))
                 .text_color(ink_2())
                 .child("Loading products from Convex…"),
@@ -1592,8 +1592,8 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
             .flex_col()
             .w_full()
             .border_1()
-            .border_color(ink())
-            .rounded(px(10.))
+            .border_color(border())
+            .rounded(rd(10.))
             .overflow_hidden()
             .bg(paper_2());
 
@@ -1606,7 +1606,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                 .items_center()
                 .bg(ink())
                 .text_color(paper_2())
-                .font_family(MONO)
+                .font_family(mono())
                 .text_size(px(10.))
                 .child(
                     Checkbox::new("inv-select-all")
@@ -1698,14 +1698,14 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                         .gap(px(1.))
                         .child(
                             div()
-                                .font_family(SANS)
+                                .font_family(sans())
                                 .font_weight(SEMIBOLD)
                                 .text_size(px(13.))
                                 .child(product.productname.clone()),
                         )
                         .child(
                             div()
-                                .font_family(MONO)
+                                .font_family(mono())
                                 .text_size(px(9.))
                                 .text_color(ink_2())
                                 .child(product.id.clone()),
@@ -1723,7 +1723,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                         .w(px(84.))
                         .px(px(6.))
                         .py(px(9.))
-                        .font_family(SANS)
+                        .font_family(sans())
                         .font_weight(BOLD)
                         .child(eur(product.price_cents())),
                 )
@@ -1813,7 +1813,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                 )))
                 .child(
                     div()
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(11.))
                         .text_color(muted())
                         .child("Live refresh every 5 s"),
@@ -2157,8 +2157,8 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                 .py(px(8.))
                 .bg(paper())
                 .border_1()
-                .border_color(ink())
-                .rounded(px(8.));
+                .border_color(border())
+                .rounded(rd(8.));
             for (name, amount) in &items {
                 list = list.child(div().text_size(px(13.)).text_color(ink()).child(format!(
                     "{name} — {amount} {} in stock",

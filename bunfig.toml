@@ -29,6 +29,7 @@ printWidth = 80
 sortPackageJson = false
 ignorePatterns = [
 	"convex/_generated/**",
+	"app/assets/css/generated/**",
 	"convex/betterAuth/_generated/**",
 	".agents/skills/convex-*/**",
 	".agents/skills/better-auth-*/**",
