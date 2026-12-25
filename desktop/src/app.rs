@@ -103,6 +103,8 @@ pub struct AppRoot {
     pub forms: FormsState,
     pub _page_subs: Vec<Subscription>,
     pub _modal_subs: Vec<Subscription>,
+    pub _appearance_sub: Subscription,
+    pub theme_picker_open: bool,
 }
 
 impl AppRoot {
@@ -118,6 +120,10 @@ impl AppRoot {
             crate::ui::input::subscribe_input(cx, &inventory.pricing_helper),
             crate::ui::input::subscribe_input(cx, &sales.day_input),
         ];
+        let appearance_sub = cx.observe_window_appearance(window, |_this, window, cx| {
+            crate::ui::theme::sync_system_appearance_for(cx, window.appearance());
+            cx.notify();
+        });
         let mut root = Self {
             config,
             client,
@@ -140,6 +146,8 @@ impl AppRoot {
             forms: FormsState::default(),
             _page_subs: page_subs,
             _modal_subs: Vec::new(),
+            _appearance_sub: appearance_sub,
+            theme_picker_open: false,
         };
         if has_saved_session {
             root.restore_saved_session(cx);
@@ -428,7 +436,7 @@ impl AppRoot {
 
         let mut card = ticket().w(px(470.)).p(px(28.)).gap(px(14.)).child(
             div()
-                .font_family(MONO)
+                .font_family(mono())
                 .text_size(px(12.))
                 .text_color(red())
                 .child("OPERATOR ACCESS"),
@@ -533,8 +541,8 @@ impl AppRoot {
                     .p(px(32.))
                     .bg(red())
                     .border_1()
-                    .border_color(ink())
-                    .rounded(px(18.))
+                    .border_color(border())
+                    .rounded(rd(18.))
                     .overflow_hidden()
                     .child(
                         div()
@@ -543,7 +551,7 @@ impl AppRoot {
                             .gap(px(14.))
                             .child(
                                 div()
-                                    .font_family(MONO)
+                                    .font_family(mono())
                                     .text_size(px(12.))
                                     .text_color(paper_2())
                                     .child("ANITORIA TRIER · EVENT OPS"),
@@ -572,9 +580,9 @@ impl AppRoot {
                             .child(
                                 img(app_logo())
                                     .size(px(110.))
-                                    .rounded(px(20.))
+                                    .rounded(rd(20.))
                                     .border_1()
-                                    .border_color(ink()),
+                                    .border_color(border()),
                             )
                             .child(
                                 div()
@@ -585,7 +593,7 @@ impl AppRoot {
                                     .child(badge("SELL", yellow(), ink()))
                                     .child(badge("COUNT", ink(), paper_2()))
                                     .child(badge("PACK", paper_2(), ink()))
-                                    .child(badge("REPEAT", blue(), white())),
+                                    .child(badge("REPEAT", blue(), on_info())),
                             ),
                     ),
             )
@@ -603,7 +611,7 @@ impl AppRoot {
             .h(px(26.))
             .px(px(18.))
             .bg(ink())
-            .font_family(MONO)
+            .font_family(mono())
             .text_size(px(10.))
             .text_color(paper_2())
             .child("OTAKU DASHBOARD   ·   EVENT OPERATIONS LEDGER   ·   ANITORIA TRIER")
@@ -638,7 +646,7 @@ impl AppRoot {
                 .gap(px(6.))
                 .h(px(36.))
                 .px(px(12.))
-                .rounded(px(999.))
+                .rounded(rd(999.))
                 .border_1()
                 .border_color(if active {
                     ink()
@@ -651,7 +659,7 @@ impl AppRoot {
                     paper_2().opacity(0.0)
                 })
                 .text_color(if active { paper_2() } else { ink() })
-                .font_family(SANS)
+                .font_family(sans())
                 .font_weight(BOLD)
                 .text_size(px(13.))
                 .cursor_pointer()
@@ -664,7 +672,7 @@ impl AppRoot {
                 })
                 .child(
                     div()
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(10.))
                         .opacity(0.7)
                         .child(page.number()),
@@ -700,7 +708,7 @@ impl AppRoot {
                     .px(px(20.))
                     .bg(paper_2())
                     .border_b_1()
-                    .border_color(ink())
+                    .border_color(border())
                     .child(
                         div()
                             .flex()
@@ -710,9 +718,9 @@ impl AppRoot {
                             .child(
                                 img(app_logo())
                                     .size(px(42.))
-                                    .rounded(px(999.))
+                                    .rounded(rd(999.))
                                     .border_1()
-                                    .border_color(ink()),
+                                    .border_color(border()),
                             )
                             .child(
                                 div()
@@ -720,7 +728,7 @@ impl AppRoot {
                                     .flex_col()
                                     .child(
                                         div()
-                                            .font_family(SANS)
+                                            .font_family(sans())
                                             .font_weight(FontWeight::BOLD)
                                             .text_size(px(18.))
                                             .text_color(ink())
@@ -728,7 +736,7 @@ impl AppRoot {
                                     )
                                     .child(
                                         div()
-                                            .font_family(MONO)
+                                            .font_family(mono())
                                             .text_size(px(9.))
                                             .text_color(red())
                                             .child("EVENT OPERATIONS LEDGER"),
@@ -753,26 +761,26 @@ impl AppRoot {
                                     .px(px(10.))
                                     .bg(paper())
                                     .border_1()
-                                    .border_color(ink())
-                                    .rounded(px(999.))
+                                    .border_color(border())
+                                    .rounded(rd(999.))
                                     .child(
                                         div()
                                             .flex()
                                             .items_center()
                                             .justify_center()
                                             .size(px(24.))
-                                            .rounded(px(999.))
+                                            .rounded(rd(999.))
                                             .bg(yellow())
                                             .border_1()
-                                            .border_color(ink())
-                                            .font_family(MONO)
+                                            .border_color(border())
+                                            .font_family(mono())
                                             .text_size(px(10.))
                                             .text_color(ink())
                                             .child(initials),
                                     )
                                     .child(
                                         div()
-                                            .font_family(SANS)
+                                            .font_family(sans())
                                             .font_weight(BOLD)
                                             .text_size(px(13.))
                                             .text_color(ink())
@@ -780,11 +788,153 @@ impl AppRoot {
                                     ),
                             )
                             .child(
+                                button("theme-picker", "Theme", BtnKind::Ghost, BtnSize::Sm)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.theme_picker_open = true;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
                                 button("logout", "Sign out", BtnKind::Ghost, BtnSize::Sm)
                                     .on_click(cx.listener(Self::logout)),
                             ),
                     ),
             )
+            .into_any_element()
+    }
+
+    fn render_theme_picker(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let active_theme = current_theme();
+        let active_mode = current_mode();
+
+        let mut card = ticket()
+            .w(px(560.))
+            .p(px(22.))
+            .gap(px(14.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(bold_text("Theme", 24., ink()))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(ink_2())
+                            .child("Applies to this desktop app. Light and dark follow your system unless you choose otherwise."),
+                    ),
+            );
+
+        let mut grid = div().flex().flex_row().flex_wrap().gap(px(10.));
+        for theme in ThemeId::ALL {
+            let selected = theme == active_theme;
+            let mut swatches = div().flex().flex_row().gap(px(4.));
+            for color in theme.swatches() {
+                swatches = swatches.child(
+                    div()
+                        .size(px(14.))
+                        .rounded(rd(999.))
+                        .bg(gpui_kit::rgb(color))
+                        .border_1()
+                        .border_color(border()),
+                );
+            }
+            let card_body = div()
+                .id(format!("theme-{}", theme.key()))
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .w(px(248.))
+                .p(px(12.))
+                .rounded(rd(10.))
+                .bg(paper())
+                .border_1()
+                .border_color(if selected { red_2() } else { border_muted() })
+                .cursor_pointer()
+                .hover(move |style| style.bg(paper_3()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    crate::ui::theme::set_theme(cx, theme);
+                    this.theme_picker_open = true;
+                    cx.notify();
+                }))
+                .child(swatches)
+                .child(
+                    div()
+                        .font_family(sans())
+                        .font_weight(BOLD)
+                        .text_size(px(14.))
+                        .text_color(ink())
+                        .child(theme.label()),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(ink_2())
+                        .child(theme.description()),
+                )
+                .when(selected, |d| {
+                    d.child(
+                        div()
+                            .font_family(mono())
+                            .text_size(px(9.5))
+                            .text_color(red_2())
+                            .child("ACTIVE"),
+                    )
+                });
+            grid = grid.child(card_body);
+        }
+        card = card.child(grid);
+
+        let mut modes = div().flex().flex_row().gap(px(8.));
+        for mode in ModePreference::ALL {
+            let selected = mode == active_mode;
+            modes = modes.child(
+                button(
+                    format!("theme-mode-{}", mode.key()),
+                    mode.label(),
+                    if selected {
+                        BtnKind::Ink
+                    } else {
+                        BtnKind::Default
+                    },
+                    BtnSize::Sm,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    crate::ui::theme::set_mode_preference(cx, mode);
+                    this.theme_picker_open = true;
+                    cx.notify();
+                })),
+            );
+        }
+        card = card
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(label("Appearance"))
+                    .child(modes),
+            )
+            .child(div().flex().justify_end().child(
+                button("theme-done", "Done", BtnKind::Default, BtnSize::Sm).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.theme_picker_open = false;
+                        cx.notify();
+                    },
+                )),
+            ));
+
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(overlay())
+            .occlude()
+            .child(card)
             .into_any_element()
     }
 }
@@ -796,7 +946,7 @@ impl Render for AppRoot {
             .size_full()
             .flex()
             .flex_col()
-            .font_family(SANS)
+            .font_family(sans())
             .text_color(ink())
             .bg(paper())
             .overflow_hidden();
@@ -809,7 +959,7 @@ impl Render for AppRoot {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(14.))
                         .text_color(ink_2())
                         .child("Checking your saved session…"),
@@ -850,6 +1000,10 @@ impl Render for AppRoot {
                     window.push_notification(notification, cx);
                 }
             });
+        }
+
+        if self.theme_picker_open && matches!(self.auth, AuthState::SignedIn) {
+            root = root.child(self.render_theme_picker(cx));
         }
 
         root

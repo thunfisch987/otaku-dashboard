@@ -982,9 +982,9 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                     .py(px(8.))
                     .bg(paper())
                     .border_1()
-                    .border_color(ink())
-                    .rounded(px(8.))
-                    .font_family(SANS)
+                    .border_color(border())
+                    .rounded(rd(8.))
+                    .font_family(sans())
                     .font_weight(SEMIBOLD)
                     .text_size(px(13.))
                     .text_color(ink())
@@ -1117,7 +1117,7 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
         page = page.child(
             ticket().p(px(28.)).items_center().child(
                 div()
-                    .font_family(MONO)
+                    .font_family(mono())
                     .text_size(px(13.))
                     .text_color(ink_2())
                     .child("Loading preorder forms from Convex…"),
@@ -1346,7 +1346,7 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                     )
                     .child(
                         div()
-                            .font_family(MONO)
+                            .font_family(mono())
                             .text_size(px(12.))
                             .text_color(red())
                             .child("PICKUP PREPARATION"),
@@ -1361,7 +1361,7 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                             .child(status_badge(status, class))
                             .child(
                                 div()
-                                    .font_family(MONO)
+                                    .font_family(mono())
                                     .text_size(px(10.))
                                     .text_color(muted())
                                     .child(format!(
@@ -1412,7 +1412,7 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
         page = page.child(
             ticket().p(px(28.)).items_center().child(
                 div()
-                    .font_family(MONO)
+                    .font_family(mono())
                     .text_size(px(13.))
                     .text_color(ink_2())
                     .child("Loading preparation totals and submitted orders…"),
@@ -1481,8 +1481,8 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                     .py(px(9.))
                     .bg(if complete { yellow_soft() } else { red_soft() })
                     .border_1()
-                    .border_color(ink())
-                    .rounded(px(9.))
+                    .border_color(border())
+                    .rounded(rd(9.))
                     .text_size(px(13.))
                     .font_weight(BOLD)
                     .text_color(ink())
@@ -1495,8 +1495,8 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
             .w_full()
             .bg(paper_2())
             .border_1()
-            .border_color(ink())
-            .rounded(px(9.))
+            .border_color(border())
+            .rounded(rd(9.))
             .overflow_hidden();
         for item in &totals {
             list = list.child(
@@ -1600,8 +1600,8 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                 .p(px(12.))
                 .bg(paper())
                 .border_1()
-                .border_color(ink())
-                .rounded(px(9.))
+                .border_color(border())
+                .rounded(rd(9.))
                 .child(
                     div()
                         .flex()
@@ -1750,9 +1750,9 @@ fn render_builder(
                     paper_2()
                 })
                 .border_1()
-                .border_color(ink())
-                .rounded(px(8.))
-                .font_family(SANS)
+                .border_color(border())
+                .rounded(rd(8.))
+                .font_family(sans())
                 .font_weight(SEMIBOLD)
                 .text_size(px(13.))
                 .line_height(relative(1.25)),
@@ -1771,9 +1771,9 @@ fn render_builder(
                     paper_2()
                 })
                 .border_1()
-                .border_color(ink())
-                .rounded(px(8.))
-                .font_family(SANS)
+                .border_color(border())
+                .rounded(rd(8.))
+                .font_family(sans())
                 .font_weight(SEMIBOLD)
                 .text_size(px(13.))
                 .line_height(relative(1.25)),
@@ -1788,9 +1788,9 @@ fn render_builder(
                 .py(px(6.))
                 .bg(if is_active { yellow_soft() } else { paper_2() })
                 .border_1()
-                .border_color(ink())
-                .rounded(px(8.))
-                .font_family(SANS)
+                .border_color(border())
+                .rounded(rd(8.))
+                .font_family(sans())
                 .font_weight(SEMIBOLD)
                 .text_size(px(13.))
                 .line_height(relative(1.25)),
@@ -1837,8 +1837,8 @@ fn render_builder(
             .p(px(12.))
             .bg(paper())
             .border_1()
-            .border_color(ink())
-            .rounded(px(10.))
+            .border_color(border())
+            .rounded(rd(10.))
             .child(bold_text(section_title_text, 16., ink()))
             .child(
                 div()
@@ -1872,7 +1872,7 @@ fn render_builder(
                 .gap(px(4.))
                 .pr(px(3.))
                 .py(px(3.))
-                .font_family(SANS)
+                .font_family(sans())
                 .font_weight(SEMIBOLD)
                 .text_size(px(12.));
                 chip = chip.child(
@@ -1926,11 +1926,11 @@ fn render_builder(
                         .xsmall()
                         .h(px(28.))
                         .px(px(9.))
-                        .rounded(px(999.))
+                        .rounded(rd(999.))
                         .border_1()
-                        .border_color(ink())
+                        .border_color(border())
                         .bg(blue_soft())
-                        .font_family(SANS)
+                        .font_family(sans())
                         .font_weight(SEMIBOLD)
                         .text_size(px(12.))
                         .cursor_pointer()

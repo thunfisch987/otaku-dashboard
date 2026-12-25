@@ -62,6 +62,12 @@ install -Dm644 assets/fonts/OFL-BricolageGrotesque.txt \
   "$APPDIR/usr/share/doc/otaku-dashboard/licenses/OFL-BricolageGrotesque.txt"
 install -Dm644 assets/fonts/OFL-DMMono.txt \
   "$APPDIR/usr/share/doc/otaku-dashboard/licenses/OFL-DMMono.txt"
+install -Dm644 assets/fonts/OFL-Anton.txt \
+  "$APPDIR/usr/share/doc/otaku-dashboard/licenses/OFL-Anton.txt"
+install -Dm644 assets/fonts/OFL-Barlow.txt \
+  "$APPDIR/usr/share/doc/otaku-dashboard/licenses/OFL-Barlow.txt"
+install -Dm644 assets/fonts/OFL-BarlowCondensed.txt \
+  "$APPDIR/usr/share/doc/otaku-dashboard/licenses/OFL-BarlowCondensed.txt"
 
 # Never ship real credentials in the AppDir.
 if find "$APPDIR" -type f \( -name '.env' -o -name '.env.local' -o -name 'otaku-dashboard.env' \) \

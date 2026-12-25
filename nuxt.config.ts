@@ -71,8 +71,8 @@ export default defineNuxtConfig({
 			start_url: '/',
 			scope: '/',
 			display: 'standalone',
-			background_color: '#ffffff',
-			theme_color: '#e11d48',
+			background_color: '#f6efe1',
+			theme_color: '#d43a22',
 			icons: [
 				{
 					src: '/pwa-192x192.png',

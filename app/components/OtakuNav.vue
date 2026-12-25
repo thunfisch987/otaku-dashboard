@@ -82,6 +82,7 @@
 					</UButton>
 				</template>
 			</ClientOnly>
+			<OtakuThemePicker />
 			<OtakuColorModeSwitch />
 		</template>
 

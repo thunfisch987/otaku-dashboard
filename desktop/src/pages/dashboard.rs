@@ -80,8 +80,8 @@ fn quick_card(
         .p(px(16.))
         .bg(bg)
         .border_1()
-        .border_color(ink())
-        .rounded(px(12.))
+        .border_color(border())
+        .rounded(rd(12.))
         .cursor_pointer()
         .hover(move |style| style.border_color(blue()))
         .child(
@@ -92,14 +92,14 @@ fn quick_card(
                 .justify_between()
                 .child(
                     div()
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(10.))
                         .text_color(ink_2())
                         .child(format!("STATION {:02}", index + 1)),
                 )
                 .child(
                     div()
-                        .font_family(MONO)
+                        .font_family(mono())
                         .text_size(px(13.))
                         .text_color(ink())
                         .child(if current { "●" } else { "→" }),
@@ -287,7 +287,7 @@ pub fn render_dashboard(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
         page = page.child(
             ticket().p(px(28.)).items_center().gap(px(8.)).child(
                 div()
-                    .font_family(MONO)
+                    .font_family(mono())
                     .text_size(px(13.))
                     .text_color(ink_2())
                     .child("Loading today’s sales and inventory from Convex…"),
@@ -356,8 +356,8 @@ pub fn render_dashboard(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     .w_full()
                     .bg(paper_2())
                     .border_1()
-                    .border_color(ink())
-                    .rounded(px(10.))
+                    .border_color(border())
+                    .rounded(rd(10.))
                     .overflow_hidden()
                     .child(
                         div()
@@ -366,7 +366,7 @@ pub fn render_dashboard(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                             .w_full()
                             .bg(ink())
                             .text_color(paper_2())
-                            .font_family(MONO)
+                            .font_family(mono())
                             .text_size(px(10.))
                             .child(div().w(px(74.)).px(px(12.)).py(px(8.)).child("TIME"))
                             .child(div().w(px(170.)).px(px(8.)).py(px(8.)).child("OPERATOR"))
@@ -397,7 +397,7 @@ pub fn render_dashboard(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                                     .w(px(74.))
                                     .px(px(12.))
                                     .py(px(8.))
-                                    .font_family(MONO)
+                                    .font_family(mono())
                                     .text_size(px(12.))
                                     .child(time),
                             )

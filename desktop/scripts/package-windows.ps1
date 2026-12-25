@@ -84,6 +84,9 @@ try {
         '-d', "ReadmePath=$(Join-Path $DesktopDir 'README.md')",
         '-d', "BricolageLicensePath=$(Join-Path $DesktopDir 'assets\fonts\OFL-BricolageGrotesque.txt')",
         '-d', "DmMonoLicensePath=$(Join-Path $DesktopDir 'assets\fonts\OFL-DMMono.txt')",
+        '-d', "AntonLicensePath=$(Join-Path $DesktopDir 'assets\fonts\OFL-Anton.txt')",
+        '-d', "BarlowLicensePath=$(Join-Path $DesktopDir 'assets\fonts\OFL-Barlow.txt')",
+        '-d', "BarlowCondensedLicensePath=$(Join-Path $DesktopDir 'assets\fonts\OFL-BarlowCondensed.txt')",
         '-d', "LicensePath=$(Join-Path $DesktopDir 'packaging\windows\license.rtf')",
         '-o', $Output,
         $Wxs

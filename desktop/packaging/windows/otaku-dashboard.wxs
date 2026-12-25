@@ -65,6 +65,15 @@
       <File Id="DmMonoLicense"
             Source="$(var.DmMonoLicensePath)"
             Name="OFL-DMMono.txt" />
+      <File Id="AntonLicense"
+            Source="$(var.AntonLicensePath)"
+            Name="OFL-Anton.txt" />
+      <File Id="BarlowLicense"
+            Source="$(var.BarlowLicensePath)"
+            Name="OFL-Barlow.txt" />
+      <File Id="BarlowCondensedLicense"
+            Source="$(var.BarlowCondensedLicensePath)"
+            Name="OFL-BarlowCondensed.txt" />
     </Component>
 
     <Component Id="LicenseRtf" Directory="LicensesFolder" Guid="CCC97291-B231-43A8-8304-F58EC4593F37">
