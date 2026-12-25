@@ -37,12 +37,14 @@ app/
   components/Inventory/         inventory table, modals, forms, toolbar
   components/Preorder/          preorder review UI
   composables/useAppConvexAuth.ts  session + Convex identity
+  composables/useTheme.ts       theme cookie and active theme state
+  utils/themeUi.ts              per-theme <UTheme> component shape config
   middleware/auth.global.ts     redirects signed-out users to /
-  assets/css/themes.css         theme shape overrides (picker tokens are generated)
+  auth.config.ts                Better Auth browser client
+  assets/css/themes.css         document-level theme rules (tokens are generated)
 design/
   tokens.json                   shared theme palettes, fonts, and shape tokens
   generate.ts                   generates web CSS + desktop Rust theme tokens
-  auth.config.ts                Better Auth browser client
 convex/
   schema.ts                     tables and indexes
   products.ts                   inventory CRUD + Onigiri category pricing
@@ -194,8 +196,10 @@ the app.
 `bun run tokens`, and commit the regenerated `app/assets/css/generated/tokens.css`
 and `desktop/src/ui/tokens.rs`. `bun test` checks that both outputs match the
 JSON and that text/solid-control color pairs meet WCAG AA contrast in every
-theme and mode. Hand-written structural rules live in `app/assets/css/themes.css`
-and `desktop/src/ui/theme.rs`.
+theme and mode. Component-level shape overrides for the Phantom themes live
+in `app/utils/themeUi.ts` and reach Nuxt UI through `<UTheme>`; document-level
+rules stay in `app/assets/css/themes.css`, and desktop roles are mapped in
+`desktop/src/ui/theme.rs`.
 
 ## Verifying signed-in surfaces
 

@@ -1,6 +1,7 @@
-/* Hand-written shape and decoration rules layered on top of the generated
-   token variables in generated/tokens.css. Colors, fonts, and radii live in
-   design/tokens.json; anything here is structural theme behavior. */
+/* Hand-written document-level rules on top of the generated token variables
+   in generated/tokens.css. Component shape differences (Phantom buttons,
+   badges, cards, ticket popovers) live in app/utils/themeUi.ts and are applied
+   through Nuxt UI's <UTheme>. */
 
 body {
 	background-color: var(--app-canvas);
@@ -14,50 +15,12 @@ body {
 	color: var(--app-warning-text);
 }
 
-/* Ticket / print: border-led surfaces, no decorative shadows. */
-html[data-theme='ticket'] [data-slot='content'] {
-	box-shadow: none;
-}
-
-/* Phantom: compressed display headings, condensed controls, sharp corners. */
+/* Raw page headings are plain HTML rather than Nuxt UI components, so their
+   Phantom display typography stays in base CSS. */
 html:is([data-theme='phantom-bold'], [data-theme='phantom-calm'])
 	:is(h1, h2, h3) {
 	font-family: var(--font-display);
 	font-weight: 400;
 	letter-spacing: 0.01em;
 	text-transform: uppercase;
-}
-
-html:is([data-theme='phantom-bold'], [data-theme='phantom-calm'])
-	:is(button, a)[data-slot='base'] {
-	font-family: var(--font-condensed);
-	font-weight: 700;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	border-radius: 0;
-}
-
-html:is([data-theme='phantom-bold'], [data-theme='phantom-calm'])
-	span[data-slot='base'] {
-	font-family: var(--font-condensed);
-	font-weight: 700;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	border-radius: 0;
-}
-
-/* Phantom Bold: slanted controls and hard offset shadows for chrome. */
-html[data-theme='phantom-bold'] :is(button, a)[data-slot='base'] {
-	border: 2px solid var(--app-border);
-	box-shadow: 2px 2px 0 var(--app-border);
-	transform: skewX(-6deg);
-}
-
-html[data-theme='phantom-bold'] div[data-slot='root'].ring {
-	box-shadow: 4px 4px 0 var(--app-border);
-}
-
-/* Phantom Calm: straight edges, flat controls. */
-html[data-theme='phantom-calm'] :is(button, a)[data-slot='base'] {
-	border: 2px solid var(--app-border);
 }

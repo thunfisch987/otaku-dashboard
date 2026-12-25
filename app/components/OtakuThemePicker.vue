@@ -1,8 +1,5 @@
 <template>
-	<UPopover
-		:ui="{ content: 'w-80 max-w-[calc(100vw-2rem)] p-2' }"
-		placement="bottom-end"
-	>
+	<UPopover placement="bottom-end">
 		<UButton
 			color="neutral"
 			variant="ghost"
@@ -12,7 +9,7 @@
 		/>
 		<template #content="{ close }">
 			<div
-				class="flex flex-col gap-0.5"
+				class="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-0.5 p-2"
 				role="group"
 				aria-label="Theme"
 			>

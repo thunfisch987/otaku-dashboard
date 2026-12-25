@@ -3,14 +3,19 @@
 	<NuxtPwaManifest />
 	<UApp>
 		<NuxtLoadingIndicator color="var(--ui-primary)" />
-		<NuxtLayout>
-			<NuxtPage />
-		</NuxtLayout>
+		<UTheme :ui="themeUi">
+			<NuxtLayout>
+				<NuxtPage />
+			</NuxtLayout>
+		</UTheme>
 	</UApp>
 </template>
 
 <script setup lang="ts">
+import { getThemeUi } from '~/utils/themeUi';
+
 const { theme } = useTheme();
+const themeUi = computed(() => getThemeUi(theme.value));
 
 useHead({
 	htmlAttrs: {
