@@ -191,10 +191,13 @@ The website and native desktop app share four themes: **Ticket / print**
 (default), **Phantom · Bold**, **Phantom · Calm**, and **Nuxt UI default**.
 Each has a light and a dark palette. On the website the picker lives in the
 header next to the color-mode switch and persists in the `otaku-theme` cookie;
-the public preorder page uses the same cookie. The desktop picker lives in the
-header (**Theme**) and persists `theme`/`mode` in `appearance.conf` under the
-per-user config directory. Light/dark follows the system unless overridden in
-the app.
+the public preorder page uses the same cookies. The website's **Nuxt UI default**
+theme also offers a primary color picker (Tailwind's current palette ramps,
+including fuchsia for the default, persisted in the `otaku-primary` cookie);
+the other themes keep their fixed brand palettes. The desktop picker lives in
+the header (**Theme**) and persists `theme`/`mode` in `appearance.conf` under
+the per-user config directory. Light/dark follows the system unless overridden
+in the app.
 
 `design/tokens.json` holds the shared palettes, fonts, theme metadata
 (labels, descriptions, swatches), and base shape scales. Edit it, run

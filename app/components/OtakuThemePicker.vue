@@ -1,70 +1,79 @@
 <template>
-	<UPopover placement="bottom-end">
-		<UButton
-			color="neutral"
-			variant="ghost"
-			icon="i-lucide-palette"
-			aria-label="Choose theme"
-			title="Theme"
-		/>
-		<template #content="{ close }">
-			<div
-				class="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-0.5 p-2"
-				role="radiogroup"
-				aria-label="Theme"
-			>
-				<p
-					class="px-2 pt-1 pb-1.5 text-xs font-semibold tracking-wide text-muted uppercase"
-				>
-					Theme
-				</p>
-				<button
-					v-for="option in themes"
-					:key="option.id"
-					type="button"
-					role="radio"
-					:aria-checked="theme === option.id"
-					class="flex w-full cursor-pointer items-start gap-3 rounded-md px-2 py-2 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
-					:class="theme === option.id ? 'bg-elevated' : ''"
-					@click="selectTheme(option.id, close)"
-				>
-					<span
-						class="mt-0.5 flex shrink-0 overflow-hidden rounded-full border border-default"
-						aria-hidden="true"
-					>
-						<span
-							v-for="swatch in option.swatches"
-							:key="swatch"
-							class="size-2.5"
-							:style="{ backgroundColor: swatch }"
-						/>
-					</span>
-					<span class="flex min-w-0 flex-col gap-0.5">
-						<span class="text-sm font-medium text-highlighted">
-							{{ option.label }}
-						</span>
-						<span class="text-xs leading-snug text-muted">
-							{{ option.description }}
-						</span>
-					</span>
-					<UIcon
-						v-if="theme === option.id"
-						name="i-lucide-check"
-						class="mt-0.5 ml-auto size-4 shrink-0 text-primary"
-					/>
-				</button>
-			</div>
+	<UPopover
+		v-if="!isPhone"
+		v-model:open="open"
+		:content="{
+			side: 'bottom',
+			align: 'end',
+			sideOffset: 10,
+			collisionPadding: 12,
+		}"
+		:ui="{
+			content:
+				'max-h-[calc(100dvh-6rem)] w-[22rem] max-w-[calc(100vw-1.5rem)] overflow-y-auto p-3',
+		}"
+	>
+		<UButton v-bind="triggerProps" />
+		<template #content>
+			<OtakuThemePanel />
 		</template>
 	</UPopover>
+
+	<template v-else>
+		<UButton
+			v-bind="triggerProps"
+			aria-haspopup="dialog"
+			:aria-expanded="open"
+			@click="open = true"
+		/>
+		<UDrawer
+			v-model:open="open"
+			title="Appearance"
+			:close="{
+				size: 'lg',
+				class: 'size-11 shrink-0 justify-center p-0',
+			}"
+			:ui="{
+				content: 'rounded-t-2xl',
+				container: 'gap-3 p-0',
+				header: 'px-4 pt-2 pb-0',
+				body: 'px-4 pb-[max(1rem,env(safe-area-inset-bottom))]',
+			}"
+		>
+			<template #body>
+				<OtakuThemePanel />
+			</template>
+		</UDrawer>
+	</template>
 </template>
 
 <script setup lang="ts">
-import type { ThemeId } from '~/utils/themes';
+const open = ref(false);
+const isPhone = ref(false);
+let phoneQuery: MediaQueryList | undefined;
 
-const { theme, setTheme, themes } = useTheme();
+const updateIsPhone = () => {
+	isPhone.value = phoneQuery?.matches ?? false;
+};
 
-function selectTheme(id: ThemeId, close: () => void) {
-	setTheme(id);
-	close();
-}
+onMounted(() => {
+	phoneQuery = window.matchMedia('(max-width: 639px)');
+	updateIsPhone();
+	phoneQuery.addEventListener('change', updateIsPhone);
+});
+
+onBeforeUnmount(() => {
+	phoneQuery?.removeEventListener('change', updateIsPhone);
+});
+
+const triggerProps = {
+	color: 'neutral' as const,
+	variant: 'ghost' as const,
+	icon: 'i-lucide-palette',
+	'aria-label': 'Choose theme',
+	title: 'Theme',
+	size: 'lg' as const,
+	class: 'size-11 shrink-0 justify-center p-0',
+	ui: { leadingIcon: 'text-primary' },
+};
 </script>

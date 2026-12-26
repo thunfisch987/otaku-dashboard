@@ -37,3 +37,32 @@ export const THEME_OPTIONS: readonly ThemeOption[] = [
 		swatches: ['#ffffff', '#c026d3', '#334155', '#e2e8f0'],
 	},
 ];
+
+export type PrimaryColorId = 'red' | 'orange' | 'amber' | 'yellow' | 'lime' | 'green' | 'emerald' | 'teal' | 'cyan' | 'sky' | 'blue' | 'indigo' | 'violet' | 'purple' | 'fuchsia' | 'pink' | 'rose';
+
+export const DEFAULT_PRIMARY_COLOR: PrimaryColorId = 'fuchsia';
+
+export interface PrimaryColorOption {
+	id: PrimaryColorId;
+	label: string;
+}
+
+export const PRIMARY_COLOR_OPTIONS: readonly PrimaryColorOption[] = [
+	{ id: 'red', label: 'Red' },
+	{ id: 'orange', label: 'Orange' },
+	{ id: 'amber', label: 'Amber' },
+	{ id: 'yellow', label: 'Yellow' },
+	{ id: 'lime', label: 'Lime' },
+	{ id: 'green', label: 'Green' },
+	{ id: 'emerald', label: 'Emerald' },
+	{ id: 'teal', label: 'Teal' },
+	{ id: 'cyan', label: 'Cyan' },
+	{ id: 'sky', label: 'Sky' },
+	{ id: 'blue', label: 'Blue' },
+	{ id: 'indigo', label: 'Indigo' },
+	{ id: 'violet', label: 'Violet' },
+	{ id: 'purple', label: 'Purple' },
+	{ id: 'fuchsia', label: 'Fuchsia' },
+	{ id: 'pink', label: 'Pink' },
+	{ id: 'rose', label: 'Rose' },
+];
