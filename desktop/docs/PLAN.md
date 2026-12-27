@@ -107,7 +107,7 @@ Operator-only scope: no customer-facing public preorder page in the native app.
   setup are verified working.
 - Auto-update and code signing (installers/AppImage/MSI are set up; see README). macOS
   and Ubuntu/deb packaging are out of scope.
-- Backend preconditions (expected totals, updatedAt) and form idempotency keys.
+- Backend preconditions (updatedAt) and form idempotency keys.
 - Checkout retry token is in-memory/in-session only; losing the process discards it.
 - Council follow-ups left for later: polling cost/caching (products/pricing-impact every
   5 s), sales CSV repeats the sale total on each item row, startup retry after a network

@@ -46,6 +46,7 @@ test('records the sale, line items, and stock decrement together', async () => {
 		.withIdentity(operator)
 		.mutation(api.transactions.checkout, {
 			checkoutId: 'checkout-1',
+			expectedTotal: 5,
 			items: [{ productId, quantity: 2 }],
 		});
 
@@ -89,12 +90,16 @@ test('replaying a checkoutId returns the original sale without charging stock tw
 	const asOperator = t.withIdentity(operator);
 	const args = {
 		checkoutId: 'retry-token',
+		expectedTotal: 5,
 		items: [{ productId, quantity: 2 }],
 	};
 
 	const first = await asOperator.mutation(api.transactions.checkout, args);
 	expect(first.duplicate).toBe(false);
 	expect((await t.run((ctx) => ctx.db.get(productId)))?.amount).toBe(0);
+
+	// A price change after the sale must not block resolving the same attempt.
+	await t.run((ctx) => ctx.db.patch(productId, { price: 4 }));
 
 	// Stock is now empty; the replay must still resolve to the recorded sale
 	// rather than failing the stock check or creating a second sale.
@@ -113,6 +118,92 @@ test('replaying a checkoutId returns the original sale without charging stock tw
 	).toHaveLength(1);
 });
 
+test('rejects a checkout whose expected total does not match current prices before writing', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedProduct(t, {
+		productname: 'Yakisoba',
+		category: 'food',
+		price: 2.5,
+		amount: 5,
+	});
+	const asOperator = t.withIdentity(operator);
+
+	await expect(
+		asOperator.mutation(api.transactions.checkout, {
+			checkoutId: 'stale-total',
+			expectedTotal: 4,
+			items: [{ productId, quantity: 2 }],
+		}),
+	).rejects.toThrow('Prices changed while you were confirming checkout');
+	expect((await t.run((ctx) => ctx.db.get(productId)))?.amount).toBe(5);
+	expect(await t.run((ctx) => ctx.db.query('sales').collect())).toHaveLength(
+		0,
+	);
+	expect(
+		await t.run((ctx) => ctx.db.query('saleItems').collect()),
+	).toHaveLength(0);
+
+	// A price change after the quote must also reject the stale confirmed total
+	// atomically, leaving stock and records untouched.
+	await t.run((ctx) => ctx.db.patch(productId, { price: 3 }));
+	await expect(
+		asOperator.mutation(api.transactions.checkout, {
+			checkoutId: 'stale-total',
+			expectedTotal: 5,
+			items: [{ productId, quantity: 2 }],
+		}),
+	).rejects.toThrow('Prices changed while you were confirming checkout');
+	expect((await t.run((ctx) => ctx.db.get(productId)))?.amount).toBe(5);
+	expect(await t.run((ctx) => ctx.db.query('sales').collect())).toHaveLength(
+		0,
+	);
+
+	const committed = await asOperator.mutation(api.transactions.checkout, {
+		checkoutId: 'stale-total',
+		expectedTotal: 6,
+		items: [{ productId, quantity: 2 }],
+	});
+	expect(committed.total).toBe(6);
+	expect((await t.run((ctx) => ctx.db.get(productId)))?.amount).toBe(3);
+});
+
+test('rejects a stale expected total when shared onigiri pricing changed', async () => {
+	const t = convexTest(schema, modules);
+	const pricingId = await t.run((ctx) =>
+		ctx.db.insert('productCategoryPricing', {
+			category: 'onigiri',
+			price: 3,
+			helperPrice: 2.5,
+			updatedAt: 0,
+		}),
+	);
+	const productId = await seedProduct(t, { price: 2, amount: 10 });
+	const asOperator = t.withIdentity(operator);
+
+	await t.run((ctx) => ctx.db.patch(pricingId, { price: 3.5 }));
+	await expect(
+		asOperator.mutation(api.transactions.checkout, {
+			checkoutId: 'stale-onigiri',
+			expectedTotal: 6,
+			items: [{ productId, quantity: 2 }],
+		}),
+	).rejects.toThrow('Prices changed while you were confirming checkout');
+	expect((await t.run((ctx) => ctx.db.get(productId)))?.amount).toBe(10);
+	expect(await t.run((ctx) => ctx.db.query('sales').collect())).toHaveLength(
+		0,
+	);
+
+	// The new shared price is accepted, proving the mutation used it rather
+	// than the stale product document price.
+	const committed = await asOperator.mutation(api.transactions.checkout, {
+		checkoutId: 'stale-onigiri',
+		expectedTotal: 7,
+		items: [{ productId, quantity: 2 }],
+	});
+	expect(committed.total).toBe(7);
+	expect((await t.run((ctx) => ctx.db.get(productId)))?.amount).toBe(8);
+});
+
 test('refuses an insufficient-stock checkout without changing stock or recording a sale', async () => {
 	const t = convexTest(schema, modules);
 	const availableId = await seedProduct(t, {
@@ -127,6 +218,7 @@ test('refuses an insufficient-stock checkout without changing stock or recording
 	await expect(
 		t.withIdentity(operator).mutation(api.transactions.checkout, {
 			checkoutId: 'too-much',
+			expectedTotal: 12,
 			items: [
 				{ productId: availableId, quantity: 2 },
 				{ productId: shortId, quantity: 2 },
@@ -157,6 +249,7 @@ test('merges repeated product lines and rounds money to whole cents', async () =
 		.withIdentity(operator)
 		.mutation(api.transactions.checkout, {
 			checkoutId: 'duplicate-lines',
+			expectedTotal: 3.3,
 			items: [
 				{ productId, quantity: 1 },
 				{ productId, quantity: 2 },
@@ -190,6 +283,7 @@ test('prices onigiri from the shared productCategoryPricing row', async () => {
 
 	const regular = await asOperator.mutation(api.transactions.checkout, {
 		checkoutId: 'onigiri-regular',
+		expectedTotal: 6,
 		items: [{ productId, quantity: 2 }],
 	});
 	expect(regular.total).toBe(6);
@@ -204,6 +298,7 @@ test('prices onigiri from the shared productCategoryPricing row', async () => {
 	const helper = await asOperator.mutation(api.transactions.checkout, {
 		checkoutId: 'onigiri-helper',
 		isHelper: true,
+		expectedTotal: 2.5,
 		items: [{ productId, quantity: 1 }],
 	});
 	expect(helper.total).toBe(2.5);
@@ -230,6 +325,7 @@ test('uses helperPrice for helper checkout and regular price when absent', async
 	const helper = await asOperator.mutation(api.transactions.checkout, {
 		checkoutId: 'helper-checkout',
 		isHelper: true,
+		expectedTotal: 6.5,
 		items: [
 			{ productId: discountedId, quantity: 1 },
 			{ productId: plainId, quantity: 1 },
@@ -239,6 +335,7 @@ test('uses helperPrice for helper checkout and regular price when absent', async
 
 	const regular = await asOperator.mutation(api.transactions.checkout, {
 		checkoutId: 'regular-checkout',
+		expectedTotal: 8,
 		items: [
 			{ productId: discountedId, quantity: 1 },
 			{ productId: plainId, quantity: 1 },
@@ -254,6 +351,7 @@ test('refuses checkout and revertSale when unauthenticated', async () => {
 	await expect(
 		t.mutation(api.transactions.checkout, {
 			checkoutId: 'anonymous',
+			expectedTotal: 3,
 			items: [{ productId, quantity: 1 }],
 		}),
 	).rejects.toThrow('Not authenticated');
@@ -266,6 +364,7 @@ test('refuses checkout and revertSale when unauthenticated', async () => {
 		.withIdentity(operator)
 		.mutation(api.transactions.checkout, {
 			checkoutId: 'operator-sale',
+			expectedTotal: 3,
 			items: [{ productId, quantity: 1 }],
 		});
 	await expect(
@@ -288,6 +387,7 @@ test('revertSale restores stock and deletes the sale with its line items', async
 	const asOperator = t.withIdentity(operator);
 	const sale = await asOperator.mutation(api.transactions.checkout, {
 		checkoutId: 'to-revert',
+		expectedTotal: 15,
 		items: [
 			{ productId: firstId, quantity: 2 },
 			{ productId: secondId, quantity: 3 },
@@ -323,15 +423,24 @@ test('rejects invalid quantities and empty carts without recording anything', as
 	await expect(
 		asOperator.mutation(api.transactions.checkout, {
 			checkoutId: 'zero-quantity',
+			expectedTotal: 3,
 			items: [{ productId, quantity: 0 }],
 		}),
 	).rejects.toThrow('Product quantities must be positive whole numbers');
 	await expect(
 		asOperator.mutation(api.transactions.checkout, {
 			checkoutId: 'empty-cart',
+			expectedTotal: 0,
 			items: [],
 		}),
 	).rejects.toThrow('A checkout must contain between 1 and 100 products');
+	await expect(
+		asOperator.mutation(api.transactions.checkout, {
+			checkoutId: 'negative-total',
+			expectedTotal: -1,
+			items: [{ productId, quantity: 1 }],
+		}),
+	).rejects.toThrow('Expected total must be a finite non-negative number');
 
 	expect((await t.run((ctx) => ctx.db.get(productId)))?.amount).toBe(5);
 	expect(await t.run((ctx) => ctx.db.query('sales').collect())).toHaveLength(

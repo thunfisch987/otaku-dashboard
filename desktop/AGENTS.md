@@ -38,10 +38,10 @@ walkthrough live in [desktop/README.md](./README.md) and
   revenue per submission is not tracked. Reject an empty Onigiri regular price
   (never silently default) and block saving when shared pricing could not be
   loaded.
-- Checkout re-prices against fresh product documents immediately before the
-  mutation when an expected total is supplied, but Convex remains the
-  authority. Do not weaken validation, guards, or conflict checks to simplify a
-  flow.
+- Checkout re-prices against fresh product documents before the mutation and sends
+  the confirmed expected total; Convex validates it atomically and rejects a
+  mismatch before writing anything. Do not weaken validation, guards, or conflict
+  checks to simplify a flow.
 
 ## Data maturity
 

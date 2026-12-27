@@ -533,9 +533,7 @@ impl AppRoot {
         let expected_total = quote.total_cents;
         Self::spawn_task(
             cx,
-            move || {
-                client.checkout_sale(&token.checkout_id, is_helper, &items, Some(expected_total))
-            },
+            move || client.checkout_sale(&token.checkout_id, is_helper, &items, expected_total),
             move |this, result, cx| {
                 this.pos.checking_out = false;
                 match result {
