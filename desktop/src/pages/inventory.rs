@@ -92,6 +92,15 @@ pub enum InventoryModal {
     },
 }
 
+impl InventoryModal {
+    pub fn is_busy(&self) -> bool {
+        match self {
+            InventoryModal::Create(form) | InventoryModal::Edit { form, .. } => form.saving,
+            InventoryModal::Delete { busy, .. } | InventoryModal::BulkDelete { busy, .. } => *busy,
+        }
+    }
+}
+
 pub struct InventoryState {
     pub products: Vec<Product>,
     pub pricing: OnigiriPricingState,
@@ -111,6 +120,7 @@ pub struct InventoryState {
     pub sort: InventorySort,
     pub selected: Vec<String>,
     pub modal: Option<InventoryModal>,
+    pub modal_seq: u64,
 }
 
 impl InventoryState {
@@ -137,6 +147,7 @@ impl InventoryState {
             sort: InventorySort::NameAsc,
             selected: Vec::new(),
             modal: None,
+            modal_seq: 0,
         }
     }
 
@@ -197,7 +208,7 @@ impl AppRoot {
         }
         cx.notify();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || -> CoreResult<InventoryLoadResult> {
                 let products = client.fetch_all_products(false);
@@ -251,8 +262,12 @@ impl AppRoot {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.inventory.modal.is_some() {
+            return;
+        }
         let form = self.new_product_form(cx, window, "other", "", "", "", "0", "");
         let focus = form.name.clone();
+        self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
         self.inventory.modal = Some(InventoryModal::Create(form));
         cx.notify();
         focus.update(cx, |state, cx| state.focus(window, cx));
@@ -264,6 +279,9 @@ impl AppRoot {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.inventory.modal.is_some() {
+            return;
+        }
         let form = self.new_product_form(
             cx,
             window,
@@ -278,6 +296,7 @@ impl AppRoot {
         name_input.update(cx, |input, cx| {
             input.set_value(product.productname.clone(), window, cx)
         });
+        self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
         self.inventory.modal = Some(InventoryModal::Edit {
             id: product.id.clone(),
             updated_at: product.updated_at.round() as i64,
@@ -304,6 +323,10 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.inventory.modal.is_some() {
+            return;
+        }
+        self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
         self.inventory.modal = Some(InventoryModal::Delete {
             id: product.id.clone(),
             name: product.productname.clone(),
@@ -320,6 +343,9 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.inventory.modal.is_some() {
+            return;
+        }
         let mut ids = Vec::new();
         let mut items = Vec::new();
         for id in &self.inventory.selected {
@@ -331,6 +357,7 @@ impl AppRoot {
         if ids.is_empty() {
             return;
         }
+        self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
         self.inventory.modal = Some(InventoryModal::BulkDelete {
             ids,
             items,
@@ -346,15 +373,65 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self
+            .inventory
+            .modal
+            .as_ref()
+            .is_some_and(InventoryModal::is_busy)
+        {
+            self.notify(
+                "Wait for the current product change to finish before closing.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
+        self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
         self.inventory.modal = None;
         self._modal_subs.clear();
         cx.notify();
     }
 
-    pub fn inv_modal_force_close(&mut self, cx: &mut Context<Self>) {
+    /// Closes the modal only when it is still the one that started the request.
+    pub fn inv_modal_force_close(&mut self, modal_seq: u64, cx: &mut Context<Self>) -> bool {
+        if self.inventory.modal_seq != modal_seq {
+            return false;
+        }
+        self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
         self.inventory.modal = None;
         self._modal_subs.clear();
         cx.notify();
+        true
+    }
+
+    /// Routes a failed mutation back into the matching modal, or returns false
+    /// when the modal vanished so the caller can surface the error globally.
+    fn inv_modal_set_error(
+        &mut self,
+        modal_seq: u64,
+        message: String,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.inventory.modal_seq != modal_seq {
+            return false;
+        }
+        match self.inventory.modal.as_mut() {
+            Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) => {
+                form.saving = false;
+                form.error = Some(message);
+            }
+            Some(InventoryModal::Delete { busy, error, .. }) => {
+                *busy = false;
+                *error = Some(message);
+            }
+            Some(InventoryModal::BulkDelete { busy, error, .. }) => {
+                *busy = false;
+                *error = Some(message);
+            }
+            None => return false,
+        }
+        cx.notify();
+        true
     }
 
     // ---------- modal interactions ----------
@@ -363,6 +440,9 @@ impl AppRoot {
         if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
             self.inventory.modal.as_mut()
         {
+            if form.saving {
+                return;
+            }
             form.category = category.to_string();
             form.error = None;
             cx.notify();
@@ -373,6 +453,9 @@ impl AppRoot {
         if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
             self.inventory.modal.as_mut()
         {
+            if form.saving {
+                return;
+            }
             form.supplier = supplier.to_string();
             cx.notify();
         }
@@ -391,6 +474,9 @@ impl AppRoot {
         let Some(modal) = self.inventory.modal.as_ref() else {
             return;
         };
+        if modal.is_busy() {
+            return;
+        }
         let (
             mode,
             name,
@@ -558,6 +644,7 @@ impl AppRoot {
             args["supplyCost"] = json!(null);
         }
 
+        let modal_seq = self.inventory.modal_seq;
         if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
             self.inventory.modal.as_mut()
         {
@@ -573,7 +660,7 @@ impl AppRoot {
         let product_name = name.clone();
         // The Rust HTTP layer has no products:update precondition parameter in the
         // shared Convex function, so the edit handler itself checks updatedAt first.
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || -> CoreResult<()> {
                 if let Mode::Edit { id, updated_at } = &mode {
@@ -600,7 +687,7 @@ impl AppRoot {
             },
             move |this, result, cx| match result {
                 Ok(()) => {
-                    this.inv_modal_force_close(cx);
+                    this.inv_modal_force_close(modal_seq, cx);
                     let verb = if is_edit { "updated" } else { "created" };
                     this.notify(
                         format!("Product “{product_name}” {verb}."),
@@ -612,12 +699,15 @@ impl AppRoot {
                 Err(error) => {
                     if error.is_auth() {
                         this.on_auth_expired(cx);
-                    } else if let Some(InventoryModal::Create(form))
-                    | Some(InventoryModal::Edit { form, .. }) =
-                        this.inventory.modal.as_mut()
-                    {
-                        form.saving = false;
-                        form.error = Some(error.message);
+                    } else {
+                        let message = error.message;
+                        if !this.inv_modal_set_error(modal_seq, message.clone(), cx) {
+                            this.notify(
+                                format!("Could not save product “{product_name}”: {message}"),
+                                NoticeKind::Error,
+                                cx,
+                            );
+                        }
                     }
                 }
             },
@@ -649,18 +739,19 @@ impl AppRoot {
             }
             _ => return,
         };
+        let modal_seq = self.inventory.modal_seq;
         if let Some(InventoryModal::Delete { busy, error, .. }) = self.inventory.modal.as_mut() {
             *busy = true;
             *error = None;
         }
         cx.notify();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || client.mutate::<Value>("products:remove", json!({ "id": id })),
             move |this, result, cx| match result {
                 Ok(_) => {
-                    this.inv_modal_force_close(cx);
+                    this.inv_modal_force_close(modal_seq, cx);
                     this.notify(
                         format!("Product “{name}” deleted."),
                         NoticeKind::Success,
@@ -671,12 +762,15 @@ impl AppRoot {
                 Err(error) => {
                     if error.is_auth() {
                         this.on_auth_expired(cx);
-                    } else if let Some(InventoryModal::Delete {
-                        busy, error: err, ..
-                    }) = this.inventory.modal.as_mut()
-                    {
-                        *busy = false;
-                        *err = Some(error.message);
+                    } else {
+                        let message = error.message;
+                        if !this.inv_modal_set_error(modal_seq, message.clone(), cx) {
+                            this.notify(
+                                format!("Could not delete product “{name}”: {message}"),
+                                NoticeKind::Error,
+                                cx,
+                            );
+                        }
                     }
                 }
             },
@@ -698,6 +792,7 @@ impl AppRoot {
         }
         let ids = ids.clone();
         let count = ids.len();
+        let modal_seq = self.inventory.modal_seq;
         if let Some(InventoryModal::BulkDelete { busy, error, .. }) = self.inventory.modal.as_mut()
         {
             *busy = true;
@@ -705,13 +800,13 @@ impl AppRoot {
         }
         cx.notify();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || client.mutate::<Value>("products:removeMany", json!({ "ids": ids })),
             move |this, result, cx| match result {
                 Ok(_) => {
                     this.inventory.selected.clear();
-                    this.inv_modal_force_close(cx);
+                    this.inv_modal_force_close(modal_seq, cx);
                     this.notify(
                         format!(
                             "Deleted {count} selected {}.",
@@ -725,12 +820,15 @@ impl AppRoot {
                 Err(error) => {
                     if error.is_auth() {
                         this.on_auth_expired(cx);
-                    } else if let Some(InventoryModal::BulkDelete {
-                        busy, error: err, ..
-                    }) = this.inventory.modal.as_mut()
-                    {
-                        *busy = false;
-                        *err = Some(error.message);
+                    } else {
+                        let message = error.message;
+                        if !this.inv_modal_set_error(modal_seq, message.clone(), cx) {
+                            this.notify(
+                                format!("Could not delete selected products: {message}"),
+                                NoticeKind::Error,
+                                cx,
+                            );
+                        }
                     }
                 }
             },
@@ -745,12 +843,16 @@ impl AppRoot {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.inventory.pricing_open && !self.inventory.pricing.is_confirmed() {
+        if self.inventory.pricing_saving {
             return;
         }
-        self.inventory.pricing_open = !self.inventory.pricing_open;
-        self.inventory.pricing_error_inline = None;
-        if self.inventory.pricing_open {
+        let opening = !self.inventory.pricing_open;
+        if opening && !self.inventory.pricing.is_confirmed() {
+            return;
+        }
+        self.inventory.pricing_open = opening;
+        if opening {
+            self.inventory.pricing_error_inline = None;
             let (regular, helper) = match &self.inventory.pricing {
                 OnigiriPricingState::Loaded(pricing) => (
                     money_input(pricing.price),
@@ -828,7 +930,7 @@ impl AppRoot {
         self.inventory.pricing_saving = true;
         cx.notify();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || {
                 client.mutate::<Value>(
@@ -1285,7 +1387,10 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     cx,
                 )
                 .disabled(!pricing_editable && !pricing_open)
-                .when(!pricing_editable && !pricing_open, |d| d.opacity(0.45))
+                .when(
+                    (!pricing_editable && !pricing_open) || pricing_saving,
+                    |d| d.opacity(0.45),
+                )
                 .on_click(cx.listener(AppRoot::inv_toggle_pricing)),
             ),
     );
@@ -1296,11 +1401,11 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
             Some(error),
         ));
     }
+    if let Some(error) = &pricing_error_inline {
+        pricing_ticket =
+            pricing_ticket.child(banner("error", "Could not save shared prices", Some(error)));
+    }
     if pricing_open {
-        if let Some(error) = &pricing_error_inline {
-            pricing_ticket =
-                pricing_ticket.child(banner("error", "Could not save shared prices", Some(error)));
-        }
         if let Some(impact) = &impact_text {
             pricing_ticket = pricing_ticket.child(
                 div()
@@ -1870,6 +1975,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                 .items_center()
                 .justify_center()
                 .bg(overlay())
+                .occlude()
                 .child(modal_card),
         );
     }
@@ -1935,6 +2041,7 @@ fn render_product_modal(
             )
             .child(
                 button("inv-modal-close", "×", BtnKind::Ghost, BtnSize::Sm)
+                    .when(saving, |d| d.opacity(0.45))
                     .on_click(cx.listener(AppRoot::inv_close_modal)),
             ),
     );
@@ -2068,6 +2175,7 @@ fn render_product_modal(
                 .gap(px(8.))
                 .child(
                     button("inv-modal-cancel", "Cancel", BtnKind::Ghost, BtnSize::Md)
+                        .when(saving, |d| d.opacity(0.45))
                         .on_click(cx.listener(AppRoot::inv_close_modal)),
                 )
                 .child(
@@ -2128,6 +2236,7 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                     )
                     .child(
                         button("del-modal-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                            .when(busy, |d| d.opacity(0.45))
                             .on_click(cx.listener(AppRoot::inv_close_modal)),
                     ),
             );
@@ -2149,6 +2258,7 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                         .gap(px(8.))
                         .child(
                             button("del-modal-cancel", "Cancel", BtnKind::Ghost, BtnSize::Md)
+                                .when(busy, |d| d.opacity(0.45))
                                 .on_click(cx.listener(AppRoot::inv_close_modal)),
                         )
                         .child(
@@ -2200,6 +2310,7 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                         )
                         .child(
                             button("bulk-modal-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                                .when(busy, |d| d.opacity(0.45))
                                 .on_click(cx.listener(AppRoot::inv_close_modal)),
                         ),
                 );
@@ -2238,6 +2349,7 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                         .gap(px(8.))
                         .child(
                             button("bulk-modal-cancel", "Cancel", BtnKind::Ghost, BtnSize::Md)
+                                .when(busy, |d| d.opacity(0.45))
                                 .on_click(cx.listener(AppRoot::inv_close_modal)),
                         )
                         .child(
