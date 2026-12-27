@@ -1825,18 +1825,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     // Overlay modal
     let mut root = div().relative().size_full().child(page);
     if let Some(modal_card) = render_inventory_modal(this, cx) {
-        root = root.child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(overlay())
-                .child(modal_card),
-        );
+        root = root.child(modal_overlay(modal_card));
     }
     root.into_any_element()
 }
@@ -1854,7 +1843,8 @@ fn render_product_modal(
     let error = form.error.clone();
     let mut card = ticket()
         .w(px(660.))
-        .max_h(px(740.))
+        .max_h_full()
+        .h_auto()
         .overflow_y_scrollbar()
         .p(px(24.))
         .gap(px(14.));
@@ -2054,28 +2044,35 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
             let amount = *amount;
             let busy = *busy;
             let error = error.clone();
-            let mut card = ticket().w(px(520.)).p(px(24.)).gap(px(14.)).child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_start()
-                    .justify_between()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .child(bold_text("Delete product", 24., ink()))
-                            .child(div().text_size(px(14.)).text_color(ink_2()).child(format!(
-                                "This permanently deletes “{name}” and its {amount} {} of stock.",
-                                if amount == 1 { "unit" } else { "units" }
-                            ))),
-                    )
-                    .child(
-                        button("del-modal-x", "×", BtnKind::Ghost, BtnSize::Sm)
-                            .on_click(cx.listener(AppRoot::inv_close_modal)),
-                    ),
+            let mut card = ticket()
+                .w(px(520.))
+                .max_h_full()
+                .h_auto()
+                .overflow_y_scrollbar()
+                .p(px(24.))
+                .gap(px(14.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_start()
+                        .justify_between()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .child(bold_text("Delete product", 24., ink()))
+                                .child(div().text_size(px(14.)).text_color(ink_2()).child(format!(
+                                    "This permanently deletes “{name}” and its {amount} {} of stock.",
+                                    if amount == 1 { "unit" } else { "units" }
+                                ))),
+                        )
+                        .child(
+                            button("del-modal-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                                .on_click(cx.listener(AppRoot::inv_close_modal)),
+                        ),
             );
             if let Some(error) = error {
                 card = card.child(banner("error", "Could not delete product", Some(&error)));
@@ -2119,6 +2116,9 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
             let count = items.len();
             let mut card = ticket()
                 .w(px(540.))
+                .max_h_full()
+                .h_auto()
+                .overflow_y_scrollbar()
                 .p(px(24.))
                 .gap(px(14.))
                 .child(

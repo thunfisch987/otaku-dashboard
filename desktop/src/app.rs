@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, FontWeight, Image, ImageFormat, IntoElement, Render, Subscription, Window,
@@ -809,6 +810,9 @@ impl AppRoot {
 
         let mut card = ticket()
             .w(px(560.))
+            .max_h_full()
+            .h_auto()
+            .overflow_y_scrollbar()
             .p(px(22.))
             .gap(px(14.))
             .child(
@@ -924,18 +928,7 @@ impl AppRoot {
                 )),
             ));
 
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(overlay())
-            .occlude()
-            .child(card)
-            .into_any_element()
+        modal_overlay(card).into_any_element()
     }
 }
 

@@ -981,7 +981,8 @@ fn render_confirm_overlay(
     };
     let mut card = ticket()
         .w(px(820.))
-        .max_h(px(720.))
+        .max_h_full()
+        .h_auto()
         .overflow_y_scrollbar()
         .p(px(24.))
         .gap(px(14.))
@@ -1273,18 +1274,7 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
 
     if let Some(quote) = &confirm_quote {
         let overlay_card = render_confirm_overlay(quote, is_helper, checking_out, cx);
-        page = page.child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(overlay())
-                .child(overlay_card),
-        );
+        page = page.child(modal_overlay(overlay_card));
     }
 
     let _ = CoreError::rejected("");
