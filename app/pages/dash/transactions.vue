@@ -374,8 +374,10 @@ function csvCell(value: string | number) {
 }
 
 const exporting = ref(false);
+const toast = useToast();
 
 async function downloadCsv() {
+	const exportDay = selectedDay.value;
 	// The query is skipped for an empty or invalid date. Guard here as well as
 	// in the button so retained rows from the previous query cannot be exported.
 	if (!dayRange.value || isLoading.value || !isDone.value) return;
@@ -393,6 +395,24 @@ async function downloadCsv() {
 				}),
 			);
 		});
+		// The day input stays editable during the yield; never label another
+		// day's rows, or an incomplete query, as this export.
+		if (
+			selectedDay.value !== exportDay ||
+			!dayRange.value ||
+			isLoading.value ||
+			!isDone.value
+		) {
+			toast.add({
+				title: 'Sales export cancelled',
+				description:
+					selectedDay.value !== exportDay
+						? 'The selected day changed before the export finished. Start the export again for the current day.'
+						: 'Sales records changed while the export was preparing. Try again.',
+				color: 'warning',
+			});
+			return;
+		}
 		const headers = [
 			'Time',
 			'Sale ID',
@@ -418,9 +438,16 @@ async function downloadCsv() {
 		const url = URL.createObjectURL(blob);
 		const anchor = document.createElement('a');
 		anchor.href = url;
-		anchor.download = `sales-${selectedDay.value}.csv`;
+		anchor.download = `sales-${exportDay}.csv`;
 		anchor.click();
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	} catch (error) {
+		toast.add({
+			title: 'Could not export sales',
+			description:
+				error instanceof Error ? error.message : 'Please try again.',
+			color: 'error',
+		});
 	} finally {
 		exporting.value = false;
 	}
