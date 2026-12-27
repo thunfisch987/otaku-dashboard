@@ -211,7 +211,7 @@ for the Phantom themes live in `app/utils/themeUi.ts` and reach Nuxt UI through
 `<UTheme>`; document-level rules stay in `app/assets/css/themes.css`, and
 desktop roles are mapped in `desktop/src/ui/theme.rs`.
 
-## Verifying signed-in web surfaces
+## Verifying signed-in web surfaces in dev
 
 These steps cover the Nuxt web surfaces; for the native desktop app see
 [desktop/README.md](./desktop/README.md#quick-start).
