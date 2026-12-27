@@ -5,10 +5,64 @@ import {
 	paginationResultValidator,
 } from 'convex/server';
 import { v } from 'convex/values';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import schema, { productCategoryValidator } from './schema';
 
 type ProductContext = QueryCtx | MutationCtx;
+
+const MAX_REPORTED_PREORDER_FORMS = 10;
+
+type PreorderFormUsage = {
+	used: boolean;
+	names: string[];
+	truncated: boolean;
+};
+
+async function findPreorderFormsUsingProduct(
+	ctx: MutationCtx,
+	productId: Id<'products'>,
+): Promise<PreorderFormUsage> {
+	const items = await ctx.db
+		.query('preorderFormItems')
+		.withIndex('by_productId', (q) => q.eq('productId', productId))
+		.take(MAX_REPORTED_PREORDER_FORMS + 1);
+	if (items.length === 0) {
+		return { used: false, names: [], truncated: false };
+	}
+	const truncated = items.length > MAX_REPORTED_PREORDER_FORMS;
+	const formIds = [
+		...new Set(
+			items
+				.slice(0, MAX_REPORTED_PREORDER_FORMS)
+				.map((item) => item.formId),
+		),
+	];
+	const forms = await Promise.all(
+		formIds.map((formId) => ctx.db.get(formId)),
+	);
+	return {
+		used: true,
+		names: forms.flatMap((form) => (form ? [form.name] : [])),
+		truncated,
+	};
+}
+
+function preorderUsageError(
+	productName: string,
+	usage: PreorderFormUsage,
+	bulk: boolean,
+): string {
+	const nameList = usage.truncated
+		? [...usage.names, 'and more'].join(', ')
+		: usage.names.join(', ');
+	const formList = nameList ? ` (${nameList})` : '';
+	const scope = bulk ? ' No selected products were deleted.' : '';
+	return (
+		`${productName} is used on preorder forms${formList} and cannot ` +
+		`be deleted.${scope} Keep it in inventory so existing preorder ` +
+		'forms and preparation totals stay valid.'
+	);
+}
 
 function requireFiniteNumberArg(value: number) {
 	if (!Number.isFinite(value)) {
@@ -587,6 +641,12 @@ export const remove = mutation({
 				`${product.productname} has sale history and cannot be deleted. Keep it in inventory so related sales can be reverted.`,
 			);
 		}
+		const preorderUsage = await findPreorderFormsUsingProduct(ctx, args.id);
+		if (preorderUsage.used) {
+			throw new Error(
+				preorderUsageError(product.productname, preorderUsage, false),
+			);
+		}
 		await ctx.db.delete(args.id);
 		return null;
 	},
@@ -620,6 +680,17 @@ export const removeMany = mutation({
 			if (!product || !saleItem) continue;
 			throw new Error(
 				`${product.productname} has sale history and cannot be deleted. No selected products were deleted. Keep it in inventory so related sales can be reverted.`,
+			);
+		}
+		for (const product of products) {
+			if (!product) continue;
+			const preorderUsage = await findPreorderFormsUsingProduct(
+				ctx,
+				product._id,
+			);
+			if (!preorderUsage.used) continue;
+			throw new Error(
+				preorderUsageError(product.productname, preorderUsage, true),
 			);
 		}
 		await Promise.all(args.ids.map((id) => ctx.db.delete(id)));

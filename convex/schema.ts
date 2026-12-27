@@ -106,7 +106,8 @@ const applicationTables = {
 		supplyCost: v.optional(v.number()),
 	})
 		.index('by_formId', ['formId'])
-		.index('by_formId_and_productId', ['formId', 'productId']),
+		.index('by_formId_and_productId', ['formId', 'productId'])
+		.index('by_productId', ['productId']),
 
 	preorderSubmissions: defineTable({
 		formId: v.id('preorderForms'),
