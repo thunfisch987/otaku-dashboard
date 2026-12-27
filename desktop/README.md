@@ -331,11 +331,12 @@ until signing keys/hosting are available:
   precondition, so a concurrent price or stock change between that re-price and the
   mutation can still commit at the server-computed total. Closing this last gap requires a
   backend change (out of scope for the native rewrite).
-- **Checkout retry recovery is in-session:** the idempotency token is kept in memory for
-  the same cart across unconfirmed attempts, rejected attempts, and connection drops.
-  Losing the process (or restarting) discards it; check Sales records before rebuilding an
-  unconfirmed cart in a new session. Sign-out is blocked while a checkout request is in
-  flight.
+- **Checkout retry recovery is in-session:** idempotency tokens are kept in memory per cart
+  signature across unconfirmed and rejected attempts, and removed only when that cart is
+  confirmed. Unconfirmed carts stay listed with a **Restore cart** action so they can be
+  resolved safely even after another sale. Losing the process (or restarting) discards the
+  tokens; check Sales records before rebuilding an unconfirmed cart in a new session.
+  Sign-out is blocked while a checkout request is in flight.
 - **Inventory edit race:** the `updatedAt` guard is checked just before `products:update`;
   an optimistic precondition in Convex would close the last few milliseconds.
 - **Preorder forms:** the native app manages forms and copies public links; it does not
