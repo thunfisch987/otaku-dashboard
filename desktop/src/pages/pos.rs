@@ -1164,7 +1164,7 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                 "Point of Sale",
                 "Tap products into the cart, check the stock each line leaves behind, then commit the sale at the counter.",
             ))
-            .child(badge("CASH DESK OPEN", yellow(), ink())),
+            .child(badge("CASH DESK OPEN", yellow(), on_warning())),
     );
     if let Some(error) = &error {
         page = page.child(banner("error", "Products could not be loaded", Some(error)));
