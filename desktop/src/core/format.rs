@@ -99,6 +99,16 @@ pub fn now_ms() -> i64 {
     Utc::now().timestamp_millis()
 }
 
+/// Formats a detail message as a sentence prefix for inline guidance copy.
+pub fn sentence_prefix(text: &str) -> String {
+    let trimmed = text.trim().trim_end_matches(['.', '!', '?']);
+    if trimmed.is_empty() {
+        String::new()
+    } else {
+        format!("{trimmed}. ")
+    }
+}
+
 pub fn today_berlin() -> NaiveDate {
     Utc::now().with_timezone(&Berlin).date_naive()
 }
@@ -351,6 +361,13 @@ mod tests {
     fn cleans_convex_error_payloads() {
         let raw = "[Request ID: abc] Server Error\nUncaught Error: Not enough stock for Noods\n    at handler (../convex/transactions.ts:78:15)\n";
         assert_eq!(clean_convex_error(raw), "Not enough stock for Noods");
+    }
+
+    #[test]
+    fn formats_sentence_prefixes() {
+        assert_eq!(sentence_prefix("request timed out"), "request timed out. ");
+        assert_eq!(sentence_prefix("Timed out."), "Timed out. ");
+        assert_eq!(sentence_prefix("  "), "");
     }
 
     #[test]

@@ -1,17 +1,19 @@
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, Entity, IntoElement, ParentElement, Rgba, Styled, Window, div, px,
 };
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::app::{AppRoot, NoticeKind};
 use crate::core::export::write_csv;
 use crate::core::format::{
     category_label, cents_from_amount, csv_row, eur, eur_opt, money_input, now_ms,
-    parse_money_cents, parse_optional_money_cents, today_input,
+    parse_money_cents, parse_optional_money_cents, sentence_prefix, today_input,
 };
-use crate::core::models::{OnigiriImpact, OnigiriPricing, Product};
+use crate::core::models::{CreateProductResult, OnigiriImpact, OnigiriPricing, Product};
 use crate::core::{CoreError, CoreResult};
 use crate::ui::input::{TextInput, input_view, new_input, subscribe_input};
 use crate::ui::theme::*;
@@ -64,8 +66,11 @@ pub struct ProductFormInputs {
     pub picture: Entity<TextInput>,
     pub category: String,
     pub supplier: String,
+    pub create_token: String,
     pub saving: bool,
     pub error: Option<String>,
+    pub unconfirmed: Option<String>,
+    pub conflict: Option<String>,
 }
 
 pub enum InventoryModal {
@@ -182,8 +187,11 @@ impl AppRoot {
             picture: self.modal_input(cx, window, "https://… (optional)", picture),
             category: category.to_string(),
             supplier: "Otaku".to_string(),
+            create_token: Uuid::new_v4().to_string(),
             saving: false,
             error: None,
+            unconfirmed: None,
+            conflict: None,
         }
     }
 
@@ -341,8 +349,30 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let saving = match &self.inventory.modal {
+            Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) => {
+                form.saving
+            }
+            _ => false,
+        };
+        if saving {
+            return;
+        }
+        let needs_refresh = matches!(
+            &self.inventory.modal,
+            Some(InventoryModal::Create(form))
+                if form.unconfirmed.is_some() || form.conflict.is_some()
+        );
         self.inventory.modal = None;
         self._modal_subs.clear();
+        if needs_refresh {
+            self.load_inventory(cx, true);
+            self.notify(
+                "The last create attempt needs review. Inventory is refreshing — check the list before creating the product again.",
+                NoticeKind::Warning,
+                cx,
+            );
+        }
         cx.notify();
     }
 
@@ -358,6 +388,9 @@ impl AppRoot {
         if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
             self.inventory.modal.as_mut()
         {
+            if form.unconfirmed.is_some() || form.conflict.is_some() {
+                return;
+            }
             form.category = category.to_string();
             form.error = None;
             cx.notify();
@@ -368,6 +401,9 @@ impl AppRoot {
         if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
             self.inventory.modal.as_mut()
         {
+            if form.unconfirmed.is_some() || form.conflict.is_some() {
+                return;
+            }
             form.supplier = supplier.to_string();
             cx.notify();
         }
@@ -380,7 +416,7 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         enum Mode {
-            Create,
+            Create { token: String },
             Edit { id: String, updated_at: i64 },
         }
         let Some(modal) = self.inventory.modal.as_ref() else {
@@ -398,7 +434,9 @@ impl AppRoot {
             supplier,
         ) = match modal {
             InventoryModal::Create(form) => (
-                Mode::Create,
+                Mode::Create {
+                    token: form.create_token.clone(),
+                },
                 form.name.read(cx).value().trim().to_string(),
                 form.price.read(cx).value(),
                 form.helper.read(cx).value(),
@@ -537,6 +575,9 @@ impl AppRoot {
         } else if !is_edit {
             args["price"] = json!(0.0);
         }
+        if let Mode::Create { token } = &mode {
+            args["createToken"] = json!(token);
+        }
         if let Mode::Edit { id, .. } = &mode {
             args["id"] = json!(id);
         }
@@ -556,7 +597,7 @@ impl AppRoot {
         if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
             self.inventory.modal.as_mut()
         {
-            if form.saving {
+            if form.saving || form.conflict.is_some() {
                 return;
             }
             form.saving = true;
@@ -570,7 +611,7 @@ impl AppRoot {
         // shared Convex function, so the edit handler itself checks updatedAt first.
         Self::spawn_task(
             cx,
-            move || -> CoreResult<()> {
+            move || -> CoreResult<bool> {
                 if let Mode::Edit { id, updated_at } = &mode {
                     let current: Option<Product> =
                         client.query("products:getById", json!({ "id": id }))?;
@@ -588,17 +629,23 @@ impl AppRoot {
                         Some(_) => {}
                     }
                     client.mutate::<Value>("products:update", args)?;
+                    Ok(false)
                 } else {
-                    client.mutate::<Value>("products:create", args)?;
+                    let result = client.mutate::<CreateProductResult>("products:create", args)?;
+                    Ok(result.duplicate)
                 }
-                Ok(())
             },
             move |this, result, cx| match result {
-                Ok(()) => {
+                Ok(duplicate) => {
                     this.inv_modal_force_close(cx);
                     let verb = if is_edit { "updated" } else { "created" };
+                    let duplicate_note = if duplicate && !is_edit {
+                        " (already saved — no duplicate created)"
+                    } else {
+                        ""
+                    };
                     this.notify(
-                        format!("Product “{product_name}” {verb}."),
+                        format!("Product “{product_name}” {verb}{duplicate_note}."),
                         NoticeKind::Success,
                         cx,
                     );
@@ -607,8 +654,25 @@ impl AppRoot {
                 Err(error) => {
                     if error.is_auth() {
                         this.on_auth_expired(cx);
-                    } else if let Some(InventoryModal::Create(form))
-                    | Some(InventoryModal::Edit { form, .. }) =
+                    } else if let Some(InventoryModal::Create(form)) = this.inventory.modal.as_mut()
+                    {
+                        form.saving = false;
+                        if error.is_rejected()
+                            && !error.message.contains("already used with different")
+                        {
+                            form.error = Some(error.message);
+                            form.unconfirmed = None;
+                            form.conflict = None;
+                        } else if error.is_rejected() {
+                            form.error = None;
+                            form.unconfirmed = None;
+                            form.conflict = Some(error.message);
+                        } else {
+                            form.error = None;
+                            form.conflict = None;
+                            form.unconfirmed = Some(error.message);
+                        }
+                    } else if let Some(InventoryModal::Edit { form, .. }) =
                         this.inventory.modal.as_mut()
                     {
                         form.saving = false;
@@ -1852,6 +1916,10 @@ fn render_product_modal(
     let shared = is_onigiri && configured;
     let saving = form.saving;
     let error = form.error.clone();
+    let unconfirmed = form.unconfirmed.clone();
+    let conflict = form.conflict.clone();
+    let has_conflict = conflict.is_some();
+    let locked = unconfirmed.is_some() || has_conflict;
     let mut card = ticket()
         .w(px(660.))
         .max_h(px(740.))
@@ -1884,6 +1952,7 @@ fn render_product_modal(
             )
             .child(
                 button("inv-modal-close", "×", BtnKind::Ghost, BtnSize::Sm)
+                    .disabled(saving)
                     .on_click(cx.listener(AppRoot::inv_close_modal)),
             ),
     );
@@ -1894,7 +1963,24 @@ fn render_product_modal(
             Some(&error),
         ));
     }
-    card = card.child(field_input("Product name", &form.name));
+    if let Some(detail) = unconfirmed {
+        card = card.child(banner(
+            "warning",
+            "Save unconfirmed — the product may or may not have been created",
+            Some(&format!(
+                "{}Retry save with the same details: if it was already created, it will not be duplicated. Close to refresh Inventory and check before changing details.",
+                sentence_prefix(&detail)
+            )),
+        ));
+    }
+    if let Some(detail) = conflict {
+        card = card.child(banner(
+            "warning",
+            "This create attempt was already saved with different details",
+            Some(&detail),
+        ));
+    }
+    card = card.child(field_input_locked("Product name", &form.name, locked));
     card = card.child(
         div()
             .flex()
@@ -1911,38 +1997,50 @@ fn render_product_modal(
                             .flex()
                             .flex_row()
                             .gap(px(5.))
-                            .child(filter_chip(
-                                "modal-cat-other".to_string(),
-                                "Other",
-                                form.category == "other",
-                                cx.listener(|this, _, _, cx| {
-                                    this.inv_modal_set_category("other", cx)
-                                }),
-                            ))
-                            .child(filter_chip(
-                                "modal-cat-onigiri".to_string(),
-                                "Onigiri",
-                                form.category == "onigiri",
-                                cx.listener(|this, _, _, cx| {
-                                    this.inv_modal_set_category("onigiri", cx)
-                                }),
-                            ))
-                            .child(filter_chip(
-                                "modal-cat-food".to_string(),
-                                "Food",
-                                form.category == "food",
-                                cx.listener(|this, _, _, cx| {
-                                    this.inv_modal_set_category("food", cx)
-                                }),
-                            ))
-                            .child(filter_chip(
-                                "modal-cat-snacks".to_string(),
-                                "Snacks",
-                                form.category == "snacks",
-                                cx.listener(|this, _, _, cx| {
-                                    this.inv_modal_set_category("snacks", cx)
-                                }),
-                            )),
+                            .child(
+                                filter_chip(
+                                    "modal-cat-other".to_string(),
+                                    "Other",
+                                    form.category == "other",
+                                    cx.listener(|this, _, _, cx| {
+                                        this.inv_modal_set_category("other", cx)
+                                    }),
+                                )
+                                .disabled(locked),
+                            )
+                            .child(
+                                filter_chip(
+                                    "modal-cat-onigiri".to_string(),
+                                    "Onigiri",
+                                    form.category == "onigiri",
+                                    cx.listener(|this, _, _, cx| {
+                                        this.inv_modal_set_category("onigiri", cx)
+                                    }),
+                                )
+                                .disabled(locked),
+                            )
+                            .child(
+                                filter_chip(
+                                    "modal-cat-food".to_string(),
+                                    "Food",
+                                    form.category == "food",
+                                    cx.listener(|this, _, _, cx| {
+                                        this.inv_modal_set_category("food", cx)
+                                    }),
+                                )
+                                .disabled(locked),
+                            )
+                            .child(
+                                filter_chip(
+                                    "modal-cat-snacks".to_string(),
+                                    "Snacks",
+                                    form.category == "snacks",
+                                    cx.listener(|this, _, _, cx| {
+                                        this.inv_modal_set_category("snacks", cx)
+                                    }),
+                                )
+                                .disabled(locked),
+                            ),
                     ),
             )
             .child(
@@ -1956,22 +2054,28 @@ fn render_product_modal(
                             .flex()
                             .flex_row()
                             .gap(px(5.))
-                            .child(filter_chip(
-                                "modal-sup-otaku".to_string(),
-                                "Otaku",
-                                form.supplier == "Otaku",
-                                cx.listener(|this, _, _, cx| {
-                                    this.inv_modal_set_supplier("Otaku", cx)
-                                }),
-                            ))
-                            .child(filter_chip(
-                                "modal-sup-hdj".to_string(),
-                                "HDJ",
-                                form.supplier == "HDJ",
-                                cx.listener(|this, _, _, cx| {
-                                    this.inv_modal_set_supplier("HDJ", cx)
-                                }),
-                            )),
+                            .child(
+                                filter_chip(
+                                    "modal-sup-otaku".to_string(),
+                                    "Otaku",
+                                    form.supplier == "Otaku",
+                                    cx.listener(|this, _, _, cx| {
+                                        this.inv_modal_set_supplier("Otaku", cx)
+                                    }),
+                                )
+                                .disabled(locked),
+                            )
+                            .child(
+                                filter_chip(
+                                    "modal-sup-hdj".to_string(),
+                                    "HDJ",
+                                    form.supplier == "HDJ",
+                                    cx.listener(|this, _, _, cx| {
+                                        this.inv_modal_set_supplier("HDJ", cx)
+                                    }),
+                                )
+                                .disabled(locked),
+                            ),
                     ),
             ),
     );
@@ -1987,8 +2091,11 @@ fn render_product_modal(
                 .flex()
                 .flex_row()
                 .gap(px(10.))
-                .child(field_input("Regular price (€)", &form.price).flex_1())
-                .child(field_input("Helper price (€) — optional", &form.helper).flex_1()),
+                .child(field_input_locked("Regular price (€)", &form.price, locked).flex_1())
+                .child(
+                    field_input_locked("Helper price (€) — optional", &form.helper, locked)
+                        .flex_1(),
+                ),
         );
     }
     card = card.child(
@@ -1996,10 +2103,17 @@ fn render_product_modal(
             .flex()
             .flex_row()
             .gap(px(10.))
-            .child(field_input("Supply cost per item (€) — optional", &form.supply).flex_1())
-            .child(field_input("Stock quantity", &form.amount).flex_1()),
+            .child(
+                field_input_locked("Supply cost per item (€) — optional", &form.supply, locked)
+                    .flex_1(),
+            )
+            .child(field_input_locked("Stock quantity", &form.amount, locked).flex_1()),
     );
-    card = card.child(field_input("Image URL — optional, https://", &form.picture));
+    card = card.child(field_input_locked(
+        "Image URL — optional, https://",
+        &form.picture,
+        locked,
+    ));
     card = card
         .child(
             div()
@@ -2014,18 +2128,34 @@ fn render_product_modal(
                 .justify_end()
                 .gap(px(8.))
                 .child(
-                    button("inv-modal-cancel", "Cancel", BtnKind::Ghost, BtnSize::Md)
-                        .on_click(cx.listener(AppRoot::inv_close_modal)),
+                    button(
+                        "inv-modal-cancel",
+                        if has_conflict { "Close" } else { "Cancel" },
+                        BtnKind::Ghost,
+                        BtnSize::Md,
+                    )
+                    .disabled(saving)
+                    .when(saving, |d| d.opacity(0.45))
+                    .on_click(cx.listener(AppRoot::inv_close_modal)),
                 )
                 .child(
                     primary_button("inv-modal-save", if saving {
-                            "Saving…".to_string()
+                            if locked {
+                                "Retrying…".to_string()
+                            } else {
+                                "Saving…".to_string()
+                            }
+                        } else if has_conflict {
+                            "Create product".to_string()
+                        } else if locked {
+                            "Retry save".to_string()
                         } else if editing {
                             "Save changes".to_string()
                         } else {
                             "Create product".to_string()
                         }, BtnSize::Md, cx)
-                    .when(saving, |d| d.opacity(0.55))
+                    .disabled(saving || has_conflict)
+                    .when(saving || has_conflict, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::inv_save_product)),
                 ),
         );

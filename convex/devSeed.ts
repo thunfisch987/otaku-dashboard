@@ -242,7 +242,7 @@ export const insertDemoData = internalMutation({
 		} = onigiriPricing ?? { price: 3, helperPrice: 2.5 };
 
 		const productsByName = new Map<string, SeededProduct>();
-		for (const product of DEMO_PRODUCTS) {
+		for (const [index, product] of DEMO_PRODUCTS.entries()) {
 			const existing = await ctx.db
 				.query('products')
 				.withIndex('by_productname', (q) =>
@@ -255,6 +255,8 @@ export const insertDemoData = internalMutation({
 			}
 			const id = await ctx.db.insert('products', {
 				...product,
+				createToken: `dev-seed-product-${index}-token`,
+				createFingerprint: `dev-seed-product-${index}-fingerprint`,
 				updatedAt: now,
 			});
 			const created = await ctx.db.get(id);
@@ -448,6 +450,8 @@ export const insertDemoData = internalMutation({
 			formId = existingForm._id;
 		} else {
 			formId = await ctx.db.insert('preorderForms', {
+				createToken: 'dev-seed-form-token-0001',
+				createFingerprint: 'dev-seed-form-fingerprint',
 				name: DEMO_FORM_NAME,
 				eventDate: now + 14 * DAY_MS,
 				closeAt: now + 7 * DAY_MS,

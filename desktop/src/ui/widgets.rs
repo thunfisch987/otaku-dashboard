@@ -293,7 +293,18 @@ pub fn field(label: &str, child: impl IntoElement) -> Div {
 }
 
 pub fn field_input(label: &str, input: &gpui_kit::Entity<crate::ui::input::TextInput>) -> Div {
-    field(label, crate::ui::input::input_view(input))
+    field_input_locked(label, input, false)
+}
+
+pub fn field_input_locked(
+    label: &str,
+    input: &gpui_kit::Entity<crate::ui::input::TextInput>,
+    disabled: bool,
+) -> Div {
+    field(
+        label,
+        crate::ui::input::input_view(input).disabled(disabled),
+    )
 }
 
 pub fn label(text: &str) -> Div {

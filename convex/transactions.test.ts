@@ -10,6 +10,8 @@ const operator = { subject: 'operator-1', name: 'Operator One' };
 
 type Test = TestConvex<typeof schema>;
 
+let seedTokenCounter = 0;
+
 async function seedProduct(
 	t: Test,
 	fields: {
@@ -20,8 +22,11 @@ async function seedProduct(
 		amount?: number;
 	} = {},
 ): Promise<Id<'products'>> {
+	seedTokenCounter += 1;
 	return await t.run((ctx) =>
 		ctx.db.insert('products', {
+			createToken: `seed-product-token-${String(seedTokenCounter).padStart(6, '0')}`,
+			createFingerprint: `seed-product-fingerprint-${String(seedTokenCounter).padStart(6, '0')}`,
 			productname: 'Onigiri',
 			category: 'onigiri',
 			supplier: 'Otaku',

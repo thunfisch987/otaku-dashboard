@@ -123,6 +123,36 @@ function requireClientId(value: string): string {
 	return clientId;
 }
 
+const MAX_CREATE_TOKEN_LENGTH = 120;
+
+function requireCreateToken(value: string): string {
+	const token = value.trim();
+	if (token.length < 16 || token.length > MAX_CREATE_TOKEN_LENGTH) {
+		throw new Error('This create attempt is not valid');
+	}
+	return token;
+}
+
+function formCreateFingerprint(args: {
+	name: string;
+	eventDate: number;
+	closeAt: number | null;
+	includeFood: boolean;
+	includeSnacks: boolean;
+	isActive: boolean;
+	items: { productId: Id<'products'>; section: string }[];
+}): string {
+	return JSON.stringify([
+		args.name,
+		args.eventDate,
+		args.closeAt,
+		args.includeFood,
+		args.includeSnacks,
+		args.isActive,
+		args.items.map((item) => `${item.productId}:${item.section}`),
+	]);
+}
+
 /**
  * Validate and advance the per-client submission window. Runs inside the
  * submit transaction so the window increment rolls back together with the
@@ -248,6 +278,7 @@ export const listForms = query({
  */
 export const createForm = mutation({
 	args: {
+		createToken: v.string(),
 		name: v.string(),
 		eventDate: v.number(),
 		closeAt: v.union(v.number(), v.null()),
@@ -264,6 +295,7 @@ export const createForm = mutation({
 	returns: v.object({
 		formId: v.id('preorderForms'),
 		slug: v.string(),
+		duplicate: v.boolean(),
 	}),
 	handler: async (ctx, args) => {
 		const identity = await ctx.auth.getUserIdentity();
@@ -271,13 +303,47 @@ export const createForm = mutation({
 			throw new Error('Not authenticated');
 		}
 
+		const createToken = requireCreateToken(args.createToken);
 		const name = requireFormName(args.name);
 		requireFiniteNumber(args.eventDate, 'Event date');
 		if (args.closeAt !== null) {
 			requireFiniteNumber(args.closeAt, 'Close time');
-			if (args.isActive && args.closeAt <= Date.now()) {
-				throw new Error('An active form must close in the future');
+		}
+		const createFingerprint = formCreateFingerprint({
+			name,
+			eventDate: args.eventDate,
+			closeAt: args.closeAt,
+			includeFood: args.includeFood,
+			includeSnacks: args.includeSnacks,
+			isActive: args.isActive,
+			items: args.items,
+		});
+
+		const existing = await ctx.db
+			.query('preorderForms')
+			.withIndex('by_createToken', (q) =>
+				q.eq('createToken', createToken),
+			)
+			.first();
+		if (existing) {
+			if (existing.createFingerprint !== createFingerprint) {
+				throw new Error(
+					'This create attempt was already used with different form details. Refresh forms to check whether the form was saved before trying again.',
+				);
 			}
+			return {
+				formId: existing._id,
+				slug: existing.slug,
+				duplicate: true,
+			};
+		}
+
+		if (
+			args.closeAt !== null &&
+			args.isActive &&
+			args.closeAt <= Date.now()
+		) {
+			throw new Error('An active form must close in the future');
 		}
 		if (args.items.length === 0 || args.items.length > MAX_FORM_ITEMS) {
 			throw new Error(
@@ -330,6 +396,8 @@ export const createForm = mutation({
 		const now = Date.now();
 		const slug = await createUniqueSlug(ctx);
 		const formId = await ctx.db.insert('preorderForms', {
+			createToken,
+			createFingerprint,
 			name,
 			eventDate: args.eventDate,
 			closeAt: args.closeAt,
@@ -366,7 +434,7 @@ export const createForm = mutation({
 			submissionCount: 0,
 		});
 
-		return { formId, slug };
+		return { formId, slug, duplicate: false };
 	},
 });
 
