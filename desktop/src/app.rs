@@ -239,7 +239,11 @@ impl AppRoot {
         self.sales.error = None;
         self.sales.pending_revert = None;
         self.sales.request_seq = self.sales.request_seq.wrapping_add(1);
+        let exporting_totals = self.forms.exporting_totals;
+        let exporting_orders = self.forms.exporting_orders;
         self.forms = FormsState::default();
+        self.forms.exporting_totals = exporting_totals;
+        self.forms.exporting_orders = exporting_orders;
         self._modal_subs.clear();
         self.load_dashboard(cx, false);
     }
@@ -353,7 +357,11 @@ impl AppRoot {
         self.sales.error = None;
         self.sales.pending_revert = None;
         self.sales.request_seq = self.sales.request_seq.wrapping_add(1);
+        let exporting_totals = self.forms.exporting_totals;
+        let exporting_orders = self.forms.exporting_orders;
         self.forms = FormsState::default();
+        self.forms.exporting_totals = exporting_totals;
+        self.forms.exporting_orders = exporting_orders;
         self._modal_subs.clear();
         cx.notify();
     }

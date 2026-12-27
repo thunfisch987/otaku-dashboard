@@ -1,3 +1,4 @@
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -109,6 +110,9 @@ pub struct InventoryState {
     pub stock_filter: String,
     pub sort: InventorySort,
     pub selected: Vec<String>,
+    pub exporting_all: bool,
+    pub exporting_filtered: bool,
+    pub exporting_selected: bool,
     pub modal: Option<InventoryModal>,
 }
 
@@ -136,6 +140,9 @@ impl InventoryState {
             stock_filter: "all".to_string(),
             sort: InventorySort::NameAsc,
             selected: Vec::new(),
+            exporting_all: false,
+            exporting_filtered: false,
+            exporting_selected: false,
             modal: None,
         }
     }
@@ -932,7 +939,48 @@ impl AppRoot {
     }
 
     pub fn inv_export(&mut self, scope: &'static str, cx: &mut Context<Self>) {
+        let busy = match scope {
+            "all" => self.inventory.exporting_all,
+            "filtered" => self.inventory.exporting_filtered,
+            "selected" => self.inventory.exporting_selected,
+            _ => return,
+        };
+        if busy {
+            return;
+        }
+        if self.inventory.loading {
+            self.notify(
+                "Inventory is still loading. Try exporting again once it finishes.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
+        if self.inventory.error.is_some() {
+            self.notify(
+                "Inventory could not be loaded. Refresh before exporting.",
+                NoticeKind::Error,
+                cx,
+            );
+            return;
+        }
+        if !self.inventory.loaded_once {
+            self.notify(
+                "Inventory has not loaded yet. Refresh before exporting.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         let search = self.inventory.search.read(cx).value();
+        if scope == "filtered" && !self.inventory.has_active_filters(&search) {
+            self.notify(
+                "Apply a search or filter before exporting filtered CSV.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         let products: Vec<Product> = match scope {
             "all" => self.inventory.products.clone(),
             "filtered" => filtered_products(&self.inventory, &search),
@@ -957,18 +1005,33 @@ impl AppRoot {
             );
             return;
         }
+        match scope {
+            "all" => self.inventory.exporting_all = true,
+            "filtered" => self.inventory.exporting_filtered = true,
+            "selected" => self.inventory.exporting_selected = true,
+            _ => {}
+        }
+        cx.notify();
         let csv = stock_csv(&products);
         let filename = format!("stock-{}.csv", today_input());
         Self::spawn_task(
             cx,
             move || write_csv(&filename, &csv),
-            |this, result, cx| match result {
-                Ok(path) => this.notify(
-                    format!("Stock CSV saved to {}", path.display()),
-                    NoticeKind::Success,
-                    cx,
-                ),
-                Err(error) => this.notify(error.message, NoticeKind::Error, cx),
+            move |this, result, cx| {
+                match scope {
+                    "all" => this.inventory.exporting_all = false,
+                    "filtered" => this.inventory.exporting_filtered = false,
+                    "selected" => this.inventory.exporting_selected = false,
+                    _ => {}
+                }
+                match result {
+                    Ok(path) => this.notify(
+                        format!("Stock CSV saved to {}", path.display()),
+                        NoticeKind::Success,
+                        cx,
+                    ),
+                    Err(error) => this.notify(error.message, NoticeKind::Error, cx),
+                }
             },
         );
     }
@@ -1133,6 +1196,14 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     let error = this.inventory.error.clone();
     let has_filters = this.inventory.has_active_filters(&search_value);
     let selected_count = this.inventory.selected.len();
+    let exporting_all = this.inventory.exporting_all;
+    let exporting_filtered = this.inventory.exporting_filtered;
+    let exporting_selected = this.inventory.exporting_selected;
+    let exports_ready = loaded && !loading && error.is_none();
+    let can_export_all = exports_ready && total_count > 0 && !exporting_all;
+    let can_export_filtered =
+        exports_ready && has_filters && filtered_count > 0 && !exporting_filtered;
+    let can_export_selected = exports_ready && selected_count > 0 && !exporting_selected;
 
     let pricing_summary = match &this.inventory.pricing {
         Some(pricing) => match pricing.helper_price {
@@ -1181,20 +1252,31 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     let mut header_actions = div().flex().flex_row().gap(px(8.)).child(
         button(
             "inv-export-all",
-            "Export all CSV",
+            if exporting_all {
+                "Generating CSV…"
+            } else {
+                "Export all CSV"
+            },
             BtnKind::Default,
             BtnSize::Sm,
         )
+        .disabled(!can_export_all)
+        .when(!can_export_all, |d| d.opacity(0.45))
         .on_click(cx.listener(|this, _, _, cx| this.inv_export("all", cx))),
     );
     let mut filtered_btn = button(
         "inv-export-filtered",
-        "Export filtered CSV",
+        if exporting_filtered {
+            "Generating CSV…"
+        } else {
+            "Export filtered CSV"
+        },
         BtnKind::Default,
         BtnSize::Sm,
     )
+    .disabled(!can_export_filtered)
     .on_click(cx.listener(|this, _, _, cx| this.inv_export("filtered", cx)));
-    if !has_filters {
+    if !can_export_filtered {
         filtered_btn = filtered_btn.opacity(0.45);
     }
     header_actions = header_actions.child(filtered_btn).child(
@@ -1541,10 +1623,16 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     .child(
                         button(
                             "inv-export-selected",
-                            "Export selected CSV",
+                            if exporting_selected {
+                                "Generating CSV…"
+                            } else {
+                                "Export selected CSV"
+                            },
                             BtnKind::Default,
                             BtnSize::Sm,
                         )
+                        .disabled(!can_export_selected)
+                        .when(!can_export_selected, |d| d.opacity(0.45))
                         .on_click(cx.listener(|this, _, _, cx| this.inv_export("selected", cx))),
                     )
                     .child(
