@@ -27,7 +27,7 @@
 			icon="i-lucide-circle-alert"
 		>
 			<template
-				v-if="hasPendingCheckoutToken"
+				v-if="hasPendingCheckoutToken && !unresolvedCheckout"
 				#actions
 			>
 				<UButton
@@ -36,7 +36,7 @@
 					variant="outline"
 					class="min-h-11"
 					:disabled="isCheckingOut"
-					@click="discardUnresolvedCheckout"
+					@click="askDiscardUnresolvedCheckout"
 				/>
 			</template>
 		</UAlert>
@@ -61,7 +61,7 @@
 					variant="outline"
 					class="min-h-11"
 					:disabled="isCheckingOut"
-					@click="discardUnresolvedCheckout"
+					@click="askDiscardUnresolvedCheckout"
 				/>
 			</template>
 		</UAlert>
@@ -72,6 +72,31 @@
 			color="warning"
 			icon="i-lucide-shield-alert"
 		/>
+		<UModal
+			v-model:open="discardOpen"
+			title="Discard unconfirmed checkout"
+			:description="discardDescription"
+			:ui="{ footer: 'justify-end' }"
+		>
+			<template #footer>
+				<div class="flex flex-wrap justify-end gap-2">
+					<UButton
+						color="neutral"
+						label="Cancel"
+						:disabled="isCheckingOut"
+						@click="discardOpen = false"
+					/>
+					<UButton
+						color="error"
+						label="Discard checkout token"
+						icon="i-lucide-trash-2"
+						class="min-h-11"
+						:disabled="isCheckingOut"
+						@click="confirmDiscardUnresolvedCheckout"
+					/>
+				</div>
+			</template>
+		</UModal>
 		<Transition
 			enter-active-class="transition duration-200 ease-out"
 			enter-from-class="translate-y-2 opacity-0"
@@ -314,7 +339,11 @@
 								v-else
 								class="text-sm text-warning"
 							>
-								Not enough stock left for this quantity
+								{{
+									pendingCheckoutMatchesCart
+										? 'Stock is below this quantity; retrying this same cart resolves the earlier checkout safely'
+										: 'Not enough stock left for this quantity'
+								}}
 							</p>
 						</div>
 						<div class="flex shrink-0 items-center gap-2">
@@ -375,7 +404,7 @@
 							isCheckingOut ||
 							!convexAuthenticated ||
 							unresolvedCheckout ||
-							hasStockShortfall
+							shortfallBlocksCheckout
 						"
 						@click="completeCheckout"
 					>
@@ -710,9 +739,15 @@ const checkoutSuccess = ref('');
 // attempt is discarded.
 const CHECKOUT_TOKEN_STORAGE_KEY = 'pos-checkout-token';
 
+type StoredCheckoutItem = {
+	productName: string;
+	quantity: number;
+};
+
 type StoredCheckoutToken = {
 	signature: string;
 	checkoutId: string;
+	items: StoredCheckoutItem[];
 };
 
 const cartSignature = computed(
@@ -730,16 +765,36 @@ function readStoredCheckoutToken(): StoredCheckoutToken | null {
 		if (!raw) return null;
 		const parsed: unknown = JSON.parse(raw);
 		if (typeof parsed !== 'object' || parsed === null) return null;
-		const { signature, checkoutId } = parsed as Record<string, unknown>;
+		const { signature, checkoutId, items } = parsed as Record<
+			string,
+			unknown
+		>;
 		if (
 			typeof signature !== 'string' ||
 			typeof checkoutId !== 'string' ||
 			signature.length === 0 ||
-			checkoutId.length === 0
+			checkoutId.length === 0 ||
+			!Array.isArray(items) ||
+			items.length === 0
 		) {
 			return null;
 		}
-		return { signature, checkoutId };
+		const parsedItems: StoredCheckoutItem[] = [];
+		for (const item of items) {
+			if (typeof item !== 'object' || item === null) return null;
+			const { productName, quantity } = item as Record<string, unknown>;
+			if (
+				typeof productName !== 'string' ||
+				productName.length === 0 ||
+				typeof quantity !== 'number' ||
+				!Number.isInteger(quantity) ||
+				quantity <= 0
+			) {
+				return null;
+			}
+			parsedItems.push({ productName, quantity });
+		}
+		return { signature, checkoutId, items: parsedItems };
 	} catch {
 		return null;
 	}
@@ -777,17 +832,18 @@ function describeCheckoutError(error: unknown): {
 } {
 	// The Convex client rejects a mutation only with a server result; a lost
 	// connection keeps the checkout pending (and retried) instead. A server
-	// rejection aborts the whole transaction, so nothing was recorded.
+	// rejection carries Convex's mutation prefix, aborts the whole transaction,
+	// and records nothing. Anything else is not proven to be a server result.
 	const message = error instanceof Error ? error.message : String(error);
-	const match =
-		/Uncaught Error: ([^\n]+)|\[CONVEX M\([^)]*\)\]\s*([^\n]+)/.exec(
-			message,
-		);
-	const reason = match ? (match[1] ?? match[2]) : undefined;
-	if (reason !== undefined || message.includes('[CONVEX ')) {
+	const serverMatch = /\[CONVEX M\([^)]*\)\]\s*([^\n]+)/.exec(message);
+	if (serverMatch) {
+		const rawReason = serverMatch[1]?.trim() ?? '';
+		const reason =
+			/^Uncaught Error:\s*(.+)$/.exec(rawReason)?.[1]?.trim() ??
+			rawReason;
 		return {
 			title: 'Checkout rejected — nothing was recorded',
-			message: `${reason ?? 'The server rejected the checkout'}. The cart was not changed.`,
+			message: `${reason || 'The server rejected the checkout'}. The cart was not changed.`,
 			definitive: true,
 		};
 	}
@@ -808,13 +864,24 @@ function describeCheckoutError(error: unknown): {
 // ambiguous failure.
 const tokenStorageAvailable = ref<boolean | null>(null);
 const pendingCheckoutToken = ref<StoredCheckoutToken | null>(null);
+const discardOpen = ref(false);
 const hasPendingCheckoutToken = computed(
 	() => pendingCheckoutToken.value !== null,
+);
+const pendingCheckoutMatchesCart = computed(
+	() =>
+		pendingCheckoutToken.value !== null &&
+		pendingCheckoutToken.value.signature === cartSignature.value,
 );
 const unresolvedCheckout = computed(
 	() =>
 		pendingCheckoutToken.value !== null &&
 		pendingCheckoutToken.value.signature !== cartSignature.value,
+);
+// An unresolved same-cart token may mean the sale already deducted stock. Its
+// replay is idempotent on the server, so shortfall must not block resolving it.
+const shortfallBlocksCheckout = computed(
+	() => hasStockShortfall.value && !pendingCheckoutMatchesCart.value,
 );
 const showUnresolvedCheckoutAlert = computed(
 	() =>
@@ -831,9 +898,19 @@ const unresolvedCheckoutDescription = computed(() => {
 		? `An earlier checkout attempt was interrupted before its result arrived — it may or may not have been recorded. ${retention} Rebuild the exact same cart and complete checkout again to resolve it safely. Check the sales records before discarding this attempt to check out a different cart.`
 		: `An earlier checkout attempt was interrupted before its result arrived — it may or may not have been recorded. ${retention} Completing checkout again with this same cart resolves it safely. Check the sales records before discarding this attempt.`;
 });
+const discardDescription = computed(() => {
+	const token = pendingCheckoutToken.value;
+	if (!token) return '';
+	const items = token.items
+		.map((item) => `${item.productName} × ${item.quantity}`)
+		.join(', ');
+	return `This discards the retry token for the earlier unconfirmed checkout: ${items}. If that checkout was recorded, checking out these items again can record a duplicate sale and stock deduction. Check the sales records before discarding.`;
+});
 
 function syncPendingCheckoutToken() {
-	pendingCheckoutToken.value = readStoredCheckoutToken();
+	const stored = readStoredCheckoutToken();
+	pendingCheckoutToken.value = stored;
+	if (!stored) discardOpen.value = false;
 }
 
 function handleCheckoutTokenStorageEvent(event: StorageEvent) {
@@ -851,11 +928,22 @@ onBeforeUnmount(() => {
 	window.removeEventListener('storage', handleCheckoutTokenStorageEvent);
 });
 
+function askDiscardUnresolvedCheckout() {
+	if (isCheckingOut.value || !hasPendingCheckoutToken.value) return;
+	discardOpen.value = true;
+}
+
 function discardUnresolvedCheckout() {
 	clearStoredCheckoutToken();
 	pendingCheckoutToken.value = null;
+	discardOpen.value = false;
 	checkoutErrorTitle.value = '';
 	checkoutError.value = '';
+}
+
+function confirmDiscardUnresolvedCheckout() {
+	if (isCheckingOut.value) return;
+	discardUnresolvedCheckout();
 }
 
 // Serialize token selection across tabs when the browser supports Web Locks;
@@ -875,7 +963,7 @@ async function completeCheckout() {
 	if (
 		isCheckingOut.value ||
 		cartItems.value.length === 0 ||
-		hasStockShortfall.value ||
+		shortfallBlocksCheckout.value ||
 		unresolvedCheckout.value
 	) {
 		return;
@@ -886,23 +974,44 @@ async function completeCheckout() {
 	checkoutSuccess.value = '';
 	const signature = cartSignature.value;
 	try {
-		const token = await withCheckoutTokenLock(() => {
-			const stored =
-				readStoredCheckoutToken() ?? pendingCheckoutToken.value;
-			if (stored && stored.signature !== signature) {
-				pendingCheckoutToken.value = stored;
-				return null;
-			}
-			const checkoutId = stored ? stored.checkoutId : createRequestId();
-			const next = { signature, checkoutId };
-			// Persist the token before the request so a page reload during the
-			// checkout keeps the retry idempotent. Keep it in memory too when
-			// browser storage is unavailable so retrying on this page reuses the
-			// id.
-			tokenStorageAvailable.value = writeStoredCheckoutToken(next);
-			pendingCheckoutToken.value = next;
-			return next;
-		});
+		let token: StoredCheckoutToken | null;
+		try {
+			token = await withCheckoutTokenLock(() => {
+				const stored =
+					readStoredCheckoutToken() ?? pendingCheckoutToken.value;
+				if (stored && stored.signature !== signature) {
+					pendingCheckoutToken.value = stored;
+					return null;
+				}
+				const next: StoredCheckoutToken =
+					stored && stored.signature === signature
+						? stored
+						: {
+								signature,
+								checkoutId: createRequestId(),
+								items: cartItems.value.map(
+									({ product, quantity }) => ({
+										productName: product.productname,
+										quantity,
+									}),
+								),
+							};
+				// Persist the token before the request so a page reload during
+				// the checkout keeps the retry idempotent. Keep it in memory too
+				// when browser storage is unavailable so retrying on this page
+				// reuses the id.
+				tokenStorageAvailable.value = writeStoredCheckoutToken(next);
+				pendingCheckoutToken.value = next;
+				return next;
+			});
+		} catch {
+			// No checkout request was sent; leave any stored retry token intact.
+			checkoutErrorTitle.value =
+				'Checkout could not start — nothing was recorded';
+			checkoutError.value =
+				'The checkout request was not sent. Please try again.';
+			return;
+		}
 		if (!token) return;
 		const result = await checkout({
 			checkoutId: token.checkoutId,
