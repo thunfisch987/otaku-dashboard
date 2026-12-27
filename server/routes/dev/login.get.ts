@@ -2,7 +2,7 @@
  * Dev-only convenience login for automated browser checks.
  *
  * Only exists while running `nuxt dev` and only when ENABLE_DEV_TOOLS is set
- * for a non-production site URL. It signs in as the seeded operator account
+ * for a loopback dev site URL. It signs in as the seeded operator account
  * through the normal same-origin /api/auth proxy, so the session cookie stays
  * first-party and nuxt-convex's cookie→JWT exchange keeps working exactly like
  * a human login.
@@ -19,9 +19,9 @@ import {
 	getQuery,
 	getRequestURL,
 } from 'nuxt/server';
+import { isDevToolsEnabled } from '~~/convex/env';
 
 const DEFAULT_NEXT = '/dash/dashboard';
-const PRODUCTION_HOST_SUFFIX = 'lilbitgay.de';
 
 function safeNextPath(value: unknown): string {
 	const raw = Array.isArray(value) ? value[0] : value;
@@ -45,26 +45,8 @@ function isControlCharacter(char: string): boolean {
 	return code <= 0x1f || code === 0x7f;
 }
 
-function isProductionSite(siteUrl: string | undefined): boolean {
-	if (!siteUrl) return false;
-	try {
-		const host = new URL(siteUrl).hostname.toLowerCase();
-		return (
-			host === PRODUCTION_HOST_SUFFIX ||
-			host.endsWith(`.${PRODUCTION_HOST_SUFFIX}`)
-		);
-	} catch {
-		return false;
-	}
-}
-
 export default defineHandler(async (event) => {
-	const siteUrl = process.env.NUXT_PUBLIC_SITE_URL ?? process.env.SITE_URL;
-	if (
-		!import.meta.dev ||
-		process.env.ENABLE_DEV_TOOLS !== 'true' ||
-		isProductionSite(siteUrl)
-	) {
+	if (!import.meta.dev || !isDevToolsEnabled()) {
 		throw createError({ status: 404, statusText: 'Not Found' });
 	}
 

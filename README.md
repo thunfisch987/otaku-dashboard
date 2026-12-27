@@ -222,9 +222,10 @@ page that cannot load or write data.
 
 1. Set `ENABLE_DEV_TOOLS=true`, `DEV_AUTH_EMAIL`, and `DEV_AUTH_PASSWORD` on
    the Convex deployment (see [Convex deployment
-   environment](#convex-deployment-environment)) and in `.env.local`, then
-   restart `bun run dev` so the Nuxt route reads them. The seed runs inside
-   Convex and only sees the deployment values.
+   environment](#convex-deployment-environment)) and in `.env.local`. Keep
+   `SITE_URL` (and `NUXT_PUBLIC_SITE_URL` if set) on a loopback dev URL such as
+   `http://localhost:3001`, then restart `bun run dev` so the Nuxt route reads
+   them. The seed runs inside Convex and only sees the deployment values.
 2. Run `bun run seed:dev`. It creates the dev operator plus demo data:
    products at zero and low stock, helper pricing, sales history, an active
    preorder form with submissions. Demo rows use the `[demo] ` product prefix
@@ -232,8 +233,8 @@ page that cannot load or write data.
    `dev-demo` form slug, so they never touch real data. Re-seeding recreates the
    operator account, so sign in again afterwards.
 3. Open `http://localhost:3001/dev/login?next=/dash/dashboard`. The route exists
-   only under `nuxt dev`, requires `ENABLE_DEV_TOOLS=true`, refuses a production
-   site URL, and signs in through the normal `/api/auth` proxy so the cookie is
+   only under `nuxt dev`, requires `ENABLE_DEV_TOOLS=true` and a loopback dev
+   `SITE_URL`, and signs in through the normal `/api/auth` proxy so the cookie is
    first-party and the Convex JWT exchange matches a human login.
 
 Public `preorder/[slug].vue` pages need no login.
