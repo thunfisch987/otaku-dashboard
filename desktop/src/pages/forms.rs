@@ -1,3 +1,4 @@
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
@@ -16,11 +17,10 @@ use crate::core::format::{
     cents_from_amount, csv_row, eur, fmt_csv_datetime, fmt_date, fmt_datetime, local_date_ms,
     local_datetime_ms, now_ms, parse_day, section_label, slugify, today_input,
 };
-use crate::core::models::{
-    CreateFormResult, OnigiriPricing, PreorderForm, PrepTotal, Product, Submission,
-};
+use crate::core::models::{CreateFormResult, PreorderForm, PrepTotal, Product, Submission};
+use crate::core::pricing::OnigiriPricingState;
 use crate::core::{CoreError, CoreResult};
-use crate::ui::input::TextInput;
+use crate::ui::input::{TextInput, input_view};
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
 
@@ -48,7 +48,7 @@ pub struct PendingRemove {
 pub struct FormsState {
     pub forms: Vec<PreorderForm>,
     pub products: Vec<Product>,
-    pub pricing: Option<OnigiriPricing>,
+    pub pricing: OnigiriPricingState,
     pub loading: bool,
     pub loaded_once: bool,
     pub error: Option<String>,
@@ -61,6 +61,7 @@ pub struct FormsState {
     pub totals_error: Option<String>,
     pub submissions_error: Option<String>,
     pub builder: Option<FormBuilderState>,
+    pub builder_seq: u64,
     pub pending_remove: Option<PendingRemove>,
     pub action_busy_form: Option<String>,
     pub review_seq: u64,
@@ -165,6 +166,12 @@ pub fn orders_csv(submissions: &[Submission]) -> String {
 }
 
 impl AppRoot {
+    fn forms_mutating(&self) -> bool {
+        self.forms.builder.as_ref().is_some_and(|b| b.saving)
+            || self.forms.pending_remove.as_ref().is_some_and(|p| p.busy)
+            || self.forms.action_busy_form.is_some()
+    }
+
     pub fn load_forms(&mut self, cx: &mut Context<Self>, silent: bool) {
         if self.forms.loading {
             return;
@@ -175,7 +182,7 @@ impl AppRoot {
         }
         cx.notify();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || {
                 let forms = client.fetch_forms();
@@ -195,6 +202,12 @@ impl AppRoot {
                     return;
                 }
                 if let Err(error) = &products
+                    && error.is_auth()
+                {
+                    this.on_auth_expired(cx);
+                    return;
+                }
+                if let Err(error) = &pricing
                     && error.is_auth()
                 {
                     this.on_auth_expired(cx);
@@ -228,7 +241,7 @@ impl AppRoot {
                     }
                     Err(error) => this.forms.products_error = Some(error.message),
                 }
-                this.forms.pricing = pricing.ok().flatten();
+                this.forms.pricing = OnigiriPricingState::from_result(pricing);
                 if this.forms.selected_form_id.is_some() {
                     this.load_review(cx, true);
                 }
@@ -253,7 +266,7 @@ impl AppRoot {
         cx.notify();
         let client = self.client.clone();
         let requested_form_id = form_id.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || {
                 let totals = client.fetch_prep_totals(&form_id);
@@ -302,6 +315,14 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.forms_mutating() {
+            self.notify(
+                "Wait for the current form change to finish before refreshing.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         self.load_forms(cx, false);
         if self.forms.selected_form_id.is_some() {
             self.load_review(cx, false);
@@ -309,6 +330,14 @@ impl AppRoot {
     }
 
     pub fn forms_select(&mut self, form_id: String, cx: &mut Context<Self>) {
+        if self.forms_mutating() {
+            self.notify(
+                "Wait for the current form change to finish before switching forms.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         self.forms.selected_form_id = Some(form_id);
         self.forms.review_seq = self.forms.review_seq.wrapping_add(1);
         self.forms.review_loaded = false;
@@ -321,6 +350,14 @@ impl AppRoot {
     }
 
     pub fn forms_back(&mut self, _: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.forms_mutating() {
+            self.notify(
+                "Wait for the current form change to finish before leaving this form.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         self.forms.selected_form_id = None;
         self.forms.review_seq = self.forms.review_seq.wrapping_add(1);
         self.forms.review_loaded = false;
@@ -334,7 +371,7 @@ impl AppRoot {
     }
 
     pub fn forms_toggle_active(&mut self, form_id: String, activate: bool, cx: &mut Context<Self>) {
-        if self.forms.action_busy_form.is_some() {
+        if self.forms_mutating() {
             return;
         }
         if activate
@@ -353,7 +390,7 @@ impl AppRoot {
         self.forms.action_busy_form = Some(form_id.clone());
         cx.notify();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || {
                 client.mutate::<serde_json::Value>(
@@ -432,7 +469,10 @@ impl AppRoot {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.forms.builder.is_some() {
+        if self.forms_mutating()
+            || self.forms.builder.is_some()
+            || self.forms.pending_remove.is_some()
+        {
             return;
         }
         let name = self.modal_input(cx, window, "Spring event preorder", "");
@@ -440,6 +480,7 @@ impl AppRoot {
         let close_date = self.modal_input(cx, window, "YYYY-MM-DD (optional)", "");
         let close_time = self.modal_input(cx, window, "HH:MM", "18:00");
         let focus = name.clone();
+        self.forms.builder_seq = self.forms.builder_seq.wrapping_add(1);
         self.forms.builder = Some(FormBuilderState {
             name,
             event_date,
@@ -463,21 +504,54 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         if self.forms.builder.as_ref().is_some_and(|b| b.saving) {
+            self.notify(
+                "Wait for the form save to finish before closing.",
+                NoticeKind::Warning,
+                cx,
+            );
             return;
         }
+        self.forms.builder_seq = self.forms.builder_seq.wrapping_add(1);
         self.forms.builder = None;
         self._modal_subs.clear();
         cx.notify();
     }
 
-    pub fn builder_force_close(&mut self, cx: &mut Context<Self>) {
+    /// Closes the builder only when it is still the one that started the save.
+    pub fn builder_force_close(&mut self, builder_seq: u64, cx: &mut Context<Self>) -> bool {
+        if self.forms.builder_seq != builder_seq {
+            return false;
+        }
+        self.forms.builder_seq = self.forms.builder_seq.wrapping_add(1);
         self.forms.builder = None;
         self._modal_subs.clear();
         cx.notify();
+        true
+    }
+
+    fn builder_set_error(
+        &mut self,
+        builder_seq: u64,
+        message: String,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.forms.builder_seq != builder_seq {
+            return false;
+        }
+        let Some(builder) = self.forms.builder.as_mut() else {
+            return false;
+        };
+        builder.saving = false;
+        builder.error = Some(message);
+        cx.notify();
+        true
     }
 
     pub fn builder_toggle_food(&mut self, cx: &mut Context<Self>) {
         if let Some(builder) = self.forms.builder.as_mut() {
+            if builder.saving {
+                return;
+            }
             builder.include_food = !builder.include_food;
             if !builder.include_food {
                 builder.items.retain(|(_, section)| section != "food");
@@ -489,6 +563,9 @@ impl AppRoot {
 
     pub fn builder_toggle_snacks(&mut self, cx: &mut Context<Self>) {
         if let Some(builder) = self.forms.builder.as_mut() {
+            if builder.saving {
+                return;
+            }
             builder.include_snacks = !builder.include_snacks;
             if !builder.include_snacks {
                 builder.items.retain(|(_, section)| section != "snacks");
@@ -500,6 +577,9 @@ impl AppRoot {
 
     pub fn builder_toggle_active(&mut self, cx: &mut Context<Self>) {
         if let Some(builder) = self.forms.builder.as_mut() {
+            if builder.saving {
+                return;
+            }
             builder.is_active = !builder.is_active;
             builder.error = None;
             cx.notify();
@@ -568,6 +648,14 @@ impl AppRoot {
                 cx.notify();
             }
         };
+
+        if let Some(reason) = self.forms.pricing.onigiri_save_block_reason() {
+            return set_error(
+                self,
+                format!("{reason} Refresh forms and try again before creating a preorder form."),
+                cx,
+            );
+        }
 
         if name.is_empty() {
             return set_error(self, "Enter a form name.".to_string(), cx);
@@ -702,6 +790,7 @@ impl AppRoot {
                 section: section.clone(),
             })
             .collect();
+        let builder_seq = self.forms.builder_seq;
         if let Some(builder) = self.forms.builder.as_mut() {
             builder.saving = true;
             builder.error = None;
@@ -710,7 +799,7 @@ impl AppRoot {
 
         let client = self.client.clone();
         let form_name = name.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || -> CoreResult<CreateFormResult> {
                 client.create_form(
@@ -725,7 +814,7 @@ impl AppRoot {
             },
             move |this, result, cx| match result {
                 Ok(created) => {
-                    this.builder_force_close(cx);
+                    this.builder_force_close(builder_seq, cx);
                     this.notify(
                         if is_active {
                             format!(
@@ -751,7 +840,14 @@ impl AppRoot {
                     if error.is_auth() {
                         this.on_auth_expired(cx);
                     } else {
-                        set_error(this, error.message, cx);
+                        let message = error.message;
+                        if !this.builder_set_error(builder_seq, message.clone(), cx) {
+                            this.notify(
+                                format!("Could not create preorder form “{form_name}”: {message}"),
+                                NoticeKind::Error,
+                                cx,
+                            );
+                        }
                     }
                 }
             },
@@ -847,6 +943,12 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.forms_mutating()
+            || self.forms.builder.is_some()
+            || self.forms.pending_remove.is_some()
+        {
+            return;
+        }
         self.forms.pending_remove = Some(PendingRemove {
             submission,
             busy: false,
@@ -862,6 +964,11 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         if self.forms.pending_remove.as_ref().is_some_and(|p| p.busy) {
+            self.notify(
+                "Wait for the preorder removal to finish before closing.",
+                NoticeKind::Warning,
+                cx,
+            );
             return;
         }
         self.forms.pending_remove = None;
@@ -881,6 +988,7 @@ impl AppRoot {
             return;
         }
         let submission_id = pending.submission.id.clone();
+        let request_submission_id = submission_id.clone();
         let name = pending.submission.full_name();
         if let Some(pending) = self.forms.pending_remove.as_mut() {
             pending.busy = true;
@@ -888,17 +996,24 @@ impl AppRoot {
         }
         cx.notify();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || {
                 client.mutate::<serde_json::Value>(
                     "preorders:removeSubmission",
-                    json!({ "submissionId": submission_id }),
+                    json!({ "submissionId": request_submission_id }),
                 )
             },
             move |this, result, cx| match result {
                 Ok(_) => {
-                    this.forms.pending_remove = None;
+                    if this
+                        .forms
+                        .pending_remove
+                        .as_ref()
+                        .is_some_and(|pending| pending.submission.id == submission_id)
+                    {
+                        this.forms.pending_remove = None;
+                    }
                     this.notify(
                         format!("Preorder removed for {name}. Preparation totals and the submission count were reduced."),
                         NoticeKind::Success,
@@ -909,9 +1024,22 @@ impl AppRoot {
                 Err(error) => {
                     if error.is_auth() {
                         this.on_auth_expired(cx);
-                    } else if let Some(pending) = this.forms.pending_remove.as_mut() {
-                        pending.busy = false;
-                        pending.error = Some(error.message);
+                    } else if this
+                        .forms
+                        .pending_remove
+                        .as_ref()
+                        .is_some_and(|pending| pending.submission.id == submission_id)
+                    {
+                        if let Some(pending) = this.forms.pending_remove.as_mut() {
+                            pending.busy = false;
+                            pending.error = Some(error.message);
+                        }
+                    } else {
+                        this.notify(
+                            format!("Could not remove preorder for {name}: {}", error.message),
+                            NoticeKind::Error,
+                            cx,
+                        );
                     }
                 }
             },
@@ -946,6 +1074,9 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
         let error = pending.error.clone();
         let card = ticket()
             .w(px(580.))
+            .max_h_full()
+            .h_auto()
+            .overflow_y_scrollbar()
             .p(px(24.))
             .gap(px(14.))
             .child(
@@ -973,6 +1104,7 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                     )
                     .child(
                         button("remove-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                            .when(busy, |d| d.opacity(0.45))
                             .on_click(cx.listener(AppRoot::review_cancel_remove)),
                     ),
             )
@@ -1035,18 +1167,7 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
     };
 
     if let Some(card) = overlay_card {
-        root = root.child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(overlay())
-                .child(card),
-        );
+        root = root.child(modal_overlay(card));
     }
     root.into_any_element()
 }
@@ -1672,6 +1793,7 @@ fn render_builder(
 ) -> AnyElement {
     let products = this.forms.products.clone();
     let pricing = this.forms.pricing.clone();
+    let pricing_blocked = pricing.onigiri_save_block_reason().is_some();
     let saving = builder.saving;
     let error = builder.error.clone();
     let include_food = builder.include_food;
@@ -1683,7 +1805,8 @@ fn render_builder(
 
     let mut card = ticket()
         .w(px(920.))
-        .max_h(px(840.))
+        .max_h_full()
+        .h_auto()
         .overflow_y_scrollbar()
         .p(px(24.))
         .gap(px(12.));
@@ -1709,6 +1832,8 @@ fn render_builder(
             )
             .child(
                 button("builder-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                    .disabled(saving)
+                    .when(saving, |d| d.opacity(0.45))
                     .on_click(cx.listener(AppRoot::forms_close_builder)),
             ),
     );
@@ -1720,15 +1845,36 @@ fn render_builder(
         ));
     }
 
-    card = card.child(field_input("Form name", &builder.name));
+    card = card.child(field(
+        "Form name",
+        input_view(&builder.name).disabled(saving),
+    ));
     card = card.child(
         div()
             .flex()
             .flex_row()
             .gap(px(10.))
-            .child(field_input("Event date (YYYY-MM-DD)", &builder.event_date).flex_1())
-            .child(field_input("Close date — optional (YYYY-MM-DD)", &builder.close_date).flex_1())
-            .child(field_input("Close time (HH:MM)", &builder.close_time).flex_1()),
+            .child(
+                field(
+                    "Event date (YYYY-MM-DD)",
+                    input_view(&builder.event_date).disabled(saving),
+                )
+                .flex_1(),
+            )
+            .child(
+                field(
+                    "Close date — optional (YYYY-MM-DD)",
+                    input_view(&builder.close_date).disabled(saving),
+                )
+                .flex_1(),
+            )
+            .child(
+                field(
+                    "Close time (HH:MM)",
+                    input_view(&builder.close_time).disabled(saving),
+                )
+                .flex_1(),
+            ),
     );
 
     let toggles = div()
@@ -1741,6 +1887,8 @@ fn render_builder(
                 .checked(include_food)
                 .label("Include food step")
                 .cursor_pointer()
+                .disabled(saving)
+                .when(saving, |d| d.opacity(0.55))
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_food(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -1762,6 +1910,8 @@ fn render_builder(
                 .checked(include_snacks)
                 .label("Include snacks step")
                 .cursor_pointer()
+                .disabled(saving)
+                .when(saving, |d| d.opacity(0.55))
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_snacks(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -1783,6 +1933,8 @@ fn render_builder(
                 .checked(is_active)
                 .label("Activate after creating")
                 .cursor_pointer()
+                .disabled(saving)
+                .when(saving, |d| d.opacity(0.55))
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_active(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -1797,12 +1949,31 @@ fn render_builder(
         );
     card = card.child(toggles);
 
-    if pricing.is_none() {
-        card = card.child(banner(
-            "warning",
-            "Shared Onigiri prices could not be loaded",
-            Some("Onigiri menu items still use whatever shared pricing the server has when the form is created."),
-        ));
+    match &pricing {
+        OnigiriPricingState::Loading => {
+            card = card.child(banner(
+                "info",
+                "Shared Onigiri prices are still loading",
+                Some("Saving the form is disabled until shared pricing finishes loading."),
+            ));
+        }
+        OnigiriPricingState::Failed(error) => {
+            card = card.child(banner(
+                "error",
+                "Shared Onigiri prices could not be loaded",
+                Some(&format!(
+                    "{error} Saving the form is disabled; refresh forms and try again."
+                )),
+            ));
+        }
+        OnigiriPricingState::NotConfigured => {
+            card = card.child(banner(
+                "warning",
+                "Shared Onigiri prices are not configured yet",
+                Some("The first Onigiri product or a shared-price save sets the price used by every Onigiri product."),
+            ));
+        }
+        OnigiriPricingState::Loaded(_) => {}
     }
 
     let sections: Vec<(&str, &str, bool, &str)> = vec![
@@ -1882,6 +2053,8 @@ fn render_builder(
                         BtnKind::Ink,
                         BtnSize::Sm,
                     )
+                    .disabled(saving)
+                    .when(saving, |d| d.opacity(0.45))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.builder_remove_product(remove_id.clone(), cx)
                     })),
@@ -1934,6 +2107,8 @@ fn render_builder(
                         .font_weight(SEMIBOLD)
                         .text_size(px(12.))
                         .cursor_pointer()
+                        .disabled(saving)
+                        .when(saving, |d| d.opacity(0.45))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.builder_add_product(id.clone(), section_owned.clone(), cx)
                         })),
@@ -1970,6 +2145,7 @@ fn render_builder(
                 .gap(px(8.))
                 .child(
                     button("builder-cancel", "Close", BtnKind::Ghost, BtnSize::Md)
+                        .disabled(saving)
                         .when(saving, |d| d.opacity(0.45))
                         .on_click(cx.listener(AppRoot::forms_close_builder)),
                 )
@@ -1984,7 +2160,8 @@ fn render_builder(
                         BtnSize::Md,
                         cx,
                     )
-                    .when(saving, |d| d.opacity(0.55))
+                    .disabled(saving || pricing_blocked)
+                    .when(saving || pricing_blocked, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::builder_save)),
                 ),
         );

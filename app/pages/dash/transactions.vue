@@ -328,7 +328,7 @@ const saleColumns: TableColumn<SaleRow>[] = [
 				color: 'error',
 				variant: 'subtle',
 				size: 'sm',
-				class: 'min-h-10',
+				class: 'min-h-11',
 				disabled: isReverting.value,
 				'aria-label': `Revert sale ${original._saleId}`,
 				onClick: () => askRevertSale(original._saleId),
