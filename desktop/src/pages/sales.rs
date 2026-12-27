@@ -102,7 +102,7 @@ impl AppRoot {
         cx.notify();
         let day = self.sales.day.clone();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || -> CoreResult<Vec<Sale>> {
                 let date = parse_day(&day).map_err(CoreError::rejected)?;
@@ -140,6 +140,9 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sales.reverting {
+            return;
+        }
         let raw = self.sales.day_input.read(cx).value();
         match parse_day(&raw) {
             Ok(date) => {
@@ -154,6 +157,9 @@ impl AppRoot {
     }
 
     fn sales_set_day(&mut self, day: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sales.reverting {
+            return;
+        }
         self.sales.day = day.clone();
         self.sales.sales.clear();
         self.sales.loaded_once = false;
@@ -200,6 +206,9 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sales.reverting {
+            return;
+        }
         self.load_sales(cx, false);
     }
 
@@ -240,6 +249,9 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sales.reverting || self.sales.pending_revert.is_some() {
+            return;
+        }
         self.sales.pending_revert = Some(sale);
         self.sales.revert_error = None;
         self.sales.reverting = false;
@@ -253,6 +265,11 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         if self.sales.reverting {
+            self.notify(
+                "Wait for the revert to finish before closing.",
+                NoticeKind::Warning,
+                cx,
+            );
             return;
         }
         self.sales.pending_revert = None;
@@ -277,20 +294,28 @@ impl AppRoot {
         cx.notify();
         let client = self.client.clone();
         let sale_id = sale.id.clone();
-        Self::spawn_task(
+        let request_sale_id = sale_id.clone();
+        self.spawn_session_task(
             cx,
             move || {
                 client.mutate::<serde_json::Value>(
                     "transactions:revertSale",
-                    json!({ "saleId": sale_id }),
+                    json!({ "saleId": request_sale_id }),
                 )
             },
-            |this, result, cx| {
+            move |this, result, cx| {
                 this.sales.reverting = false;
                 match result {
                     Ok(_) => {
-                        this.sales.pending_revert = None;
-                        this.sales.revert_error = None;
+                        if this
+                            .sales
+                            .pending_revert
+                            .as_ref()
+                            .is_some_and(|pending| pending.id == sale_id)
+                        {
+                            this.sales.pending_revert = None;
+                            this.sales.revert_error = None;
+                        }
                         this.notify(
                             "Sale reverted. Its items were removed and the stock was restored to inventory.",
                             NoticeKind::Success,
@@ -301,8 +326,19 @@ impl AppRoot {
                     Err(error) => {
                         if error.is_auth() {
                             this.on_auth_expired(cx);
-                        } else {
+                        } else if this
+                            .sales
+                            .pending_revert
+                            .as_ref()
+                            .is_some_and(|pending| pending.id == sale_id)
+                        {
                             this.sales.revert_error = Some(error.message);
+                        } else {
+                            this.notify(
+                                format!("Could not revert sale {sale_id}: {}", error.message),
+                                NoticeKind::Error,
+                                cx,
+                            );
                         }
                     }
                 }
@@ -655,6 +691,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                     )
                     .child(
                         button("sales-revert-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                            .when(reverting, |d| d.opacity(0.45))
                             .on_click(cx.listener(AppRoot::sales_cancel_revert)),
                     ),
             );
@@ -700,6 +737,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                 .items_center()
                 .justify_center()
                 .bg(overlay())
+                .occlude()
                 .child(modal),
         );
         return root.into_any_element();

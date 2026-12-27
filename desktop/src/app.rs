@@ -16,7 +16,7 @@ use crate::core::convex::ConvexClient;
 use crate::core::models::AuthUser;
 use crate::pages::dashboard::DashboardState;
 use crate::pages::forms::FormsState;
-use crate::pages::inventory::InventoryState;
+use crate::pages::inventory::{InventoryModal, InventoryState};
 use crate::pages::pos::PosState;
 use crate::pages::sales::SalesState;
 use crate::ui::theme::*;
@@ -89,6 +89,7 @@ pub struct AppRoot {
     pub config: Config,
     pub client: Arc<ConvexClient>,
     pub auth: AuthState,
+    pub session_epoch: u64,
     pub user: Option<AuthUser>,
     pub login_busy: Option<LoginBusy>,
     pub login_cancel: Option<Arc<AtomicBool>>,
@@ -132,6 +133,7 @@ impl AppRoot {
             } else {
                 AuthState::SignedOut
             },
+            session_epoch: 0,
             user: None,
             login_busy: None,
             login_cancel: None,
@@ -173,7 +175,80 @@ impl AppRoot {
         .detach();
     }
 
+    /// Runs an async page task only while it still belongs to the signed-in
+    /// session that started it. Responses that arrive after sign-out, auth
+    /// expiry, or a new sign-in are discarded instead of touching fresh state.
+    pub fn spawn_session_task<T: Send + 'static>(
+        &self,
+        cx: &mut Context<Self>,
+        work: impl FnOnce() -> CoreResult<T> + Send + 'static,
+        then: impl FnOnce(&mut Self, CoreResult<T>, &mut Context<Self>) + 'static,
+    ) {
+        let epoch = self.session_epoch;
+        Self::spawn_task(cx, work, move |this, result, cx| {
+            if this.auth != AuthState::SignedIn || this.session_epoch != epoch {
+                return;
+            }
+            then(this, result, cx);
+        });
+    }
+
+    /// True while any mutation callback is still in flight. Sign-out and page
+    /// navigation wait so a late response cannot close or replace another
+    /// modal or report into a different screen.
+    pub fn has_in_flight_mutation(&self) -> bool {
+        self.pos.checking_out
+            || self.inventory.pricing_saving
+            || self
+                .inventory
+                .modal
+                .as_ref()
+                .is_some_and(InventoryModal::is_busy)
+            || self.sales.reverting
+            || self.forms.builder.as_ref().is_some_and(|b| b.saving)
+            || self.forms.pending_remove.as_ref().is_some_and(|p| p.busy)
+            || self.forms.action_busy_form.is_some()
+    }
+
+    fn reset_session_state(&mut self) {
+        let sales_seq = self.sales.request_seq.wrapping_add(1);
+        let review_seq = self.forms.review_seq.wrapping_add(1);
+        self.dashboard = DashboardState::default();
+        self.inventory.products.clear();
+        self.inventory.pricing = None;
+        self.inventory.impact = None;
+        self.inventory.loading = false;
+        self.inventory.loaded_once = false;
+        self.inventory.error = None;
+        self.inventory.pricing_error = None;
+        self.inventory.pricing_open = false;
+        self.inventory.pricing_saving = false;
+        self.inventory.pricing_error_inline = None;
+        self.inventory.selected.clear();
+        self.inventory.modal = None;
+        self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
+        self.pos = PosState::new();
+        self.sales.sales.clear();
+        self.sales.loaded_once = false;
+        self.sales.loading = false;
+        self.sales.error = None;
+        self.sales.pending_revert = None;
+        self.sales.reverting = false;
+        self.sales.revert_error = None;
+        self.sales.request_seq = sales_seq;
+        self.forms = FormsState::default();
+        self.forms.review_seq = review_seq;
+        self._modal_subs.clear();
+        self.theme_picker_open = false;
+    }
+
     pub fn on_auth_expired(&mut self, cx: &mut Context<Self>) {
+        // Already signed out (for example a second in-flight request failed
+        // after logout): do not overwrite the screen with a bogus session error.
+        if self.auth != AuthState::SignedIn {
+            return;
+        }
+        self.session_epoch = self.session_epoch.wrapping_add(1);
         self.auth = AuthState::SignedOut;
         self.user = None;
         self.login_busy = None;
@@ -181,6 +256,7 @@ impl AppRoot {
         self.login_error = Some("Your session ended. Sign in again.".to_string());
         self.pending_notifications.clear();
         self.clear_notifications_pending = true;
+        self.reset_session_state();
         cx.notify();
     }
 
@@ -216,31 +292,14 @@ impl AppRoot {
     }
 
     pub fn enter_signed_in(&mut self, user: AuthUser, cx: &mut Context<Self>) {
+        self.session_epoch = self.session_epoch.wrapping_add(1);
         self.user = Some(user);
         self.auth = AuthState::SignedIn;
         self.login_busy = None;
         self.login_cancel = None;
         self.login_error = None;
+        self.reset_session_state();
         self.page = Page::Dashboard;
-        self.dashboard = DashboardState::default();
-        self.inventory.products.clear();
-        self.inventory.pricing = None;
-        self.inventory.impact = None;
-        self.inventory.loaded_once = false;
-        self.inventory.loading = false;
-        self.inventory.error = None;
-        self.inventory.selected.clear();
-        self.inventory.modal = None;
-        self.inventory.pricing_open = false;
-        self.pos = PosState::new();
-        self.sales.sales.clear();
-        self.sales.loaded_once = false;
-        self.sales.loading = false;
-        self.sales.error = None;
-        self.sales.pending_revert = None;
-        self.sales.request_seq = self.sales.request_seq.wrapping_add(1);
-        self.forms = FormsState::default();
-        self._modal_subs.clear();
         self.load_dashboard(cx, false);
     }
 
@@ -326,7 +385,14 @@ impl AppRoot {
                 NoticeKind::Warning,
                 cx,
             );
-            cx.notify();
+            return;
+        }
+        if self.has_in_flight_mutation() {
+            self.notify(
+                "Wait for the current change to finish before signing out.",
+                NoticeKind::Warning,
+                cx,
+            );
             return;
         }
         let cookie = self.client.take_session_and_clear_local();
@@ -339,22 +405,13 @@ impl AppRoot {
             },
             |_, _, _| {},
         );
+        self.session_epoch = self.session_epoch.wrapping_add(1);
         self.auth = AuthState::SignedOut;
         self.user = None;
         self.login_busy = None;
         self.login_cancel = None;
         self.login_error = None;
-        self.dashboard = DashboardState::default();
-        self.inventory.modal = None;
-        self.pos = PosState::new();
-        self.sales.sales.clear();
-        self.sales.loaded_once = false;
-        self.sales.loading = false;
-        self.sales.error = None;
-        self.sales.pending_revert = None;
-        self.sales.request_seq = self.sales.request_seq.wrapping_add(1);
-        self.forms = FormsState::default();
-        self._modal_subs.clear();
+        self.reset_session_state();
         cx.notify();
     }
 
@@ -362,6 +419,14 @@ impl AppRoot {
 
     pub fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         if self.auth != AuthState::SignedIn {
+            return;
+        }
+        if self.has_in_flight_mutation() {
+            self.notify(
+                "Wait for the current change to finish before switching pages.",
+                NoticeKind::Warning,
+                cx,
+            );
             return;
         }
         self.inventory.modal = None;
