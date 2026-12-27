@@ -37,7 +37,12 @@
 		</template>
 		<div class="grid gap-8 lg:grid-cols-2">
 			<section>
-				<h3 class="mb-3 font-semibold">Preparation totals</h3>
+				<h3 class="mb-1 font-semibold">Preparation totals</h3>
+				<p class="mb-3 text-sm text-muted">
+					Supply costs are per-form snapshots from creation. Edit an
+					item to correct a missing or outdated cost for this form
+					only.
+				</p>
 				<p
 					v-if="
 						preparationTotals?.length &&
@@ -109,11 +114,31 @@
 								<span v-else>Supply cost unknown</span>
 							</p>
 						</div>
-						<UBadge
-							color="primary"
-							variant="subtle"
-							>{{ item.totalQuantity }}</UBadge
-						>
+						<div class="flex shrink-0 items-center gap-1">
+							<UButton
+								color="neutral"
+								variant="ghost"
+								size="sm"
+								icon="i-lucide-pencil"
+								class="min-h-11"
+								:aria-label="
+									item.unitSupplyCost === null
+										? `Set cost for ${item.productName}`
+										: `Edit cost for ${item.productName}`
+								"
+								@click="requestSupplyCostEdit(item)"
+								>{{
+									item.unitSupplyCost === null
+										? 'Set cost'
+										: 'Edit cost'
+								}}</UButton
+							>
+							<UBadge
+								color="primary"
+								variant="subtle"
+								>{{ item.totalQuantity }}</UBadge
+							>
+						</div>
 					</li>
 				</ul>
 			</section>
@@ -242,6 +267,76 @@
 	</UCard>
 
 	<UModal
+		:open="supplyCostTarget !== null"
+		title="Edit supply cost"
+		@update:open="
+			(open: boolean) => {
+				if (!open) closeSupplyCostModal();
+			}
+		"
+	>
+		<template #description>
+			<span v-if="supplyCostTarget">
+				Set the per-item supply cost snapshot for
+				<span class="font-medium">{{
+					supplyCostTarget.productName
+				}}</span>
+				on this form. This does not change the inventory product or
+				other forms. Leave empty to mark the cost as unknown.
+			</span>
+		</template>
+		<template #body>
+			<div class="space-y-3">
+				<UFormField
+					label="Supply cost per item"
+					:error="supplyCostValidationError || undefined"
+				>
+					<UInput
+						v-model="supplyCostInput"
+						inputmode="decimal"
+						placeholder="0,00"
+						trailing-icon="i-lucide-euro"
+						autofocus
+						class="min-h-11"
+						:disabled="pendingSupplyCostId !== null"
+						@keydown.enter.prevent="saveSupplyCost"
+					/>
+				</UFormField>
+				<UAlert
+					v-if="supplyCostError"
+					title="Could not update supply cost"
+					:description="
+						supplyCostError instanceof Error
+							? supplyCostError.message
+							: 'No changes were saved. Please try again.'
+					"
+					color="error"
+					icon="i-lucide-circle-alert"
+				/>
+			</div>
+		</template>
+		<template #footer>
+			<div class="flex flex-wrap justify-end gap-2">
+				<UButton
+					color="neutral"
+					label="Cancel"
+					class="min-h-11"
+					:disabled="pendingSupplyCostId !== null"
+					@click="closeSupplyCostModal"
+				/>
+				<UButton
+					color="primary"
+					label="Save cost"
+					class="min-h-11"
+					:loading="pendingSupplyCostId !== null"
+					:disabled="pendingSupplyCostId !== null"
+					@click="saveSupplyCost"
+				/>
+			</div>
+		</template>
+	</UModal>
+
+	<UModal
 		:open="submissionToRemove !== null"
 		title="Remove preorder"
 		@update:open="
@@ -309,7 +404,8 @@
 <script setup lang="ts">
 import { api } from '#convex/api';
 import type { Id } from '~~/convex/_generated/dataModel';
-import { formatCurrency } from '~/utils/currency';
+import { parseProductMoney } from '~/components/Inventory/types';
+import { formatCurrency, formatMoneyInput } from '~/utils/currency';
 
 const props = defineProps<{
 	formId: Id<'preorderForms'>;
@@ -417,6 +513,66 @@ async function confirmSubmissionRemoval() {
 		// Keep the confirmation open so the operator can retry.
 	} finally {
 		pendingRemovalId.value = null;
+	}
+}
+
+type SupplyCostTarget = {
+	productId: Id<'products'>;
+	productName: string;
+	unitSupplyCost: number | null;
+};
+const supplyCostTarget = ref<SupplyCostTarget | null>(null);
+const supplyCostInput = ref('');
+const supplyCostValidationError = ref<string | null>(null);
+const pendingSupplyCostId = ref<Id<'products'> | null>(null);
+const { mutate: updateFormItemSupplyCost, error: supplyCostError } =
+	useConvexMutation(api.preorders.updateFormItemSupplyCost);
+function requestSupplyCostEdit(item: SupplyCostTarget) {
+	supplyCostError.value = null;
+	supplyCostValidationError.value = null;
+	supplyCostInput.value =
+		item.unitSupplyCost === null
+			? ''
+			: formatMoneyInput(item.unitSupplyCost);
+	supplyCostTarget.value = item;
+}
+function closeSupplyCostModal() {
+	if (pendingSupplyCostId.value !== null) return;
+	supplyCostTarget.value = null;
+	supplyCostValidationError.value = null;
+}
+async function saveSupplyCost() {
+	const target = supplyCostTarget.value;
+	if (!target || pendingSupplyCostId.value !== null) return;
+	supplyCostError.value = null;
+	supplyCostValidationError.value = null;
+	const input = supplyCostInput.value.trim();
+	const supplyCost = input === '' ? null : parseProductMoney(input);
+	if (supplyCost === undefined) {
+		supplyCostValidationError.value =
+			'Enter a valid non-negative supply cost or leave it empty.';
+		return;
+	}
+	pendingSupplyCostId.value = target.productId;
+	try {
+		await updateFormItemSupplyCost({
+			formId: props.formId,
+			productId: target.productId,
+			supplyCost,
+		});
+		supplyCostTarget.value = null;
+		toast.add({
+			title: 'Supply cost updated',
+			description:
+				supplyCost === null
+					? `Cleared the supply cost for ${target.productName}; preparation totals are incomplete until a cost is set.`
+					: `Set ${target.productName} to ${formatCurrency(supplyCost)} each for this form.`,
+			color: 'success',
+		});
+	} catch {
+		// Keep the dialog open so the operator can retry; the error shows inline.
+	} finally {
+		pendingSupplyCostId.value = null;
 	}
 }
 

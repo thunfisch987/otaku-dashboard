@@ -102,7 +102,8 @@ const applicationTables = {
 		// Snapshot so historical forms remain readable if a product is renamed.
 		productName: v.string(),
 		section: preorderSectionValidator,
-		// Snapshot the operator's cost when this form is planned.
+		// Supply-cost snapshot copied from the product at form creation and
+		// editable per form item in the preparation review.
 		supplyCost: v.optional(v.number()),
 	})
 		.index('by_formId', ['formId'])

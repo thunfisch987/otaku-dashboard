@@ -257,19 +257,19 @@ The auth server runs inside Convex, not in Nitro:
 
 ## Data model
 
-| Table                           | Purpose                                                  |
-| ------------------------------- | -------------------------------------------------------- |
-| `products`                      | stock, price, helper price, supply cost, supplier        |
-| `productCategoryPricing`        | shared Onigiri price and helper price                    |
-| `sales` / `saleItems`           | committed checkout header + authoritative lines          |
-| `preorderForms`                 | slug, event date, close time, active flag                |
-| `preorderFormItems`             | curated menu with product-name and supply-cost snapshots |
-| `preorderSubmissions`           | one row per submitter, with items snapshot               |
-| `preorderSubmissionItems`       | authoritative submission lines                           |
-| `preorderFormStats`             | per-form counters                                        |
-| `preorderFormSubmissionWindows` | rate/idempotency windows                                 |
-| `preorderFormTotals`            | cached form totals                                       |
-| `userAvatarCache`               | cached avatar bytes; Better Auth owns profile data       |
+| Table                           | Purpose                                                           |
+| ------------------------------- | ----------------------------------------------------------------- |
+| `products`                      | stock, price, helper price, supply cost, supplier                 |
+| `productCategoryPricing`        | shared Onigiri price and helper price                             |
+| `sales` / `saleItems`           | committed checkout header + authoritative lines                   |
+| `preorderForms`                 | slug, event date, close time, active flag                         |
+| `preorderFormItems`             | curated menu with product-name and editable supply-cost snapshots |
+| `preorderSubmissions`           | one row per submitter, with items snapshot                        |
+| `preorderSubmissionItems`       | authoritative submission lines                                    |
+| `preorderFormStats`             | per-form counters                                                 |
+| `preorderFormSubmissionWindows` | rate/idempotency windows                                          |
+| `preorderFormTotals`            | cached form totals                                                |
+| `userAvatarCache`               | cached avatar bytes; Better Auth owns profile data                |
 
 `sales.itemsSnapshot` and `preorderSubmissions.items` are bounded read
 snapshots for list views; the child tables stay authoritative for history,
