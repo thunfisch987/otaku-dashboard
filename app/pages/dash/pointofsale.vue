@@ -106,7 +106,11 @@
 						v-for="option in categoryOptions"
 						:key="option.value"
 						class="min-h-11 px-3"
-						:disabled="productsPending"
+						:disabled="
+							convexAuthLoading ||
+							productsPending ||
+							!convexAuthenticated
+						"
 						:variant="
 							activeChip === option.value ? 'solid' : 'outline'
 						"
@@ -135,9 +139,23 @@
 					Loading products…
 				</div>
 				<UAlert
+					v-else-if="!convexAuthenticated"
+					title="You are not connected to point of sale data"
+					description="Sign in again to load products and enable checkout."
+					color="error"
+					icon="i-lucide-circle-alert"
+				/>
+				<UAlert
 					v-else-if="productsError"
 					title="Products could not be loaded"
 					description="Please refresh and try again."
+					color="error"
+					icon="i-lucide-circle-alert"
+				/>
+				<UAlert
+					v-else-if="!parsedProducts.success"
+					title="Products could not be read"
+					description="The product list response was not in the expected format. Refresh the page and try again."
 					color="error"
 					icon="i-lucide-circle-alert"
 				/>
@@ -350,11 +368,24 @@
 							isCheckingOut ||
 							!convexAuthenticated
 						"
+						:aria-describedby="
+							!convexAuthLoading && !convexAuthenticated
+								? 'checkout-not-connected'
+								: undefined
+						"
 						@click="completeCheckout"
 					>
 						Complete checkout
 					</UButton>
 				</div>
+				<p
+					v-if="!convexAuthLoading && !convexAuthenticated"
+					id="checkout-not-connected"
+					role="alert"
+					class="mt-2 text-sm text-error"
+				>
+					Not connected — sign in again to complete checkout.
+				</p>
 			</section>
 		</div>
 	</div>
@@ -468,10 +499,12 @@ const {
 	numItems: 200,
 });
 
-const availableProducts = computed(() => {
-	const parsed = productArraySchema.safeParse(products.value);
-	return parsed.success ? parsed.data : [];
-});
+const parsedProducts = computed(() =>
+	productArraySchema.safeParse(products.value),
+);
+const availableProducts = computed(() =>
+	parsedProducts.value.success ? parsedProducts.value.data : [],
+);
 const productGroups = computed(() =>
 	(['onigiri', 'food', 'snacks', 'other'] as ProductCategory[])
 		.map((category) => ({

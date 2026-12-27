@@ -11,6 +11,13 @@
 			color="error"
 			icon="i-lucide-circle-alert"
 		/>
+		<UAlert
+			v-if="!convexAuthLoading && !convexAuthenticated"
+			title="You are not connected to inventory products"
+			description="Sign in again to load inventory items available for this form."
+			color="error"
+			icon="i-lucide-circle-alert"
+		/>
 		<div
 			v-if="productsError"
 			class="space-y-2"
@@ -152,6 +159,7 @@
 									v-model="selectedProduct[section.key]"
 									:items="productsFor(section.key)"
 									:loading="productsPending"
+									:disabled="!convexAuthenticated"
 									label-key="productname"
 									value-key="_id"
 									placeholder="Choose an inventory product"
@@ -161,7 +169,10 @@
 								<UButton
 									class="min-h-11"
 									icon="i-lucide-plus"
-									:disabled="!selectedProduct[section.key]"
+									:disabled="
+										!convexAuthenticated ||
+										!selectedProduct[section.key]
+									"
 									@click="addItem(section.key)"
 									>Add
 									{{ section.label.toLowerCase() }}
@@ -172,7 +183,10 @@
 					</div>
 					<div
 						v-if="
-							!productsDone && !productsPending && !productsError
+							convexAuthenticated &&
+							!productsDone &&
+							!productsPending &&
+							!productsError
 						"
 						class="flex justify-center"
 					>
@@ -273,6 +287,13 @@
 			>
 				Loading forms…
 			</div>
+			<UAlert
+				v-else-if="!convexAuthenticated"
+				title="You are not connected to preorder forms"
+				description="Sign in again to load created forms."
+				color="error"
+				icon="i-lucide-circle-alert"
+			/>
 			<div
 				v-else-if="formsError"
 				class="space-y-2"
@@ -383,7 +404,12 @@
 				</UCard>
 			</div>
 			<div
-				v-if="!formsDone && !formsPending && !formsError"
+				v-if="
+					convexAuthenticated &&
+					!formsDone &&
+					!formsPending &&
+					!formsError
+				"
 				class="mt-4 flex justify-center"
 			>
 				<UButton
@@ -547,10 +573,7 @@ const { data: onigiriPricing } = useConvexQuery(
 	{ server: false },
 );
 const productsPending = computed(
-	() =>
-		convexAuthLoading.value ||
-		!convexAuthenticated.value ||
-		productsQueryPending.value,
+	() => convexAuthLoading.value || productsQueryPending.value,
 );
 const availableProducts = computed(
 	() => (products.value ?? []) as FormProduct[],
@@ -817,10 +840,7 @@ const {
 	numItems: 20,
 });
 const formsPending = computed(
-	() =>
-		convexAuthLoading.value ||
-		!convexAuthenticated.value ||
-		formsQueryPending.value,
+	() => convexAuthLoading.value || formsQueryPending.value,
 );
 const selectedFormId = ref<Id<'preorderForms'> | null>(null);
 const selectedForm = computed(() =>
