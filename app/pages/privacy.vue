@@ -1,5 +1,5 @@
 <template>
-	<main class="container mx-auto max-w-3xl px-4 py-10 text-sm leading-6">
+	<div class="container mx-auto max-w-3xl px-4 py-10 text-sm leading-6">
 		<h1 class="mb-2 text-3xl font-semibold">Privacy policy</h1>
 		<p class="mb-8 text-muted">Last updated: October 25, 2026</p>
 
@@ -121,7 +121,7 @@
 				automated processing or profiling.
 			</p>
 		</section>
-	</main>
+	</div>
 </template>
 
 <script setup lang="ts">
