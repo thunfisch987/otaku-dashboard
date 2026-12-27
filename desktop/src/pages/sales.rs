@@ -11,6 +11,7 @@ use crate::core::format::{
 };
 use crate::core::models::Sale;
 use crate::core::{CoreError, CoreResult};
+use crate::pages::{LoadView, load_view};
 use crate::ui::input::{TextInput, input_view, new_input};
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
@@ -147,6 +148,8 @@ impl AppRoot {
                 self.sales.sales.clear();
                 self.sales.loaded_once = false;
                 self.sales.error = None;
+                self.sales.pending_revert = None;
+                self.sales.revert_error = None;
                 self.load_sales(cx, false);
             }
             Err(message) => self.notify(message, NoticeKind::Warning, cx),
@@ -158,6 +161,8 @@ impl AppRoot {
         self.sales.sales.clear();
         self.sales.loaded_once = false;
         self.sales.error = None;
+        self.sales.pending_revert = None;
+        self.sales.revert_error = None;
         self.sales
             .day_input
             .update(cx, |input, cx| input.set_value(day, window, cx));
@@ -209,6 +214,26 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sales.error.is_some() {
+            self.notify(
+                if self.sales.loaded_once {
+                    "Sales records could not be refreshed. Refresh and try again before exporting."
+                } else {
+                    "Sales records could not be loaded. Refresh and try again before exporting."
+                },
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
+        if !self.sales.loaded_once {
+            self.notify(
+                "Sales records have not loaded yet. Refresh and try again.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         if self.sales.sales.is_empty() {
             self.notify(
                 "No sales recorded for that day to export.",
@@ -312,9 +337,9 @@ impl AppRoot {
 }
 
 pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
-    let loading = this.sales.loading;
     let loaded = this.sales.loaded_once;
     let error = this.sales.error.clone();
+    let view = load_view(loaded, error.is_some());
     let day = this.sales.day.clone();
     let day_label = parse_day(&day)
         .map(fmt_short_day)
@@ -367,7 +392,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
         );
     let mut export_btn = primary_button("sales-export", "Download CSV", BtnSize::Md, cx)
         .on_click(cx.listener(AppRoot::sales_export));
-    if sales.is_empty() {
+    if sales.is_empty() || !loaded || error.is_some() {
         export_btn = export_btn.opacity(0.45);
     }
     day_controls = day_controls.child(export_btn).child(
@@ -390,23 +415,29 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
     );
 
     if let Some(error) = &error {
-        page = page.child(banner(
-            "error",
-            "Sales records could not be loaded",
-            Some(error),
-        ));
+        let (title, detail) = if loaded {
+            (
+                "Sales records could not be refreshed",
+                format!("Showing the last loaded records. {error}"),
+            )
+        } else {
+            ("Sales records could not be loaded", error.clone())
+        };
+        page = page.child(banner("error", title, Some(&detail)));
     }
 
-    if !loaded && loading {
-        page = page.child(
-            ticket().p(px(28.)).items_center().child(
-                div()
-                    .font_family(mono())
-                    .text_size(px(13.))
-                    .text_color(ink_2())
-                    .child(format!("Loading sales records for {day_label}…")),
-            ),
-        );
+    if view != LoadView::Ready {
+        if view == LoadView::Loading {
+            page = page.child(
+                ticket().p(px(28.)).items_center().child(
+                    div()
+                        .font_family(mono())
+                        .text_size(px(13.))
+                        .text_color(ink_2())
+                        .child(format!("Loading sales records for {day_label}…")),
+                ),
+            );
+        }
         return page.into_any_element();
     }
 

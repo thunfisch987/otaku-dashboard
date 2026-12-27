@@ -20,6 +20,7 @@ use crate::core::models::{
     CreateFormResult, OnigiriPricing, PreorderForm, PrepTotal, Product, Submission,
 };
 use crate::core::{CoreError, CoreResult};
+use crate::pages::{LoadView, load_view};
 use crate::ui::input::TextInput;
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
@@ -56,6 +57,8 @@ pub struct FormsState {
     pub selected_form_id: Option<String>,
     pub review_loading: bool,
     pub review_loaded: bool,
+    pub totals_loaded: bool,
+    pub submissions_loaded: bool,
     pub totals: Vec<PrepTotal>,
     pub submissions: Vec<Submission>,
     pub totals_error: Option<String>,
@@ -213,6 +216,8 @@ impl AppRoot {
                             this.forms.review_loaded = false;
                             this.forms.review_loading = false;
                             this.forms.review_seq = this.forms.review_seq.wrapping_add(1);
+                            this.forms.totals_loaded = false;
+                            this.forms.submissions_loaded = false;
                             this.forms.totals.clear();
                             this.forms.submissions.clear();
                             this.forms.totals_error = None;
@@ -280,6 +285,7 @@ impl AppRoot {
                 match totals {
                     Ok(totals) => {
                         this.forms.totals = totals;
+                        this.forms.totals_loaded = true;
                         this.forms.totals_error = None;
                     }
                     Err(error) => this.forms.totals_error = Some(error.message),
@@ -287,6 +293,7 @@ impl AppRoot {
                 match submissions {
                     Ok(submissions) => {
                         this.forms.submissions = submissions;
+                        this.forms.submissions_loaded = true;
                         this.forms.submissions_error = None;
                     }
                     Err(error) => this.forms.submissions_error = Some(error.message),
@@ -313,6 +320,8 @@ impl AppRoot {
         self.forms.review_seq = self.forms.review_seq.wrapping_add(1);
         self.forms.review_loaded = false;
         self.forms.review_loading = false;
+        self.forms.totals_loaded = false;
+        self.forms.submissions_loaded = false;
         self.forms.totals.clear();
         self.forms.submissions.clear();
         self.forms.totals_error = None;
@@ -325,6 +334,8 @@ impl AppRoot {
         self.forms.review_seq = self.forms.review_seq.wrapping_add(1);
         self.forms.review_loaded = false;
         self.forms.review_loading = false;
+        self.forms.totals_loaded = false;
+        self.forms.submissions_loaded = false;
         self.forms.totals.clear();
         self.forms.submissions.clear();
         self.forms.totals_error = None;
@@ -742,6 +753,8 @@ impl AppRoot {
                     this.forms.selected_form_id = Some(created.form_id);
                     this.forms.review_loaded = false;
                     this.forms.review_loading = false;
+                    this.forms.totals_loaded = false;
+                    this.forms.submissions_loaded = false;
                     this.forms.totals.clear();
                     this.forms.submissions.clear();
                     this.load_forms(cx, true);
@@ -766,6 +779,26 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.forms.totals_error.is_some() {
+            self.notify(
+                if self.forms.totals_loaded {
+                    "Preparation totals could not be refreshed. Refresh and try again before exporting."
+                } else {
+                    "Preparation totals could not be loaded. Refresh and try again before exporting."
+                },
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
+        if !self.forms.totals_loaded {
+            self.notify(
+                "Preparation totals have not loaded yet.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         if self.forms.totals.is_empty() {
             self.notify(
                 "No preparation totals are available to export for this form.",
@@ -803,6 +836,26 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.forms.submissions_error.is_some() {
+            self.notify(
+                if self.forms.submissions_loaded {
+                    "Submitted orders could not be refreshed. Refresh and try again before exporting."
+                } else {
+                    "Submitted orders could not be loaded. Refresh and try again before exporting."
+                },
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
+        if !self.forms.submissions_loaded {
+            self.notify(
+                "Submitted orders have not loaded yet.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         if self.forms.submissions.is_empty() {
             self.notify(
                 "No ordered items to export for this form. The preparation totals export is still available.",
@@ -1053,9 +1106,9 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
 
 fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     let now = now_ms();
-    let loading = this.forms.loading;
     let loaded = this.forms.loaded_once;
     let error = this.forms.error.clone();
+    let view = load_view(loaded, error.is_some());
     let products_error = this.forms.products_error.clone();
     let forms = this.forms.forms.clone();
 
@@ -1097,11 +1150,15 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
     );
 
     if let Some(error) = &error {
-        page = page.child(banner(
-            "error",
-            "Preorder forms could not be loaded",
-            Some(error),
-        ));
+        let (title, detail) = if loaded {
+            (
+                "Preorder forms could not be refreshed",
+                format!("Showing the last loaded forms. {error}"),
+            )
+        } else {
+            ("Preorder forms could not be loaded", error.clone())
+        };
+        page = page.child(banner("error", title, Some(&detail)));
     }
     if let Some(error) = &products_error {
         page = page.child(banner(
@@ -1113,16 +1170,18 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
         ));
     }
 
-    if !loaded && loading {
-        page = page.child(
-            ticket().p(px(28.)).items_center().child(
-                div()
-                    .font_family(mono())
-                    .text_size(px(13.))
-                    .text_color(ink_2())
-                    .child("Loading preorder forms from Convex…"),
-            ),
-        );
+    if view != LoadView::Ready {
+        if view == LoadView::Loading {
+            page = page.child(
+                ticket().p(px(28.)).items_center().child(
+                    div()
+                        .font_family(mono())
+                        .text_size(px(13.))
+                        .text_color(ink_2())
+                        .child("Loading preorder forms from Convex…"),
+                ),
+            );
+        }
         return page.into_any_element();
     }
 
@@ -1283,10 +1342,14 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     let (status, class) = status_of(&form, now);
     let loading = this.forms.review_loading;
     let loaded = this.forms.review_loaded;
+    let totals_loaded = this.forms.totals_loaded;
+    let submissions_loaded = this.forms.submissions_loaded;
     let totals = this.forms.totals.clone();
     let submissions = this.forms.submissions.clone();
     let totals_error = this.forms.totals_error.clone();
     let submissions_error = this.forms.submissions_error.clone();
+    let totals_view = load_view(totals_loaded, totals_error.is_some());
+    let submissions_view = load_view(submissions_loaded, submissions_error.is_some());
     let review_loading = this.forms.review_loading;
     let action_busy = this.forms.action_busy_form.is_some();
     let form_for_copy = form.clone();
@@ -1461,81 +1524,107 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
             )),
     );
     if let Some(error) = &totals_error {
-        left = left.child(banner(
-            "error",
-            "Preparation totals could not be loaded",
-            Some(error),
-        ));
-    } else if totals.is_empty() {
-        left = left.child(
-            div()
-                .text_size(px(13.))
-                .text_color(muted())
-                .child("No items are configured for this form."),
-        );
-    } else {
-        if let Some((summary, complete)) = supply_summary(&totals) {
-            left = left.child(
-                div()
-                    .px(px(12.))
-                    .py(px(9.))
-                    .bg(if complete { yellow_soft() } else { red_soft() })
+        let (title, detail) = if totals_loaded {
+            (
+                "Preparation totals could not be refreshed",
+                format!("Showing the last loaded totals. {error}"),
+            )
+        } else {
+            ("Preparation totals could not be loaded", error.clone())
+        };
+        left = left.child(banner("error", title, Some(&detail)));
+    }
+    match totals_view {
+        LoadView::Ready => {
+            if totals.is_empty() {
+                left = left.child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(muted())
+                        .child("No items are configured for this form."),
+                );
+            } else {
+                if let Some((summary, complete)) = supply_summary(&totals) {
+                    left = left.child(
+                        div()
+                            .px(px(12.))
+                            .py(px(9.))
+                            .bg(if complete { yellow_soft() } else { red_soft() })
+                            .border_1()
+                            .border_color(border())
+                            .rounded(rd(9.))
+                            .text_size(px(13.))
+                            .font_weight(BOLD)
+                            .text_color(ink())
+                            .child(summary),
+                    );
+                }
+                let mut list = div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .bg(paper_2())
                     .border_1()
                     .border_color(border())
                     .rounded(rd(9.))
-                    .text_size(px(13.))
-                    .font_weight(BOLD)
-                    .text_color(ink())
-                    .child(summary),
-            );
-        }
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .bg(paper_2())
-            .border_1()
-            .border_color(border())
-            .rounded(rd(9.))
-            .overflow_hidden();
-        for item in &totals {
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(10.))
-                    .px(px(12.))
-                    .py(px(9.))
-                    .border_b_1()
-                    .border_color(ink().opacity(0.14))
-                    .child(
+                    .overflow_hidden();
+                for item in &totals {
+                    list = list.child(
                         div()
                             .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(bold_text(item.product_name.clone(), 14., ink()))
-                            .child(div().text_size(px(11.)).text_color(muted()).child(format!(
-                                        "{} · {} each · {} total",
-                                        section_label(&item.section),
-                                        item.unit_supply_cost
-                                            .map(|v| eur(cents_from_amount(v)))
-                                            .unwrap_or_else(|| "Unknown".to_string()),
-                                        item.total_supply_cost
-                                            .map(|v| eur(cents_from_amount(v)))
-                                            .unwrap_or_else(|| "Unknown".to_string()),
-                                    ))),
-                    )
-                    .child(badge(item.total_quantity.to_string(), blue_soft(), ink())),
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(10.))
+                            .px(px(12.))
+                            .py(px(9.))
+                            .border_b_1()
+                            .border_color(ink().opacity(0.14))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .child(bold_text(item.product_name.clone(), 14., ink()))
+                                    .child(div().text_size(px(11.)).text_color(muted()).child(
+                                        format!(
+                                            "{} · {} each · {} total",
+                                            section_label(&item.section),
+                                            item.unit_supply_cost
+                                                .map(|v| eur(cents_from_amount(v)))
+                                                .unwrap_or_else(|| "Unknown".to_string()),
+                                            item.total_supply_cost
+                                                .map(|v| eur(cents_from_amount(v)))
+                                                .unwrap_or_else(|| "Unknown".to_string()),
+                                        ),
+                                    )),
+                            )
+                            .child(badge(item.total_quantity.to_string(), blue_soft(), ink())),
+                    );
+                }
+                left = left.child(list);
+            }
+        }
+        LoadView::Loading => {
+            left = left.child(
+                div()
+                    .font_family(mono())
+                    .text_size(px(12.))
+                    .text_color(ink_2())
+                    .child("Loading preparation totals…"),
             );
         }
-        left = left.child(list);
+        LoadView::FirstLoadError => {}
     }
 
     // Right: submitted orders
+    let orders_title = if submissions_view == LoadView::Ready {
+        format!("Submitted orders ({})", submissions.len())
+    } else {
+        "Submitted orders".to_string()
+    };
     let mut right = ticket().flex_1().min_w(px(0.)).p(px(16.)).gap(px(10.));
     right = right.child(
         div()
@@ -1549,11 +1638,7 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(bold_text(
-                        format!("Submitted orders ({})", submissions.len()),
-                        20.,
-                        ink(),
-                    ))
+                    .child(bold_text(orders_title, 20., ink()))
                     .child(
                         div()
                             .text_size(px(12.))
@@ -1576,88 +1661,107 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
             ),
     );
     if let Some(error) = &submissions_error {
-        right = right.child(banner(
-            "error",
-            "Submitted orders could not be loaded",
-            Some(error),
-        ));
-    } else if submissions.is_empty() {
-        right = right.child(empty_state(
-            "✉",
-            "No preorders submitted yet",
-            "Share the public link while the form is open; orders land here with a prep tally.",
-        ));
-    } else {
-        for submission in &submissions {
-            let name = submission.full_name();
-            let quantity = submission.total_quantity();
-            let helper = submission.is_helper;
-            let created = fmt_datetime(submission.creation_time.round() as i64);
-            let mut card = div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .p(px(12.))
-                .bg(paper())
-                .border_1()
-                .border_color(border())
-                .rounded(rd(9.))
-                .child(
-                    div()
+        let (title, detail) = if submissions_loaded {
+            (
+                "Submitted orders could not be refreshed",
+                format!("Showing the last loaded orders. {error}"),
+            )
+        } else {
+            ("Submitted orders could not be loaded", error.clone())
+        };
+        right = right.child(banner("error", title, Some(&detail)));
+    }
+    match submissions_view {
+        LoadView::Ready => {
+            if submissions.is_empty() {
+                right = right.child(empty_state(
+                    "✉",
+                    "No preorders submitted yet",
+                    "Share the public link while the form is open; orders land here with a prep tally.",
+                ));
+            } else {
+                for submission in &submissions {
+                    let name = submission.full_name();
+                    let quantity = submission.total_quantity();
+                    let helper = submission.is_helper;
+                    let created = fmt_datetime(submission.creation_time.round() as i64);
+                    let mut card = div()
                         .flex()
-                        .flex_row()
-                        .items_start()
-                        .justify_between()
-                        .gap(px(10.))
+                        .flex_col()
+                        .gap(px(6.))
+                        .p(px(12.))
+                        .bg(paper())
+                        .border_1()
+                        .border_color(border())
+                        .rounded(rd(9.))
                         .child(
                             div()
                                 .flex()
-                                .flex_col()
-                                .gap(px(2.))
-                                .flex_1()
-                                .min_w(px(0.))
-                                .child(bold_text(name, 15., ink()))
-                                .child(div().text_size(px(11.)).text_color(muted()).child(
-                                    format!(
-                                        "Helper (self-declared): {} · {} {} · {}",
-                                        if helper { "Yes" } else { "No" },
-                                        quantity,
-                                        if quantity == 1 { "item" } else { "items" },
-                                        created
-                                    ),
-                                )),
-                        )
-                        .child({
-                            let submission_for_remove = submission.clone();
-                            button(
-                                format!("review-remove-{}", submission.id),
-                                "Remove",
-                                BtnKind::Ghost,
-                                BtnSize::Sm,
-                            )
-                            .text_color(red_2())
-                            .on_click(cx.listener(
-                                move |this, ev, window, cx| {
-                                    this.review_ask_remove(
-                                        submission_for_remove.clone(),
-                                        ev,
-                                        window,
-                                        cx,
+                                .flex_row()
+                                .items_start()
+                                .justify_between()
+                                .gap(px(10.))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.))
+                                        .flex_1()
+                                        .min_w(px(0.))
+                                        .child(bold_text(name, 15., ink()))
+                                        .child(div().text_size(px(11.)).text_color(muted()).child(
+                                            format!(
+                                                "Helper (self-declared): {} · {} {} · {}",
+                                                if helper { "Yes" } else { "No" },
+                                                quantity,
+                                                if quantity == 1 { "item" } else { "items" },
+                                                created
+                                            ),
+                                        )),
+                                )
+                                .child({
+                                    let submission_for_remove = submission.clone();
+                                    button(
+                                        format!("review-remove-{}", submission.id),
+                                        "Remove",
+                                        BtnKind::Ghost,
+                                        BtnSize::Sm,
                                     )
-                                },
-                            ))
-                        }),
-                );
-            for item in &submission.items {
-                card = card.child(
-                    div()
-                        .text_size(px(13.))
-                        .text_color(ink_2())
-                        .child(format!("• {} × {}", item.product_name, item.quantity)),
-                );
+                                    .text_color(red_2())
+                                    .on_click(cx.listener(
+                                        move |this, ev, window, cx| {
+                                            this.review_ask_remove(
+                                                submission_for_remove.clone(),
+                                                ev,
+                                                window,
+                                                cx,
+                                            )
+                                        },
+                                    ))
+                                }),
+                        );
+                    for item in &submission.items {
+                        card = card.child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(ink_2())
+                                .child(format!("• {} × {}", item.product_name, item.quantity)),
+                        );
+                    }
+                    right = right.child(card);
+                }
             }
-            right = right.child(card);
         }
+        LoadView::Loading => {
+            right = right.child(
+                div()
+                    .font_family(mono())
+                    .text_size(px(12.))
+                    .text_color(ink_2())
+                    .child("Loading submitted orders…"),
+            );
+        }
+        LoadView::FirstLoadError => {}
     }
 
     columns = columns.child(left).child(right);
