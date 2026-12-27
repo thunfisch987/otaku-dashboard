@@ -1,4 +1,33 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import {
+	PRIMARY_COLOR_OPTIONS,
+	THEME_OPTIONS,
+} from './app/theme/catalog.generated.ts';
+
+// Apply the persisted theme cookies before first paint on prerendered pages,
+// where the server cannot know the visitor's theme and the default would flash.
+const themeBootScript = `(() => {
+	const root = document.documentElement;
+	const cookies = document.cookie.split('; ');
+	const read = (name) => {
+		const prefix = name + '=';
+		const entry = cookies.find((item) => item.startsWith(prefix));
+		if (!entry) return null;
+		const value = entry.slice(prefix.length);
+		try {
+			return decodeURIComponent(value);
+		} catch {
+			return value;
+		}
+	};
+	const themes = ${JSON.stringify(THEME_OPTIONS.map((option) => option.id))};
+	const theme = read('otaku-theme');
+	if (theme && themes.includes(theme)) root.dataset.theme = theme;
+	const primaries = ${JSON.stringify(PRIMARY_COLOR_OPTIONS.map((color) => color.id))};
+	const primary = read('otaku-primary');
+	if (primary && primaries.includes(primary)) root.dataset.primary = primary;
+})();`;
+
 export default defineNuxtConfig({
 	modules: [
 		'@nuxt/eslint',
@@ -30,6 +59,7 @@ export default defineNuxtConfig({
 				lang: 'en',
 			},
 			meta: [{ name: 'description', content: 'Otaku Dashboard' }],
+			script: [{ innerHTML: themeBootScript }],
 		},
 	},
 	devServer: { port: 3001 },

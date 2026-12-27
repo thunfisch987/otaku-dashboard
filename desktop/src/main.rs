@@ -49,6 +49,21 @@ fn load_env_files() {
 }
 
 #[cfg(target_os = "windows")]
+fn config_error_body(message: &str, config_dir: &Path) -> String {
+    format!(
+        "Configuration error: {message}\n\n{}",
+        config_error_hint(config_dir)
+    )
+}
+
+fn config_error_hint(config_dir: &Path) -> String {
+    format!(
+        "Place otaku-dashboard.env (see otaku-dashboard.env.example) in {} or set CONVEX_URL and CONVEX_SITE_URL, then start again.",
+        config_dir.display()
+    )
+}
+
+#[cfg(target_os = "windows")]
 fn report_config_error(message: &str, config_dir: &Path) {
     use std::io::Write as _;
     use std::ptr;
@@ -63,10 +78,7 @@ fn report_config_error(message: &str, config_dir: &Path) {
         ) -> i32;
     }
 
-    let body = format!(
-        "Configuration error: {message}\n\nPlace otaku-dashboard.env (see otaku-dashboard.env.example) in {} or set CONVEX_URL and CONVEX_SITE_URL, then start again.",
-        config_dir.display()
-    );
+    let body = config_error_body(message, config_dir);
     let text: Vec<u16> = body.encode_utf16().chain(Some(0)).collect();
     let caption: Vec<u16> = "Otaku Dashboard".encode_utf16().chain(Some(0)).collect();
     // Also write to stderr for terminal launches without panicking when no console is attached.
@@ -81,13 +93,168 @@ fn report_config_error(message: &str, config_dir: &Path) {
     }
 }
 
+/// A graphical session needs a display name in the environment; without one,
+/// opening a window would either start headless or block a terminal/CI launch.
+#[cfg(not(target_os = "windows"))]
+fn has_graphical_session(
+    wayland_display: Option<&std::ffi::OsStr>,
+    display: Option<&std::ffi::OsStr>,
+) -> bool {
+    [wayland_display, display]
+        .into_iter()
+        .flatten()
+        .any(|value| !value.is_empty())
+}
+
+#[cfg(not(target_os = "windows"))]
+const ERROR_WINDOW_UNAVAILABLE: &str = "Could not open the configuration error window; see the message above and start again from a terminal if needed.";
+
 #[cfg(not(target_os = "windows"))]
 fn report_config_error(message: &str, config_dir: &Path) {
+    // Always write to stderr for terminal launches and headless fallback.
     eprintln!("Configuration error: {message}");
-    eprintln!(
-        "Place otaku-dashboard.env (see otaku-dashboard.env.example) in {} or set CONVEX_URL and CONVEX_SITE_URL, then start again.",
-        config_dir.display()
-    );
+    eprintln!("{}", config_error_hint(config_dir));
+    let wayland = std::env::var_os("WAYLAND_DISPLAY");
+    let x11 = std::env::var_os("DISPLAY");
+    if std::env::var_os("GPUI_HEADLESS").is_some()
+        || !has_graphical_session(wayland.as_deref(), x11.as_deref())
+    {
+        return;
+    }
+    // GPUI panics if the display environment names an unreachable server; keep
+    // the stderr message as the fallback instead of aborting or wedging.
+    let shown = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        show_config_error_window(message, config_dir);
+    }));
+    if shown.is_err() {
+        eprintln!("{ERROR_WINDOW_UNAVAILABLE}");
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+struct ConfigErrorView {
+    message: String,
+    hint: String,
+}
+
+#[cfg(not(target_os = "windows"))]
+impl gpui::Render for ConfigErrorView {
+    fn render(
+        &mut self,
+        _window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui_kit::prelude::*;
+        use gpui_kit::{div, px};
+
+        use crate::ui::theme::{ink, muted, paper, red, sans};
+        use crate::ui::widgets::{BtnSize, banner, bold_text, mono_text, primary_button, ticket};
+
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(paper())
+            .p(px(24.))
+            .font_family(sans())
+            .text_color(ink())
+            .child(
+                ticket()
+                    .w_full()
+                    .max_w(px(660.))
+                    .p(px(28.))
+                    .gap(px(14.))
+                    .child(mono_text("STARTUP CONFIGURATION", 12., red()))
+                    .child(bold_text("Configuration error", 28., ink()))
+                    .child(banner("error", &self.message, Some(&self.hint)))
+                    .child(mono_text(
+                        "The app will close after you dismiss this window.",
+                        12.,
+                        muted(),
+                    ))
+                    .child(
+                        div().flex().justify_end().child(
+                            primary_button("config-error-close", "Close", BtnSize::Md, cx)
+                                .on_click(cx.listener(|_, _, window, _| window.remove_window())),
+                        ),
+                    ),
+            )
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn show_config_error_window(message: &str, config_dir: &Path) {
+    let view = ConfigErrorView {
+        message: message.to_string(),
+        hint: config_error_hint(config_dir),
+    };
+    let config_dir = config_dir.to_path_buf();
+    gpui::application()
+        .with_assets(gpui::assets::Assets)
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(move |cx: &mut App| {
+            install_fonts(cx);
+            gpui::init(cx);
+            crate::ui::theme::install(cx, &config_dir);
+            let bounds = Bounds::centered(None, size(px(720.), px(420.)), cx);
+            let task = gpui::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_min_size: Some(size(px(560.), px(320.))),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("Otaku Dashboard".into()),
+                        ..Default::default()
+                    }),
+                    app_id: Some("otaku-dashboard".into()),
+                    ..Default::default()
+                },
+                cx,
+                move |_window, cx| cx.new(|_| view),
+            );
+            cx.spawn(async move |cx| {
+                if task.await.is_err() {
+                    eprintln!("{ERROR_WINDOW_UNAVAILABLE}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+            cx.activate(true);
+        });
+}
+
+fn install_fonts(cx: &mut App) {
+    if let Err(error) = cx.text_system().add_fonts(vec![
+        Cow::Borrowed(include_bytes!("../assets/fonts/BricolageGrotesque.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/DMMono-Regular.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/DMMono-Medium.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Anton-Regular.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Regular.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Medium.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-SemiBold.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Bold.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/BarlowCondensed-SemiBold.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/BarlowCondensed-Bold.ttf").as_slice()),
+    ]) {
+        eprintln!("Warning: could not load bundled fonts: {error:#}");
+    }
+}
+
+#[cfg(all(test, not(target_os = "windows")))]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn graphical_session_requires_display_variables() {
+        assert!(!has_graphical_session(None, None));
+        assert!(!has_graphical_session(
+            Some(OsStr::new("")),
+            Some(OsStr::new(""))
+        ));
+        assert!(has_graphical_session(Some(OsStr::new("wayland-1")), None));
+        assert!(has_graphical_session(None, Some(OsStr::new(":0"))));
+    }
 }
 
 fn main() {
@@ -104,24 +271,7 @@ fn main() {
         .with_assets(gpui::assets::Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
-            if let Err(error) = cx.text_system().add_fonts(vec![
-                Cow::Borrowed(include_bytes!("../assets/fonts/BricolageGrotesque.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/DMMono-Regular.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/DMMono-Medium.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/Anton-Regular.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Regular.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Medium.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-SemiBold.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/fonts/Barlow-Bold.ttf").as_slice()),
-                Cow::Borrowed(
-                    include_bytes!("../assets/fonts/BarlowCondensed-SemiBold.ttf").as_slice(),
-                ),
-                Cow::Borrowed(
-                    include_bytes!("../assets/fonts/BarlowCondensed-Bold.ttf").as_slice(),
-                ),
-            ]) {
-                eprintln!("Warning: could not load bundled fonts: {error:#}");
-            }
+            install_fonts(cx);
             // Initializes GPUI Kit Base + Component (theme, root, inputs, dialogs,
             // notifications, tables, …). Must run before opening the window.
             gpui::init(cx);

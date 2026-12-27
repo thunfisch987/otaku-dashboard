@@ -29,7 +29,7 @@ impl AppRoot {
         }
         cx.notify();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || -> CoreResult<(Vec<Product>, Vec<Sale>)> {
                 let (start, end) = day_range_ms(today_berlin()).map_err(CoreError::rejected)?;
