@@ -2085,7 +2085,7 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                     div()
                         .text_size(px(13.))
                         .text_color(muted())
-                        .child("Products with sale history cannot be deleted — the server refuses and nothing is removed."),
+                        .child("Products with sale history or on a preorder form cannot be deleted — the server refuses and nothing is removed."),
                 )
                 .child(
                     div()
@@ -2174,7 +2174,7 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                     div()
                         .text_size(px(13.))
                         .text_color(muted())
-                        .child("If any selected product has sale history, the server refuses the whole request and nothing is deleted."),
+                        .child("If any selected product has sale history or is used on a preorder form, the server refuses the whole request and nothing is deleted."),
                 )
                 .child(
                     div()
