@@ -1,5 +1,5 @@
 <template>
-	<main class="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+	<div class="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
 		<header>
 			<h1 class="text-3xl font-semibold">Preorder forms</h1>
 		</header>
@@ -140,6 +140,7 @@
 										color="neutral"
 										variant="ghost"
 										icon="i-lucide-x"
+										class="min-h-11 min-w-11 justify-center"
 										:aria-label="
 											'Remove ' + item.productname
 										"
@@ -403,7 +404,7 @@
 			:form-name="selectedForm?.name"
 			@close="selectedFormId = null"
 		/>
-	</main>
+	</div>
 </template>
 
 <script setup lang="ts">

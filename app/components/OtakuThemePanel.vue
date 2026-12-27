@@ -127,7 +127,7 @@
 					"
 				>
 					<span
-						class="size-full rounded-full border border-black/10 dark:border-white/15"
+						class="size-full rounded-full border border-muted"
 						:style="{
 							background: `linear-gradient(135deg, var(--color-${color.id}-400), var(--color-${color.id}-500), var(--color-${color.id}-600))`,
 						}"
@@ -135,7 +135,7 @@
 					/>
 					<span
 						v-if="primaryColor === color.id"
-						class="absolute flex size-5 items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/70"
+						class="absolute flex size-5 items-center justify-center rounded-full bg-inverted/45 text-inverted ring-1 ring-inverted/70"
 						aria-hidden="true"
 					>
 						<UIcon
