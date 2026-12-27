@@ -6,13 +6,13 @@ use gpui_kit::{
 use serde_json::{Value, json};
 
 use crate::app::{AppRoot, NoticeKind};
+use crate::core::CoreResult;
 use crate::core::export::write_csv;
 use crate::core::format::{
     category_label, cents_from_amount, csv_row, eur, eur_opt, money_input, now_ms,
     parse_money_cents, parse_optional_money_cents, today_input,
 };
 use crate::core::models::{OnigiriImpact, OnigiriPricing, Product};
-use crate::core::{CoreError, CoreResult};
 use crate::ui::input::{TextInput, input_view, new_input, subscribe_input};
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
@@ -74,6 +74,8 @@ pub enum InventoryModal {
         id: String,
         updated_at: i64,
         form: ProductFormInputs,
+        /// Latest saved product fetched after Convex rejected a stale edit.
+        conflict: Option<Box<Product>>,
     },
     Delete {
         id: String,
@@ -277,6 +279,7 @@ impl AppRoot {
             id: product.id.clone(),
             updated_at: product.updated_at.round() as i64,
             form,
+            conflict: None,
         });
         cx.notify();
         name_input.update(cx, |state, cx| state.focus(window, cx));
@@ -383,6 +386,25 @@ impl AppRoot {
             Create,
             Edit { id: String, updated_at: i64 },
         }
+        enum SaveOutcome {
+            Saved,
+            Missing,
+            Conflict(Product),
+        }
+        if matches!(
+            self.inventory.modal.as_ref(),
+            Some(InventoryModal::Edit {
+                conflict: Some(_),
+                ..
+            })
+        ) {
+            self.notify(
+                "Choose Load latest values or Keep my entries before saving.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         let Some(modal) = self.inventory.modal.as_ref() else {
             return;
         };
@@ -412,6 +434,7 @@ impl AppRoot {
                 id,
                 updated_at,
                 form,
+                ..
             } => (
                 Mode::Edit {
                     id: id.clone(),
@@ -537,8 +560,9 @@ impl AppRoot {
         } else if !is_edit {
             args["price"] = json!(0.0);
         }
-        if let Mode::Edit { id, .. } = &mode {
+        if let Mode::Edit { id, updated_at } = &mode {
             args["id"] = json!(id);
+            args["expectedUpdatedAt"] = json!(*updated_at);
         }
         if !shared_onigiri {
             if let Some(cents) = helper_cents {
@@ -566,42 +590,89 @@ impl AppRoot {
 
         let client = self.client.clone();
         let product_name = name.clone();
-        // The Rust HTTP layer has no products:update precondition parameter in the
-        // shared Convex function, so the edit handler itself checks updatedAt first.
+        let saved_edit_id = match &mode {
+            Mode::Edit { id, .. } => Some(id.clone()),
+            Mode::Create => None,
+        };
         Self::spawn_task(
             cx,
-            move || -> CoreResult<()> {
-                if let Mode::Edit { id, updated_at } = &mode {
-                    let current: Option<Product> =
-                        client.query("products:getById", json!({ "id": id }))?;
-                    match current {
-                        None => {
-                            return Err(CoreError::rejected(
-                                "That product no longer exists. Close the dialog and refresh the list.",
-                            ));
+            move || -> CoreResult<SaveOutcome> {
+                match &mode {
+                    Mode::Edit { id, updated_at } => {
+                        match client.mutate::<Value>("products:update", args) {
+                            Ok(_) => Ok(SaveOutcome::Saved),
+                            Err(error) if error.is_rejected() => {
+                                match client.query::<Option<Product>>(
+                                    "products:getById",
+                                    json!({ "id": id }),
+                                ) {
+                                    Ok(None) => Ok(SaveOutcome::Missing),
+                                    Ok(Some(product))
+                                        if product.updated_at.round() as i64 != *updated_at =>
+                                    {
+                                        Ok(SaveOutcome::Conflict(product))
+                                    }
+                                    Ok(Some(_)) => Err(error),
+                                    Err(refresh_error) if refresh_error.is_auth() => {
+                                        Err(refresh_error)
+                                    }
+                                    Err(_) => Err(error),
+                                }
+                            }
+                            Err(error) => Err(error),
                         }
-                        Some(product) if product.updated_at.round() as i64 != *updated_at => {
-                            return Err(CoreError::rejected(
-                                "This product changed while you were editing (for example, a sale or another operator changed its stock). Close the dialog, review the current row, and try again. Nothing was saved.",
-                            ));
-                        }
-                        Some(_) => {}
                     }
-                    client.mutate::<Value>("products:update", args)?;
-                } else {
-                    client.mutate::<Value>("products:create", args)?;
+                    Mode::Create => {
+                        client.mutate::<Value>("products:create", args)?;
+                        Ok(SaveOutcome::Saved)
+                    }
                 }
-                Ok(())
             },
             move |this, result, cx| match result {
-                Ok(()) => {
-                    this.inv_modal_force_close(cx);
+                Ok(SaveOutcome::Saved) => {
+                    let should_close = match this.inventory.modal.as_ref() {
+                        Some(InventoryModal::Edit { id, .. }) => {
+                            saved_edit_id.as_deref() == Some(id.as_str())
+                        }
+                        Some(InventoryModal::Create(_)) => saved_edit_id.is_none(),
+                        _ => false,
+                    };
+                    if should_close {
+                        this.inv_modal_force_close(cx);
+                    }
                     let verb = if is_edit { "updated" } else { "created" };
                     this.notify(
                         format!("Product “{product_name}” {verb}."),
                         NoticeKind::Success,
                         cx,
                     );
+                    this.load_inventory(cx, true);
+                }
+                Ok(SaveOutcome::Missing) => {
+                    if let Some(InventoryModal::Edit {
+                        id, form, conflict, ..
+                    }) = this.inventory.modal.as_mut()
+                        && saved_edit_id.as_deref() == Some(id.as_str())
+                    {
+                        form.saving = false;
+                        form.error = Some(
+                            "That product no longer exists. Close the dialog and refresh the list."
+                                .to_string(),
+                        );
+                        *conflict = None;
+                    }
+                    this.load_inventory(cx, true);
+                }
+                Ok(SaveOutcome::Conflict(latest)) => {
+                    if let Some(InventoryModal::Edit {
+                        id, form, conflict, ..
+                    }) = this.inventory.modal.as_mut()
+                        && saved_edit_id.as_deref() == Some(id.as_str())
+                    {
+                        form.saving = false;
+                        form.error = None;
+                        *conflict = Some(Box::new(latest));
+                    }
                     this.load_inventory(cx, true);
                 }
                 Err(error) => {
@@ -616,6 +687,89 @@ impl AppRoot {
                     }
                 }
             },
+        );
+    }
+
+    pub fn inv_edit_load_latest(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(latest) = self.inventory.modal.as_ref().and_then(|modal| match modal {
+            InventoryModal::Edit {
+                conflict: Some(latest),
+                ..
+            } => Some(latest.as_ref().clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        if let Some(InventoryModal::Edit {
+            updated_at,
+            form,
+            conflict,
+            ..
+        }) = self.inventory.modal.as_mut()
+        {
+            *updated_at = latest.updated_at.round() as i64;
+            *conflict = None;
+            form.saving = false;
+            form.error = None;
+            form.category = latest.category.clone();
+            form.supplier = latest.supplier.clone();
+            let values = [
+                (&form.name, latest.productname.clone()),
+                (&form.price, money_input(latest.price)),
+                (
+                    &form.helper,
+                    latest.helper_price.map(money_input).unwrap_or_default(),
+                ),
+                (
+                    &form.supply,
+                    latest.supply_cost.map(money_input).unwrap_or_default(),
+                ),
+                (&form.amount, latest.amount.to_string()),
+                (&form.picture, latest.picture.clone().unwrap_or_default()),
+            ];
+            for (input, value) in values {
+                input.update(cx, |input, cx| input.set_value(value, window, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn inv_edit_keep_entries(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(latest) = self.inventory.modal.as_ref().and_then(|modal| match modal {
+            InventoryModal::Edit {
+                conflict: Some(latest),
+                ..
+            } => Some(latest.as_ref().clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        if let Some(InventoryModal::Edit {
+            updated_at,
+            form,
+            conflict,
+            ..
+        }) = self.inventory.modal.as_mut()
+        {
+            *updated_at = latest.updated_at.round() as i64;
+            *conflict = None;
+            form.saving = false;
+            form.error = None;
+        }
+        self.notify(
+            "Kept your entries against the latest saved row. Review them, then press Save changes to apply them.",
+            NoticeKind::Warning,
+            cx,
         );
     }
 
@@ -1846,12 +2000,14 @@ fn render_product_modal(
     cx: &mut Context<AppRoot>,
     form: ProductFormInputs,
     editing: bool,
+    conflict: Option<Product>,
 ) -> AnyElement {
     let configured = this.inventory.pricing.is_some();
     let is_onigiri = form.category == "onigiri";
     let shared = is_onigiri && configured;
     let saving = form.saving;
     let error = form.error.clone();
+    let has_conflict = conflict.is_some();
     let mut card = ticket()
         .w(px(660.))
         .max_h(px(740.))
@@ -1876,7 +2032,7 @@ fn render_product_modal(
                             .text_size(px(13.))
                             .text_color(ink_2())
                             .child(if editing {
-                                "Update product details and stock quantity. If a sale changes stock while this dialog is open, saving is rejected."
+                                "Update product details and stock quantity. If a sale or another operator changes this product while the dialog is open, saving is rejected and you can review the latest values before reapplying."
                             } else {
                                 "Create a new product in the shared inventory."
                             }),
@@ -1887,6 +2043,71 @@ fn render_product_modal(
                     .on_click(cx.listener(AppRoot::inv_close_modal)),
             ),
     );
+    if let Some(latest) = conflict {
+        card = card.child(banner(
+            "warning",
+            "This product changed while you were editing",
+            Some("Nothing was saved. Review the latest saved values. Load latest values to replace your entries, or Keep my entries to save your form values (including stock) again."),
+        ));
+        let mut details = vec![
+            format!("Name: {}", latest.productname),
+            format!(
+                "Category: {} · Supplier: {}",
+                category_label(&latest.category),
+                latest.supplier
+            ),
+            format!("Stock: {}", stock_label(latest.amount)),
+            format!("Regular price: {}", eur(latest.price_cents())),
+            format!("Helper price: {}", eur_opt(latest.helper_cents())),
+            format!("Supply cost: {}", eur_opt(latest.supply_cents())),
+        ];
+        if let Some(picture) = latest
+            .picture
+            .as_deref()
+            .filter(|picture| !picture.trim().is_empty())
+        {
+            details.push(format!("Image URL: {picture}"));
+        }
+        let mut details_box = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .px(px(12.))
+            .py(px(10.))
+            .bg(yellow_soft())
+            .border_1()
+            .border_color(border())
+            .rounded(rd(8.))
+            .child(label("LATEST SAVED VALUES"));
+        for detail in details {
+            details_box =
+                details_box.child(div().text_size(px(12.)).text_color(ink()).child(detail));
+        }
+        card = card.child(details_box).child(
+            div()
+                .flex()
+                .flex_row()
+                .gap(px(8.))
+                .child(
+                    primary_button(
+                        "inv-conflict-load-latest",
+                        "Load latest values",
+                        BtnSize::Md,
+                        cx,
+                    )
+                    .on_click(cx.listener(AppRoot::inv_edit_load_latest)),
+                )
+                .child(
+                    button(
+                        "inv-conflict-keep-entries",
+                        "Keep my entries",
+                        BtnKind::Default,
+                        BtnSize::Md,
+                    )
+                    .on_click(cx.listener(AppRoot::inv_edit_keep_entries)),
+                ),
+        );
+    }
     if let Some(error) = error {
         card = card.child(banner(
             "error",
@@ -2020,12 +2241,14 @@ fn render_product_modal(
                 .child(
                     primary_button("inv-modal-save", if saving {
                             "Saving…".to_string()
+                        } else if has_conflict {
+                            "Resolve conflict first".to_string()
                         } else if editing {
                             "Save changes".to_string()
                         } else {
                             "Create product".to_string()
                         }, BtnSize::Md, cx)
-                    .when(saving, |d| d.opacity(0.55))
+                    .when(saving || has_conflict, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::inv_save_product)),
                 ),
         );
@@ -2037,11 +2260,12 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
     match modal {
         InventoryModal::Create(form) => {
             let form = form.clone();
-            Some(render_product_modal(this, cx, form, false))
+            Some(render_product_modal(this, cx, form, false, None))
         }
-        InventoryModal::Edit { form, .. } => {
+        InventoryModal::Edit { form, conflict, .. } => {
             let form = form.clone();
-            Some(render_product_modal(this, cx, form, true))
+            let conflict = conflict.as_deref().cloned();
+            Some(render_product_modal(this, cx, form, true, conflict))
         }
         InventoryModal::Delete {
             name,

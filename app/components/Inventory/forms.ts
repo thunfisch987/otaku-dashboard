@@ -22,6 +22,7 @@ export function prepareEditForm(row: Row<ProductSchema>) {
 	editProductState.value.category = row.original.category;
 	editProductState.value.supplier = row.original.supplier;
 	editProductState.value._id = String(row.original._id);
+	editProductState.value.updatedAt = row.original.updatedAt;
 }
 
 export function resetFormState() {
@@ -35,4 +36,5 @@ export function resetFormState() {
 	editProductState.value.helperPrice = '';
 	editProductState.value.supplyCost = '';
 	editProductState.value._id = '';
+	editProductState.value.updatedAt = 0;
 }

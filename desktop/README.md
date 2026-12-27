@@ -336,8 +336,6 @@ until signing keys/hosting are available:
   Losing the process (or restarting) discards it; check Sales records before rebuilding an
   unconfirmed cart in a new session. Sign-out is blocked while a checkout request is in
   flight.
-- **Inventory edit race:** the `updatedAt` guard is checked just before `products:update`;
-  an optimistic precondition in Convex would close the last few milliseconds.
 - **Preorder forms:** the native app manages forms and copies public links; it does not
   serve the public customer page itself. Preorder quick-create-product convenience from
   the web builder is not duplicated—create menu products in Inventory first.

@@ -180,6 +180,7 @@ const DEFAULT_STATE = {
 	picture: '',
 	_id: '',
 	category: 'other',
+	updatedAt: 0,
 } as const;
 const editProductOpen = useState('editProductOpen', () => false);
 const editProductState = useState<PatchProductSchema>(
@@ -221,6 +222,7 @@ async function editProduct(
 		await toast.promise(
 			mutate({
 				id: formSubmitEvent.data._id as Id<'products'>,
+				expectedUpdatedAt: formSubmitEvent.data.updatedAt,
 				productname: formSubmitEvent.data.productname,
 				supplier: formSubmitEvent.data.supplier,
 				price,
