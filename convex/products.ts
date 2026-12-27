@@ -18,13 +18,10 @@ function requireFiniteNumberArg(value: number) {
 }
 
 async function readOnigiriPricing(ctx: ProductContext) {
-	// .first() instead of .unique(): a stray duplicate pricing row (from an
-	// import, migration or manual repair) must not break every read. The
-	// update mutation removes duplicates, so the row it returns is kept.
 	return await ctx.db
 		.query('productCategoryPricing')
 		.withIndex('by_category', (q) => q.eq('category', 'onigiri'))
-		.first();
+		.unique();
 }
 
 function applyOnigiriPricing<
@@ -227,17 +224,7 @@ export const updateOnigiriPricing = mutation({
 			);
 		}
 
-		// A duplicate pricing row would make .unique() reads throw.
-		// .first() keeps reads working; saving removes the extra rows so the
-		// table self-heals towards one canonical row.
-		const pricingRows = await ctx.db
-			.query('productCategoryPricing')
-			.withIndex('by_category', (q) => q.eq('category', 'onigiri'))
-			.take(100);
-		const pricing = pricingRows[0] ?? null;
-		for (const duplicate of pricingRows.slice(1)) {
-			await ctx.db.delete(duplicate._id);
-		}
+		const pricing = await readOnigiriPricing(ctx);
 		const updatedAt = Date.now();
 		if (pricing) {
 			await ctx.db.patch(pricing._id, {
@@ -309,15 +296,6 @@ export const create = mutation({
 		if (category === 'onigiri') {
 			onigiriPricing = await readOnigiriPricing(ctx);
 			if (onigiriPricing) {
-				if (onigiriPricing.price <= 0) {
-					// A corrupt or legacy zero-price row would zero every
-					// onigiri product at POS.
-					throw new Error(
-						'The shared Onigiri regular price is not above 0. ' +
-							'Fix the Shared Onigiri prices in Inventory ' +
-							'before creating an Onigiri product.',
-					);
-				}
 				// Shared pricing wins for the regular price; conflicting
 				// helper-price input is rejected, never applied globally or
 				// silently discarded.
@@ -451,15 +429,6 @@ export const update = mutation({
 					? existingPricing
 					: await readOnigiriPricing(ctx);
 			if (onigiriPricing) {
-				if (onigiriPricing.price <= 0) {
-					// A corrupt or legacy zero-price row would zero every
-					// onigiri product at POS.
-					throw new Error(
-						'The shared Onigiri regular price is not above 0. ' +
-							'Fix the Shared Onigiri prices in Inventory ' +
-							'before changing an Onigiri product.',
-					);
-				}
 				// Shared pricing wins for the regular price; conflicting
 				// helper-price input is rejected, never applied globally or
 				// silently discarded.

@@ -84,15 +84,12 @@ export const checkout = mutation({
 			let helperPrice = product.helperPrice;
 			if (product.category === 'onigiri') {
 				if (!onigiriPricingLoaded) {
-					// .first() instead of .unique(): a stray duplicate pricing
-					// row must not throw mid-checkout; the shared-pricing save
-					// removes duplicates.
 					onigiriPricing = await ctx.db
 						.query('productCategoryPricing')
 						.withIndex('by_category', (q) =>
 							q.eq('category', 'onigiri'),
 						)
-						.first();
+						.unique();
 					onigiriPricingLoaded = true;
 				}
 				if (onigiriPricing) {
@@ -248,28 +245,10 @@ export const listSalesForDay = query({
 
 		return {
 			...results,
-			page: await Promise.all(
-				results.page.map(async (sale) => {
-					const { itemsSnapshot, ...saleFields } = sale;
-					const items =
-						itemsSnapshot ??
-						(
-							await ctx.db
-								.query('saleItems')
-								.withIndex('by_saleId', (q) =>
-									q.eq('saleId', sale._id),
-								)
-								.take(100)
-						).map((item) => ({
-							productsId: item.productsId,
-							productName: item.productName,
-							unitPrice: item.unitPrice,
-							quantity: item.quantity,
-							lineTotal: item.lineTotal,
-						}));
-					return { ...saleFields, items };
-				}),
-			),
+			page: results.page.map((sale) => {
+				const { itemsSnapshot, ...saleFields } = sale;
+				return { ...saleFields, items: itemsSnapshot };
+			}),
 		};
 	},
 });
