@@ -140,10 +140,10 @@ const applicationTables = {
 	}).index('by_formId', ['formId']),
 
 	// Coarse abuse throttling for the unauthenticated submit endpoint: one
-	// sliding-reset window counter per (form, client identifier). Client
-	// identifiers come from the browser and are spoofable, so this only raises
-	// the bar against accidental loops or casual burning of the overall
-	// submission cap; the operator removal mutation remains the recovery path.
+	// sliding-reset window counter per (form, network key). `clientId` is a
+	// server-derived hash of the trusted request IP from Convex request
+	// metadata, never a caller-supplied value, so callers cannot switch
+	// buckets. The operator removal mutation remains the recovery path.
 	preorderFormSubmissionWindows: defineTable({
 		formId: v.id('preorderForms'),
 		clientId: v.string(),
