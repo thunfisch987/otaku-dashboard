@@ -18,9 +18,8 @@ use crate::core::format::{
     cents_from_amount, csv_row, eur, fmt_csv_datetime, fmt_date, fmt_datetime, local_date_ms,
     local_datetime_ms, now_ms, parse_day, section_label, sentence_prefix, slugify, today_input,
 };
-use crate::core::models::{
-    CreateFormResult, OnigiriPricing, PreorderForm, PrepTotal, Product, Submission,
-};
+use crate::core::models::{CreateFormResult, PreorderForm, PrepTotal, Product, Submission};
+use crate::core::pricing::OnigiriPricingState;
 use crate::core::{CoreError, CoreResult};
 use crate::ui::input::TextInput;
 use crate::ui::theme::*;
@@ -59,7 +58,7 @@ pub struct PendingRemove {
 pub struct FormsState {
     pub forms: Vec<PreorderForm>,
     pub products: Vec<Product>,
-    pub pricing: Option<OnigiriPricing>,
+    pub pricing: OnigiriPricingState,
     pub loading: bool,
     pub loaded_once: bool,
     pub error: Option<String>,
@@ -218,6 +217,12 @@ impl AppRoot {
                     this.on_auth_expired(cx);
                     return;
                 }
+                if let Err(error) = &pricing
+                    && error.is_auth()
+                {
+                    this.on_auth_expired(cx);
+                    return;
+                }
                 match forms {
                     Ok(forms) => {
                         this.forms.forms = forms;
@@ -246,7 +251,7 @@ impl AppRoot {
                     }
                     Err(error) => this.forms.products_error = Some(error.message),
                 }
-                this.forms.pricing = pricing.ok().flatten();
+                this.forms.pricing = OnigiriPricingState::from_result(pricing);
                 if this.forms.selected_form_id.is_some() {
                     this.load_review(cx, true);
                 }
@@ -683,6 +688,14 @@ impl AppRoot {
             }
         };
 
+        if let Some(reason) = self.forms.pricing.onigiri_save_block_reason() {
+            return set_error(
+                self,
+                format!("{reason} Refresh forms and try again before creating a preorder form."),
+                cx,
+            );
+        }
+
         if name.is_empty() {
             return set_error(self, "Enter a form name.".to_string(), cx);
         }
@@ -1106,6 +1119,9 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
         let error = pending.error.clone();
         let card = ticket()
             .w(px(580.))
+            .max_h_full()
+            .h_auto()
+            .overflow_y_scrollbar()
             .p(px(24.))
             .gap(px(14.))
             .child(
@@ -1196,19 +1212,7 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
     };
 
     if let Some(card) = overlay_card {
-        root = root.child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(overlay())
-                .occlude()
-                .child(card),
-        );
+        root = root.child(modal_overlay(card));
     }
     root.into_any_element()
 }
@@ -1834,6 +1838,7 @@ fn render_builder(
 ) -> AnyElement {
     let products = this.forms.products.clone();
     let pricing = this.forms.pricing.clone();
+    let pricing_blocked = pricing.onigiri_save_block_reason().is_some();
     let saving = builder.saving;
     let error = builder.error.clone();
     let unconfirmed = builder.unconfirmed.clone();
@@ -1849,7 +1854,8 @@ fn render_builder(
 
     let mut card = ticket()
         .w(px(920.))
-        .max_h(px(840.))
+        .max_h_full()
+        .h_auto()
         .overflow_y_scrollbar()
         .p(px(24.))
         .gap(px(12.));
@@ -1875,6 +1881,7 @@ fn render_builder(
             )
             .child(
                 button("builder-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                    .disabled(saving)
                     .when(saving, |d| d.opacity(0.45))
                     .on_click(cx.listener(AppRoot::forms_close_builder)),
             ),
@@ -1904,24 +1911,29 @@ fn render_builder(
         ));
     }
 
-    card = card.child(field_input_locked("Form name", &builder.name, locked));
+    let input_locked = locked || saving;
+    card = card.child(field_input_locked("Form name", &builder.name, input_locked));
     card = card.child(
         div()
             .flex()
             .flex_row()
             .gap(px(10.))
             .child(
-                field_input_locked("Event date (YYYY-MM-DD)", &builder.event_date, locked).flex_1(),
+                field_input_locked("Event date (YYYY-MM-DD)", &builder.event_date, input_locked)
+                    .flex_1(),
             )
             .child(
                 field_input_locked(
                     "Close date — optional (YYYY-MM-DD)",
                     &builder.close_date,
-                    locked,
+                    input_locked,
                 )
                 .flex_1(),
             )
-            .child(field_input_locked("Close time (HH:MM)", &builder.close_time, locked).flex_1()),
+            .child(
+                field_input_locked("Close time (HH:MM)", &builder.close_time, input_locked)
+                    .flex_1(),
+            ),
     );
 
     let toggles = div()
@@ -1933,8 +1945,9 @@ fn render_builder(
             Checkbox::new("builder-toggle-food")
                 .checked(include_food)
                 .label("Include food step")
-                .disabled(locked)
                 .cursor_pointer()
+                .disabled(locked || saving)
+                .when(saving || locked, |d| d.opacity(0.55))
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_food(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -1955,8 +1968,9 @@ fn render_builder(
             Checkbox::new("builder-toggle-snacks")
                 .checked(include_snacks)
                 .label("Include snacks step")
-                .disabled(locked)
                 .cursor_pointer()
+                .disabled(locked || saving)
+                .when(saving || locked, |d| d.opacity(0.55))
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_snacks(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -1977,8 +1991,9 @@ fn render_builder(
             Checkbox::new("builder-toggle-active")
                 .checked(is_active)
                 .label("Activate after creating")
-                .disabled(locked)
                 .cursor_pointer()
+                .disabled(locked || saving)
+                .when(saving || locked, |d| d.opacity(0.55))
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_active(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -1993,12 +2008,31 @@ fn render_builder(
         );
     card = card.child(toggles);
 
-    if pricing.is_none() {
-        card = card.child(banner(
-            "warning",
-            "Shared Onigiri prices could not be loaded",
-            Some("Onigiri menu items still use whatever shared pricing the server has when the form is created."),
-        ));
+    match &pricing {
+        OnigiriPricingState::Loading => {
+            card = card.child(banner(
+                "info",
+                "Shared Onigiri prices are still loading",
+                Some("Saving the form is disabled until shared pricing finishes loading."),
+            ));
+        }
+        OnigiriPricingState::Failed(error) => {
+            card = card.child(banner(
+                "error",
+                "Shared Onigiri prices could not be loaded",
+                Some(&format!(
+                    "{error} Saving the form is disabled; refresh forms and try again."
+                )),
+            ));
+        }
+        OnigiriPricingState::NotConfigured => {
+            card = card.child(banner(
+                "warning",
+                "Shared Onigiri prices are not configured yet",
+                Some("The first Onigiri product or a shared-price save sets the price used by every Onigiri product."),
+            ));
+        }
+        OnigiriPricingState::Loaded(_) => {}
     }
 
     let sections: Vec<(&str, &str, bool, &str)> = vec![
@@ -2078,7 +2112,8 @@ fn render_builder(
                         BtnKind::Ink,
                         BtnSize::Sm,
                     )
-                    .disabled(locked)
+                    .disabled(locked || saving)
+                    .when(saving || locked, |d| d.opacity(0.45))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.builder_remove_product(remove_id.clone(), cx)
                     })),
@@ -2131,7 +2166,8 @@ fn render_builder(
                         .font_weight(SEMIBOLD)
                         .text_size(px(12.))
                         .cursor_pointer()
-                        .disabled(locked)
+                        .disabled(locked || saving)
+                        .when(saving || locked, |d| d.opacity(0.45))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.builder_add_product(id.clone(), section_owned.clone(), cx)
                         })),
@@ -2191,8 +2227,10 @@ fn render_builder(
                         BtnSize::Md,
                         cx,
                     )
-                    .disabled(saving || has_conflict)
-                    .when(saving || has_conflict, |d| d.opacity(0.55))
+                    .disabled(saving || has_conflict || pricing_blocked)
+                    .when(saving || has_conflict || pricing_blocked, |d| {
+                        d.opacity(0.55)
+                    })
                     .on_click(cx.listener(AppRoot::builder_save)),
                 ),
         );

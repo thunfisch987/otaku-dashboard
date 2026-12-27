@@ -660,6 +660,9 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
             .join(", ");
         let mut modal = ticket()
             .w(px(600.))
+            .max_h_full()
+            .h_auto()
+            .overflow_y_scrollbar()
             .p(px(24.))
             .gap(px(14.))
             .child(
@@ -727,19 +730,11 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                         .on_click(cx.listener(AppRoot::sales_confirm_revert)),
                     ),
             );
-        let root = div().relative().size_full().child(page).child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(overlay())
-                .occlude()
-                .child(modal),
-        );
+        let root = div()
+            .relative()
+            .size_full()
+            .child(page)
+            .child(modal_overlay(modal));
         return root.into_any_element();
     }
 

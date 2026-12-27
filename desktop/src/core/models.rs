@@ -67,7 +67,7 @@ impl Product {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct OnigiriPricing {
     #[serde(default)]
     pub price: f64,

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Context, FontWeight, Image, ImageFormat, IntoElement, Render, Subscription, Window,
@@ -14,6 +15,7 @@ use crate::core::CoreResult;
 use crate::core::config::Config;
 use crate::core::convex::ConvexClient;
 use crate::core::models::AuthUser;
+use crate::core::pricing::OnigiriPricingState;
 use crate::pages::dashboard::DashboardState;
 use crate::pages::forms::FormsState;
 use crate::pages::inventory::{InventoryModal, InventoryState};
@@ -215,12 +217,11 @@ impl AppRoot {
         let review_seq = self.forms.review_seq.wrapping_add(1);
         self.dashboard = DashboardState::default();
         self.inventory.products.clear();
-        self.inventory.pricing = None;
+        self.inventory.pricing = OnigiriPricingState::Loading;
         self.inventory.impact = None;
         self.inventory.loading = false;
         self.inventory.loaded_once = false;
         self.inventory.error = None;
-        self.inventory.pricing_error = None;
         self.inventory.pricing_open = false;
         self.inventory.pricing_saving = false;
         self.inventory.pricing_error_inline = None;
@@ -874,6 +875,9 @@ impl AppRoot {
 
         let mut card = ticket()
             .w(px(560.))
+            .max_h_full()
+            .h_auto()
+            .overflow_y_scrollbar()
             .p(px(22.))
             .gap(px(14.))
             .child(
@@ -989,18 +993,7 @@ impl AppRoot {
                 )),
             ));
 
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(overlay())
-            .occlude()
-            .child(card)
-            .into_any_element()
+        modal_overlay(card).into_any_element()
     }
 }
 

@@ -232,6 +232,23 @@ pub fn status_badge(label: &str, class: &str) -> Tag {
     badge(label.to_string(), bg, fg)
 }
 
+/// Full-area modal backdrop with a centered card. The gutter keeps the card
+/// clear of the window edges; cards cap their own height with `max_h_full()`.
+pub fn modal_overlay(card: impl IntoElement) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(24.))
+        .bg(overlay())
+        .occlude()
+        .child(card)
+}
+
 pub fn ticket() -> Div {
     let ticket = div()
         .flex()
@@ -290,10 +307,6 @@ pub fn field(label: &str, child: impl IntoElement) -> Div {
                 .child(label.to_string().to_uppercase()),
         )
         .child(child)
-}
-
-pub fn field_input(label: &str, input: &gpui_kit::Entity<crate::ui::input::TextInput>) -> Div {
-    field_input_locked(label, input, false)
 }
 
 pub fn field_input_locked(

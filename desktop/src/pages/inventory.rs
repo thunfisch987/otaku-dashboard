@@ -14,6 +14,7 @@ use crate::core::format::{
     parse_money_cents, parse_optional_money_cents, sentence_prefix, today_input,
 };
 use crate::core::models::{CreateProductResult, OnigiriImpact, OnigiriPricing, Product};
+use crate::core::pricing::OnigiriPricingState;
 use crate::core::{CoreError, CoreResult};
 use crate::ui::input::{TextInput, input_view, new_input, subscribe_input};
 use crate::ui::theme::*;
@@ -21,7 +22,7 @@ use crate::ui::widgets::*;
 use gpui_kit::component::scroll::ScrollableElement as _;
 
 type InventoryLoadResult = (
-    Vec<Product>,
+    CoreResult<Vec<Product>>,
     CoreResult<Option<OnigiriPricing>>,
     CoreResult<OnigiriImpact>,
 );
@@ -106,12 +107,11 @@ impl InventoryModal {
 
 pub struct InventoryState {
     pub products: Vec<Product>,
-    pub pricing: Option<OnigiriPricing>,
+    pub pricing: OnigiriPricingState,
     pub impact: Option<OnigiriImpact>,
     pub loading: bool,
     pub loaded_once: bool,
     pub error: Option<String>,
-    pub pricing_error: Option<String>,
     pub search: Entity<TextInput>,
     pub pricing_regular: Entity<TextInput>,
     pub pricing_helper: Entity<TextInput>,
@@ -134,12 +134,11 @@ impl InventoryState {
         let pricing_helper = new_input(cx, window, "Use regular price", "");
         Self {
             products: Vec::new(),
-            pricing: None,
+            pricing: OnigiriPricingState::Loading,
             impact: None,
             loading: false,
             loaded_once: false,
             error: None,
-            pricing_error: None,
             search,
             pricing_regular,
             pricing_helper,
@@ -219,7 +218,7 @@ impl AppRoot {
         self.spawn_session_task(
             cx,
             move || -> CoreResult<InventoryLoadResult> {
-                let products = client.fetch_all_products(false)?;
+                let products = client.fetch_all_products(false);
                 let pricing = client.fetch_onigiri_pricing();
                 let impact = client.fetch_pricing_impact(now_ms());
                 Ok((products, pricing, impact))
@@ -228,27 +227,32 @@ impl AppRoot {
                 this.inventory.loading = false;
                 match result {
                     Ok((products, pricing, impact)) => {
-                        let existing: std::collections::HashSet<String> =
-                            products.iter().map(|p| p.id.clone()).collect();
-                        this.inventory.selected.retain(|id| existing.contains(id));
-                        this.inventory.products = products;
-                        this.inventory.loaded_once = true;
-                        this.inventory.error = None;
-                        match pricing {
-                            Ok(pricing) => {
-                                this.inventory.pricing = pricing;
-                                this.inventory.pricing_error = None;
-                            }
-                            Err(error) => {
-                                this.inventory.pricing_error = Some(error.message);
-                            }
+                        if products.as_ref().err().is_some_and(CoreError::is_auth)
+                            || pricing.as_ref().err().is_some_and(CoreError::is_auth)
+                        {
+                            this.on_auth_expired(cx);
+                            return;
                         }
+                        match products {
+                            Ok(products) => {
+                                let existing: std::collections::HashSet<String> =
+                                    products.iter().map(|p| p.id.clone()).collect();
+                                this.inventory.selected.retain(|id| existing.contains(id));
+                                this.inventory.products = products;
+                                this.inventory.loaded_once = true;
+                                this.inventory.error = None;
+                            }
+                            Err(error) => this.inventory.error = Some(error.message),
+                        }
+                        this.inventory.pricing = OnigiriPricingState::from_result(pricing);
                         this.inventory.impact = impact.ok();
                     }
                     Err(error) => {
                         if error.is_auth() {
                             this.on_auth_expired(cx);
                         } else {
+                            this.inventory.pricing =
+                                OnigiriPricingState::Failed(error.message.clone());
                             this.inventory.error = Some(error.message);
                         }
                     }
@@ -626,17 +630,17 @@ impl AppRoot {
             );
         }
         if category == "onigiri"
-            && self.inventory.pricing.is_none()
-            && self.inventory.pricing_error.is_some()
+            && let Some(reason) = self.inventory.pricing.onigiri_save_block_reason()
         {
             return set_error(
                 self,
-                "Shared Onigiri prices could not be loaded. Refresh inventory and try again before saving an Onigiri product."
-                    .to_string(),
+                format!(
+                    "{reason} Refresh inventory and try again before saving an Onigiri product."
+                ),
                 cx,
             );
         }
-        let shared_onigiri = category == "onigiri" && self.inventory.pricing.is_some();
+        let shared_onigiri = category == "onigiri" && self.inventory.pricing.pricing().is_some();
         let mut price_cents = 0i64;
         let mut helper_cents: Option<i64> = None;
         if !shared_onigiri {
@@ -912,15 +916,18 @@ impl AppRoot {
             return;
         }
         let opening = !self.inventory.pricing_open;
+        if opening && !self.inventory.pricing.is_confirmed() {
+            return;
+        }
         self.inventory.pricing_open = opening;
         if opening {
             self.inventory.pricing_error_inline = None;
             let (regular, helper) = match &self.inventory.pricing {
-                Some(pricing) => (
+                OnigiriPricingState::Loaded(pricing) => (
                     money_input(pricing.price),
                     pricing.helper_price.map(money_input).unwrap_or_default(),
                 ),
-                None => (String::new(), String::new()),
+                _ => (String::new(), String::new()),
             };
             self.inventory
                 .pricing_regular
@@ -942,6 +949,12 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         if self.inventory.pricing_saving {
+            return;
+        }
+        if let Some(reason) = self.inventory.pricing.onigiri_save_block_reason() {
+            self.inventory.pricing_error_inline =
+                Some(format!("{reason} Refresh inventory and try again."));
+            cx.notify();
             return;
         }
         let regular_raw = self.inventory.pricing_regular.read(cx).value();
@@ -1306,8 +1319,14 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     let has_filters = this.inventory.has_active_filters(&search_value);
     let selected_count = this.inventory.selected.len();
 
-    let pricing_summary = match &this.inventory.pricing {
-        Some(pricing) => match pricing.helper_price {
+    let pricing_state = this.inventory.pricing.clone();
+    let pricing_summary = match &pricing_state {
+        OnigiriPricingState::Loading => "Loading shared Onigiri prices…".to_string(),
+        OnigiriPricingState::NotConfigured => {
+            "Not configured yet — the first Onigiri product or a save sets the shared price."
+                .to_string()
+        }
+        OnigiriPricingState::Loaded(pricing) => match pricing.helper_price {
             Some(helper) => format!(
                 "Regular {} · helpers pay {}",
                 eur(cents_from_amount(pricing.price)),
@@ -1318,9 +1337,18 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                 eur(cents_from_amount(pricing.price))
             ),
         },
-        None => "Not configured yet — the first Onigiri product or a save sets the shared price."
-            .to_string(),
+        OnigiriPricingState::Failed(_) => {
+            "Shared Onigiri prices could not be loaded. Refresh inventory before saving Onigiri items."
+                .to_string()
+        }
     };
+    let pricing_failure = match &pricing_state {
+        OnigiriPricingState::Failed(error) => Some(format!(
+            "{error} Refresh inventory and try again before saving Onigiri items."
+        )),
+        _ => None,
+    };
+    let pricing_editable = pricing_state.is_confirmed();
     let impact_text = this.inventory.impact.as_ref().map(|impact| {
         let at_least = if impact.counts_truncated { "at least " } else { "" };
         format!(
@@ -1331,7 +1359,6 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
             if impact.active_form_count == 1 { "" } else { "s" }
         )
     });
-    let pricing_error = this.inventory.pricing_error.clone();
     let pricing_open = this.inventory.pricing_open;
     let pricing_saving = this.inventory.pricing_saving;
     let pricing_error_inline = this.inventory.pricing_error_inline.clone();
@@ -1428,13 +1455,17 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     BtnSize::Sm,
                     cx,
                 )
-                .when(pricing_saving, |d| d.opacity(0.45))
+                .disabled(!pricing_editable && !pricing_open)
+                .when(
+                    (!pricing_editable && !pricing_open) || pricing_saving,
+                    |d| d.opacity(0.45),
+                )
                 .on_click(cx.listener(AppRoot::inv_toggle_pricing)),
             ),
     );
-    if let Some(error) = &pricing_error {
+    if let Some(error) = &pricing_failure {
         pricing_ticket = pricing_ticket.child(banner(
-            "warning",
+            "error",
             "Shared Onigiri prices could not be loaded",
             Some(error),
         ));
@@ -1465,12 +1496,16 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                     .flex_row()
                     .gap(px(12.))
                     .child(
-                        field_input("Regular price (€)", &this.inventory.pricing_regular).flex_1(),
+                        field(
+                            "Regular price (€)",
+                            input_view(&this.inventory.pricing_regular).disabled(!pricing_editable),
+                        )
+                        .flex_1(),
                     )
                     .child(
-                        field_input(
+                        field(
                             "Helper price (€) — optional",
-                            &this.inventory.pricing_helper,
+                            input_view(&this.inventory.pricing_helper).disabled(!pricing_editable),
                         )
                         .flex_1(),
                     ),
@@ -1492,7 +1527,8 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
                             BtnSize::Md,
                             cx,
                         )
-                        .when(pricing_saving, |d| d.opacity(0.5))
+                        .disabled(pricing_saving || !pricing_editable)
+                        .when(pricing_saving || !pricing_editable, |d| d.opacity(0.5))
                         .on_click(cx.listener(AppRoot::inv_save_pricing)),
                     )
                     .child(div().text_size(px(12.)).text_color(muted()).child(
@@ -1998,19 +2034,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     // Overlay modal
     let mut root = div().relative().size_full().child(page);
     if let Some(modal_card) = render_inventory_modal(this, cx) {
-        root = root.child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(overlay())
-                .occlude()
-                .child(modal_card),
-        );
+        root = root.child(modal_overlay(modal_card));
     }
     root.into_any_element()
 }
@@ -2021,9 +2045,25 @@ fn render_product_modal(
     form: ProductFormInputs,
     editing: bool,
 ) -> AnyElement {
-    let configured = this.inventory.pricing.is_some();
+    let pricing_state = this.inventory.pricing.clone();
     let is_onigiri = form.category == "onigiri";
-    let shared = is_onigiri && configured;
+    let shared = is_onigiri && pricing_state.pricing().is_some();
+    let pricing_blocked = is_onigiri && pricing_state.onigiri_save_block_reason().is_some();
+    let pricing_notice = match &pricing_state {
+        OnigiriPricingState::Loading => Some(banner(
+            "warning",
+            "Loading shared Onigiri prices",
+            Some("Saving an Onigiri product is disabled until shared pricing finishes loading."),
+        )),
+        OnigiriPricingState::Failed(error) => Some(banner(
+            "error",
+            "Shared Onigiri prices could not be loaded",
+            Some(&format!(
+                "{error} Refresh inventory and try again before saving an Onigiri product."
+            )),
+        )),
+        OnigiriPricingState::Loaded(_) | OnigiriPricingState::NotConfigured => None,
+    };
     let saving = form.saving;
     let error = form.error.clone();
     let unconfirmed = form.unconfirmed.clone();
@@ -2032,7 +2072,8 @@ fn render_product_modal(
     let locked = unconfirmed.is_some() || has_conflict;
     let mut card = ticket()
         .w(px(660.))
-        .max_h(px(740.))
+        .max_h_full()
+        .h_auto()
         .overflow_y_scrollbar()
         .p(px(24.))
         .gap(px(14.));
@@ -2195,6 +2236,8 @@ fn render_product_modal(
             "Onigiri prices are shared",
             Some("This product uses the shared regular and helper prices. Change them in the Shared Onigiri prices card."),
         ));
+    } else if is_onigiri && let Some(notice) = pricing_notice {
+        card = card.child(notice);
     } else {
         card = card.child(
             div()
@@ -2263,8 +2306,10 @@ fn render_product_modal(
                         } else {
                             "Create product".to_string()
                         }, BtnSize::Md, cx)
-                    .disabled(saving || has_conflict)
-                    .when(saving || has_conflict, |d| d.opacity(0.55))
+                    .disabled(saving || has_conflict || pricing_blocked)
+                    .when(saving || has_conflict || pricing_blocked, |d| {
+                        d.opacity(0.55)
+                    })
                     .on_click(cx.listener(AppRoot::inv_save_product)),
                 ),
         );
@@ -2293,30 +2338,37 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
             let amount = *amount;
             let busy = *busy;
             let error = error.clone();
-            let mut card = ticket().w(px(520.)).p(px(24.)).gap(px(14.)).child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_start()
-                    .justify_between()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .child(bold_text("Delete product", 24., ink()))
-                            .child(div().text_size(px(14.)).text_color(ink_2()).child(format!(
-                                "This permanently deletes “{name}” and its {amount} {} of stock.",
-                                if amount == 1 { "unit" } else { "units" }
-                            ))),
-                    )
-                    .child(
-                        button("del-modal-x", "×", BtnKind::Ghost, BtnSize::Sm)
-                            .when(busy, |d| d.opacity(0.45))
-                            .on_click(cx.listener(AppRoot::inv_close_modal)),
-                    ),
-            );
+            let mut card = ticket()
+                .w(px(520.))
+                .max_h_full()
+                .h_auto()
+                .overflow_y_scrollbar()
+                .p(px(24.))
+                .gap(px(14.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_start()
+                        .justify_between()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .child(bold_text("Delete product", 24., ink()))
+                                .child(div().text_size(px(14.)).text_color(ink_2()).child(format!(
+                                    "This permanently deletes “{name}” and its {amount} {} of stock.",
+                                    if amount == 1 { "unit" } else { "units" }
+                                ))),
+                        )
+                        .child(
+                            button("del-modal-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                                .when(busy, |d| d.opacity(0.45))
+                                .on_click(cx.listener(AppRoot::inv_close_modal)),
+                        ),
+                );
             if let Some(error) = error {
                 card = card.child(banner("error", "Could not delete product", Some(&error)));
             }
@@ -2360,6 +2412,9 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
             let count = items.len();
             let mut card = ticket()
                 .w(px(540.))
+                .max_h_full()
+                .h_auto()
+                .overflow_y_scrollbar()
                 .p(px(24.))
                 .gap(px(14.))
                 .child(
