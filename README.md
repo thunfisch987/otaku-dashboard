@@ -174,8 +174,9 @@ Windows MSI installers are built with the desktop packaging scripts and the
 | `bun run format:check`   | Check formatting without writing                       |
 | `bun run typecheck`      | Type-check the Nuxt app and Convex functions           |
 | `bun run test`           | Fast Bun test suite for Convex and pure TS tests       |
-| `bun run tokens`         | Regenerate CSS, theme catalog, and Rust tokens         |
 | `bun run test:edge`      | Convex suite under Vitest's edge runtime               |
+| `bun run test:nuxt`      | Nuxt/Vue tests under Vitest with Vue and happy-dom     |
+| `bun run tokens`         | Regenerate CSS, theme catalog, and Rust tokens         |
 | `bun run seed:dev`       | Create/refresh the dev operator and demo data          |
 | `bun run seed:dev:reset` | Wipe demo rows first, then seed                        |
 
@@ -184,6 +185,10 @@ Windows MSI installers are built with the desktop packaging scripts and the
 `typecheck` runs `nuxt typecheck` (vue-tsc) for the Nuxt app and Vue SFCs, then
 `bun check -p convex/tsconfig.json` for the Convex functions. Bun's native
 checker skips `.vue` files, so both steps are required.
+
+The `Web checks` GitHub Actions workflow (`.github/workflows/web-checks.yml`)
+runs `lint`, `typecheck`, `format:check`, `test`, `test:edge`, and `test:nuxt` on
+pull requests and pushes to `main`.
 
 ## Themes
 

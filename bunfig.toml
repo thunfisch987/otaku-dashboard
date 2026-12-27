@@ -39,5 +39,5 @@ ignorePatterns = [
 ]
 
 [test]
-# Nuxt/Vue tests need Vite transforms; run them with Vitest, not bun test.
+# Nuxt/Vue tests need Vue transforms; run them with `bun run test:nuxt`, not bun test.
 pathIgnorePatterns = ["**/*.nuxt.test.ts"]
