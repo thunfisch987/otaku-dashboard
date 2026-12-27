@@ -1,5 +1,5 @@
 <template>
-	<main class="mx-auto w-full max-w-7xl space-y-6 p-4 pb-8 sm:p-6 lg:p-8">
+	<div class="mx-auto w-full max-w-7xl space-y-6 p-4 pb-8 sm:p-6 lg:p-8">
 		<header
 			class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
 		>
@@ -427,7 +427,7 @@
 				</p>
 			</template>
 		</section>
-	</main>
+	</div>
 </template>
 
 <script setup lang="ts">
