@@ -126,8 +126,10 @@ an embedded webview) and captures the first-party session cookie itself:
     `NATIVE_AUTH_CALLBACK_URL` to a free trusted loopback origin if needed).
 - **Sign out** clears local state and the saved cookie immediately, then sends
   `/api/auth/sign-out` on the background executor (best-effort) and returns to the
-  sign-in screen. Sign-out is blocked while a checkout request is in flight so the retry
-  token is not lost.
+  sign-in screen. Sign-out is blocked while any mutation (checkout, product/pricing
+  save or delete, sale revert, preorder form save/toggle/removal) is in flight, and
+  session-scoped callbacks discard late responses after sign-out or auth expiry so an
+  old request cannot touch a newer session.
 - **Session expiry:** Convex “not authenticated” responses trigger one token refresh; if
   the cookie is also rejected, the app returns to sign-in with a clear message.
 - **No passkey button in the native app:** WebAuthn platform prompts are a browser API;
@@ -334,8 +336,8 @@ until signing keys/hosting are available:
 - **Checkout retry recovery is in-session:** the idempotency token is kept in memory for
   the same cart across unconfirmed attempts, rejected attempts, and connection drops.
   Losing the process (or restarting) discards it; check Sales records before rebuilding an
-  unconfirmed cart in a new session. Sign-out is blocked while a checkout request is in
-  flight.
+  unconfirmed cart in a new session. Sign-out is blocked while checkout or any other
+  mutation is in flight.
 - **Inventory edit race:** the `updatedAt` guard is checked just before `products:update`;
   an optimistic precondition in Convex would close the last few milliseconds.
 - **Preorder forms:** the native app manages forms and copies public links; it does not

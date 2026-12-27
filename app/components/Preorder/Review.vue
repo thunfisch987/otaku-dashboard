@@ -29,6 +29,7 @@
 						color="neutral"
 						variant="ghost"
 						icon="i-lucide-x"
+						class="min-h-11 min-w-11 justify-center"
 						aria-label="Close preorder review"
 						@click="emit('close')"
 					/>
@@ -176,7 +177,7 @@
 									icon="i-lucide-trash-2"
 									size="xs"
 									variant="ghost"
-									class="shrink-0"
+									class="min-h-11 shrink-0"
 									:aria-label="
 										'Remove the order from ' +
 										submission.firstName +
