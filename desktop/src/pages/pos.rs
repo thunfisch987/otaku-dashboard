@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use uuid::Uuid;
 
-use crate::app::{AppRoot, NoticeKind};
+use crate::app::{AppRoot, AuthState, NoticeKind};
 use crate::core::cart::PricedQuote;
 use crate::core::format::{category_label, cents_from_amount, eur};
 use crate::core::models::{CheckoutLine, Product};
@@ -162,7 +162,7 @@ impl AppRoot {
         }
         cx.notify();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || client.fetch_all_products(true),
             |this, result, cx| {
@@ -338,7 +338,7 @@ impl AppRoot {
         let snapshot: Vec<PosLine> = self.pos.lines.clone();
         let signature = self.pos.signature();
 
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || -> CoreResult<(Vec<PosLine>, PricedQuote)> {
                 let quote = client.quote_cart(is_helper, &items)?;
@@ -484,6 +484,11 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         if self.pos.checking_out {
+            self.notify(
+                "Wait for the checkout to finish before closing.",
+                NoticeKind::Warning,
+                cx,
+            );
             return;
         }
         self.pos.confirm_quote = None;
@@ -497,6 +502,7 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         if self.pos.checking_out {
+            self.notify("Checkout is already in progress.", NoticeKind::Warning, cx);
             return;
         }
         let Some(quote) = self.pos.confirm_quote.take() else {
@@ -531,12 +537,52 @@ impl AppRoot {
 
         let client = self.client.clone();
         let expected_total = quote.total_cents;
+        let session_epoch = self.session_epoch;
         Self::spawn_task(
             cx,
             move || {
                 client.checkout_sale(&token.checkout_id, is_helper, &items, Some(expected_total))
             },
             move |this, result, cx| {
+                // Sign-out is blocked during checkout, so a changed session means
+                // auth expiry raced another request. Still report the outcome so
+                // an operator never rebuilds a cart without knowing what happened.
+                if this.auth != AuthState::SignedIn || this.session_epoch != session_epoch {
+                    match result {
+                        Ok(result) => {
+                            let total = eur(cents_from_amount(result.total));
+                            this.notify(
+                                format!(
+                                    "Sale committed for {total}, but your session ended before confirmation. Check Sales records before starting another cart."
+                                ),
+                                NoticeKind::Warning,
+                                cx,
+                            );
+                        }
+                        Err(error) if error.is_rejected() => {
+                            this.notify(
+                                "Checkout rejected — nothing was recorded.",
+                                NoticeKind::Warning,
+                                cx,
+                            );
+                        }
+                        Err(error) if error.is_auth() => {
+                            this.notify(
+                                "Your session ended during checkout. Check Sales records before starting another cart.",
+                                NoticeKind::Warning,
+                                cx,
+                            );
+                        }
+                        Err(_) => {
+                            this.notify(
+                                "Checkout was unconfirmed when your session ended — the sale may or may not be recorded. Check Sales records before starting another cart.",
+                                NoticeKind::Error,
+                                cx,
+                            );
+                        }
+                    }
+                    return;
+                }
                 this.pos.checking_out = false;
                 match result {
                     Ok(result) => {
@@ -1283,6 +1329,7 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                 .items_center()
                 .justify_center()
                 .bg(overlay())
+                .occlude()
                 .child(overlay_card),
         );
     }

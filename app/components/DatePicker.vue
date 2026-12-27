@@ -4,6 +4,7 @@
 			color="neutral"
 			variant="subtle"
 			icon="i-lucide-calendar"
+			class="min-h-11"
 			:disabled="disabled"
 		>
 			{{
