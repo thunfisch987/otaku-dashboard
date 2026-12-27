@@ -155,6 +155,13 @@ import { h } from 'vue';
 import type { Id } from '~~/convex/_generated/dataModel';
 import type { SaleWithItems } from '~/components/Transactions/types';
 import { formatCurrency } from '~/utils/currency';
+import {
+	buildSalesCsv,
+	downloadCsv as saveCsvFile,
+	formatDateInput,
+	salesCsvFilename,
+	type SalesCsvRow,
+} from '~/utils/csv';
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
 	useAppConvexAuth();
@@ -198,16 +205,7 @@ const {
 });
 const isLoading = computed(() => convexAuthLoading.value || salesPending.value);
 const sales = computed(() => (salesData.value ?? []) as SaleWithItems[]);
-type SaleRow = {
-	Time: string;
-	'Sale ID': string;
-	Operator: string;
-	Helper: string;
-	Product: string;
-	Quantity: number;
-	'Unit price': string;
-	'Line total': string;
-	'Sale total': string;
+type SaleRow = SalesCsvRow & {
 	_saleId: Id<'sales'>;
 	_isFirstRow: boolean;
 };
@@ -358,49 +356,13 @@ const totalSales = computed(() =>
 	sales.value.reduce((total, sale) => total + sale.total, 0),
 );
 
-function formatDateInput(date: Date) {
-	const year = date.getFullYear();
-	const month = String(date.getMonth() + 1).padStart(2, '0');
-	const day = String(date.getDate()).padStart(2, '0');
-	return `${year}-${month}-${day}`;
-}
-
-function csvCell(value: string | number) {
-	let text = String(value);
-	if (/^[=+@\-\t\r]/.test(text)) text = `'${text}`;
-	return `"${text.replaceAll('"', '""')}"`;
-}
-
 function downloadCsv() {
 	// The query is skipped for an empty or invalid date. Guard here as well as
 	// in the button so retained rows from the previous query cannot be exported.
 	if (!dayRange.value || isLoading.value || !isDone.value) return;
-
-	const headers = [
-		'Time',
-		'Sale ID',
-		'Operator',
-		'Helper',
-		'Product',
-		'Quantity',
-		'Unit price',
-		'Line total',
-		'Sale total',
-	];
-	const body = saleRows.value.map((row) =>
-		headers
-			.map((header) =>
-				csvCell(row[header as keyof typeof row] as string | number),
-			)
-			.join(','),
+	saveCsvFile(
+		buildSalesCsv(saleRows.value),
+		salesCsvFilename(selectedDay.value),
 	);
-	const csv = [headers.map(csvCell).join(','), ...body].join('\r\n');
-	const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' });
-	const url = URL.createObjectURL(blob);
-	const anchor = document.createElement('a');
-	anchor.href = url;
-	anchor.download = `sales-${selectedDay.value}.csv`;
-	anchor.click();
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 </script>

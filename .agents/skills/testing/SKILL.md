@@ -17,12 +17,14 @@ description: 'Run and extend the Bun + convex-test suite, the Vitest edge-runtim
   `server.deps.inline: ["convex-test"]`). The edge-runtime V8 isolate is closer
   to Convex's default runtime than Bun's JSC, so Node-only globals or imports
   that would break on deploy fail here.
-- Nuxt/Vue tests belong to Vitest: Vue SFCs need Nuxi/Vite transforms
-  (auto-imports, aliases, virtual modules, Nuxt UI) that `bun test` does not
-  provide. Name them `*.nuxt.test.ts`; `bunfig.toml`'s
-  `test.pathIgnorePatterns` keeps `bun test` from picking them up, and they
-  run with Vitest under a separate config/project (not the edge-runtime
-  environment) once the first one exists.
+- Nuxt/Vue tests belong to Vitest: Vue SFCs need Vite transforms that
+  `bun test` does not provide. Name them `*.nuxt.test.ts`; `bunfig.toml`'s
+  `test.pathIgnorePatterns` keeps `bun test` from picking them up, and
+  `bun run test:nuxt` runs them through `vitest.nuxt.config.ts`
+  (`@vitejs/plugin-vue` + happy-dom, kept separate from the edge-runtime
+  config). Place them under `test/nuxt/` so Nuxt's app scanners do not treat
+  them as app middleware/components, and stub Nuxt auto-imports/components
+  they touch instead of booting a full Nuxt app.
 - `convex/test.setup.ts` exports the lazy module map passed to
   `convexTest(schema, modules)`.
 - Native desktop tests use Cargo from `desktop/`: `cargo test` runs the Rust
@@ -38,6 +40,7 @@ description: 'Run and extend the Bun + convex-test suite, the Vitest edge-runtim
 - One file: `bun run test convex/transactions.test.ts`
 - One test: `bun run test -t "replaying a checkoutId"`
 - Convex under edge runtime: `bun run test:edge`
+- Nuxt/Vue tests (happy-dom): `bun run test:nuxt`
 - Desktop Rust suite: `cd desktop && cargo test`
 - Desktop lint/format: `cd desktop && cargo fmt --check && cargo clippy --all-targets -- -D warnings`
 - Desktop live read-only smoke (signs in/out): `cd desktop && cargo run --example smoke`
@@ -48,7 +51,10 @@ description: 'Run and extend the Bun + convex-test suite, the Vitest edge-runtim
   `./_generated/api`, `schema` from `./schema`, and `modules` from
   `./test.setup`.
 - Pure TypeScript tests can also use `bun test`; Vue/Nuxt tests follow the
-  `*.nuxt.test.ts` Vitest convention above.
+  `*.nuxt.test.ts` Vitest convention above and run via `bun run test:nuxt`.
+  Mount components with Vue directly (or add a test-utils dependency with the
+  first mounting test) and use `vi.stubGlobal` (or explicit imports) for Nuxt
+  auto-imports instead of booting Nuxt.
 - Seed through the app's own mutations/queries where practical (for example
   `api.preorders.createForm`); use `t.run((ctx) => ctx.db.insert(...))` for
   fixtures the API cannot create.

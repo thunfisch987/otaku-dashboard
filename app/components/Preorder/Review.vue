@@ -311,6 +311,12 @@
 import { api } from '#convex/api';
 import type { Id } from '~~/convex/_generated/dataModel';
 import { formatCurrency } from '~/utils/currency';
+import {
+	buildPreorderOrdersCsv,
+	buildPreorderTotalsCsv,
+	downloadCsv,
+	preorderCsvFilename,
+} from '~/utils/csv';
 
 const props = defineProps<{
 	formId: Id<'preorderForms'>;
@@ -474,85 +480,15 @@ const canExportOrders = computed(
 		(submissions.value?.length ?? 0) > 0,
 );
 
-function csvCell(value: string | number) {
-	let text = String(value);
-	if (/^[=+@\-\t\r]/.test(text)) text = `'${text}`;
-	return `"${text.replaceAll('"', '""')}"`;
-}
-
-function formatDateInput(date: Date) {
-	const year = date.getFullYear();
-	const month = String(date.getMonth() + 1).padStart(2, '0');
-	const day = String(date.getDate()).padStart(2, '0');
-	return `${year}-${month}-${day}`;
-}
-
-const csvDateTimeFormatter = new Intl.DateTimeFormat('en-GB', {
-	year: 'numeric',
-	month: '2-digit',
-	day: '2-digit',
-	hour: '2-digit',
-	minute: '2-digit',
-	hourCycle: 'h23',
-	timeZone: 'Europe/Berlin',
-});
-function formatCsvDateTime(timestamp: number) {
-	const parts = new Map(
-		csvDateTimeFormatter
-			.formatToParts(timestamp)
-			.map((entry) => [entry.type, entry.value]),
-	);
-	return `${parts.get('year')}-${parts.get('month')}-${parts.get('day')} ${parts.get('hour')}:${parts.get('minute')}`;
-}
-
-function exportFileBase() {
-	const name = (props.formName ?? 'form')
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.slice(0, 40)
-		.replace(/-+$/g, '');
-	return `preorder-${name || 'form'}-${formatDateInput(new Date())}`;
-}
-
-function downloadCsv(csv: string, filename: string) {
-	const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' });
-	const url = URL.createObjectURL(blob);
-	const anchor = document.createElement('a');
-	anchor.href = url;
-	anchor.download = filename;
-	anchor.click();
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function downloadTotalsCsv() {
 	if (exporting.value !== null || !canExportTotals.value) return;
 	const totals = preparationTotals.value ?? [];
 	exporting.value = 'totals';
 	try {
-		const headers = [
-			'Section',
-			'Product',
-			'Ordered quantity',
-			'Unit supply cost',
-			'Total supply cost',
-		];
-		const rows = totals.map((item) => [
-			item.section.charAt(0).toUpperCase() + item.section.slice(1),
-			item.productName,
-			item.totalQuantity,
-			item.unitSupplyCost === null
-				? 'Unknown'
-				: formatCurrency(item.unitSupplyCost),
-			item.totalSupplyCost === null
-				? 'Unknown'
-				: formatCurrency(item.totalSupplyCost),
-		]);
-		const csv = [
-			headers.map(csvCell).join(','),
-			...rows.map((row) => row.map(csvCell).join(',')),
-		].join('\r\n');
-		downloadCsv(csv, `${exportFileBase()}-totals.csv`);
+		downloadCsv(
+			buildPreorderTotalsCsv(totals),
+			preorderCsvFilename(props.formName, 'totals'),
+		);
 	} finally {
 		exporting.value = null;
 	}
@@ -650,31 +586,10 @@ async function downloadOrdersCsv() {
 		if (props.formId !== exportFormId) {
 			throw new ExportCancelledError('form-changed');
 		}
-		const orders = submissions.value ?? [];
-		const headers = [
-			'Order time',
-			'First name',
-			'Last name',
-			'Helper',
-			'Product',
-			'Quantity',
-			'Items in order',
-		];
-		const rows = orders.flatMap((submission) => {
-			const itemsInOrder = submissionTotalQuantity(submission);
-			const helper = submission.isHelper ? 'Yes' : 'No';
-			const orderTime = formatCsvDateTime(submission._creationTime);
-			return submission.items.map((item) => [
-				orderTime,
-				submission.firstName,
-				submission.lastName,
-				helper,
-				item.productName,
-				item.quantity,
-				itemsInOrder,
-			]);
-		});
-		if (!rows.length) {
+		const { csv, rowCount } = buildPreorderOrdersCsv(
+			submissions.value ?? [],
+		);
+		if (rowCount === 0) {
 			toast.add({
 				title: 'No ordered items to export',
 				description:
@@ -683,11 +598,7 @@ async function downloadOrdersCsv() {
 			});
 			return;
 		}
-		const csv = [
-			headers.map(csvCell).join(','),
-			...rows.map((row) => row.map(csvCell).join(',')),
-		].join('\r\n');
-		downloadCsv(csv, `${exportFileBase()}-orders.csv`);
+		downloadCsv(csv, preorderCsvFilename(props.formName, 'orders'));
 	} catch (error) {
 		if (error instanceof ExportCancelledError) {
 			// Closing the panel needs no feedback. A form switch does: the

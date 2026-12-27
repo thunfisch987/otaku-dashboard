@@ -93,14 +93,17 @@ These rules apply to the Nuxt web surfaces; native desktop UI rules live in
 - Use Bun for package management and scripts for the Nuxt app and Convex
   backend. After dependency changes, run `bun install`.
 - For changes outside `desktop/`, run `bun run lint`, `bun run typecheck`,
-  `bun run format:check`, and `bun run test` before finishing. `lint` runs
+  `bun run format:check`, `bun run test`, `bun run test:edge`, and
+  `bun run test:nuxt` before finishing. `lint` runs
   Bun's native linter and Nuxt ESLint (covering Vue SFCs), `typecheck` runs
   `nuxt typecheck` for the Nuxt app/Vue SFCs and `bun check` for the Convex
   TypeScript project, `test` runs the fast `bun test` suite for Convex and pure
-  TS tests, and `lint:eslint` runs the full ESLint pass. `test:edge` reruns the
-  Convex suite under Vitest's edge runtime as a fidelity check; Nuxt/Vue tests
-  (`*.nuxt.test.ts`) belong to Vitest. For changes under `desktop/`, run the
-  Cargo checks in [desktop/AGENTS.md](./desktop/AGENTS.md#tooling); desktop is
+  TS tests, `lint:eslint` runs the full ESLint pass, `test:edge` reruns the
+  Convex suite under Vitest's edge runtime, and `test:nuxt` runs Nuxt/Vue tests
+  (`*.nuxt.test.ts`) with Vue transforms and happy-dom. The `Web checks`
+  workflow runs the same checks on pull requests and pushes to `main`. For
+  changes under `desktop/`, run the Cargo checks in
+  [desktop/AGENTS.md](./desktop/AGENTS.md#tooling); desktop is
   excluded from the Bun format/lint/ESLint configs, so those commands do not
   cover Rust. When a change touches both surfaces, run both check sets.
   The pre-commit hook runs `bun fmt --staged`. If a check fails in untouched
