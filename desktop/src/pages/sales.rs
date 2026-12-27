@@ -71,7 +71,14 @@ pub fn sales_csv(sales: &[Sale]) -> String {
             None => "",
         };
         let sale_total = eur(sale.total_cents());
-        for item in &sale.items {
+        for (index, item) in sale.items.iter().enumerate() {
+            // The sale total belongs to the sale, not each product line, so it is
+            // written once on the first row to keep column sums accurate.
+            let row_sale_total = if index == 0 {
+                sale_total.clone()
+            } else {
+                String::new()
+            };
             lines.push(csv_row(&[
                 time.clone(),
                 sale.id.clone(),
@@ -81,7 +88,7 @@ pub fn sales_csv(sales: &[Sale]) -> String {
                 item.quantity.to_string(),
                 eur(item.unit_cents()),
                 eur(item.total_cents()),
-                sale_total.clone(),
+                row_sale_total,
             ]));
         }
     }
@@ -707,4 +714,59 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
 
     let _ = (cents_from_amount(0.0), fmt_csv_datetime(0));
     div().relative().size_full().child(page).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::models::SaleItem;
+
+    #[test]
+    fn sales_csv_puts_sale_total_only_on_first_item_row() {
+        let sales = vec![
+            Sale {
+                id: "sale1".to_string(),
+                operator_name: "Aiko".to_string(),
+                timestamp: 1_797_678_000_000.0,
+                total: 6.5,
+                is_helper: Some(true),
+                items: vec![
+                    SaleItem {
+                        product_name: "Onigiri".to_string(),
+                        unit_price: 3.0,
+                        quantity: 1,
+                        line_total: 3.0,
+                    },
+                    SaleItem {
+                        product_name: "Ramune".to_string(),
+                        unit_price: 3.5,
+                        quantity: 1,
+                        line_total: 3.5,
+                    },
+                ],
+            },
+            Sale {
+                id: "sale2".to_string(),
+                operator_name: "Ben".to_string(),
+                timestamp: 1_797_678_000_000.0,
+                total: 5.5,
+                is_helper: None,
+                items: vec![SaleItem {
+                    product_name: "Onigiri".to_string(),
+                    unit_price: 5.5,
+                    quantity: 1,
+                    line_total: 5.5,
+                }],
+            },
+        ];
+        let csv = sales_csv(&sales);
+        let expected = [
+            "\"Time\",\"Sale ID\",\"Operator\",\"Helper\",\"Product\",\"Quantity\",\"Unit price\",\"Line total\",\"Sale total\"",
+            "\"12:00\",\"sale1\",\"Aiko\",\"Yes\",\"Onigiri\",\"1\",\"3,00 €\",\"3,00 €\",\"6,50 €\"",
+            "\"12:00\",\"sale1\",\"Aiko\",\"Yes\",\"Ramune\",\"1\",\"3,50 €\",\"3,50 €\",\"\"",
+            "\"12:00\",\"sale2\",\"Ben\",\"\",\"Onigiri\",\"1\",\"5,50 €\",\"5,50 €\",\"5,50 €\"",
+        ]
+        .join("\r\n");
+        assert_eq!(csv, expected);
+    }
 }
