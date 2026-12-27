@@ -453,31 +453,6 @@ export const update = mutation({
 			throw new Error('Product not found');
 		}
 
-		if (
-			expectedAmount !== undefined &&
-			(!Number.isInteger(expectedAmount) || expectedAmount < 0)
-		) {
-			throw new Error('Expected amount must be a non-negative integer');
-		}
-		if (updates.amount !== undefined && expectedAmount === undefined) {
-			throw new Error(
-				'Stock changes require the current stock quantity ' +
-					'(expectedAmount) so concurrent sales or edits are not ' +
-					'overwritten. Nothing was saved.',
-			);
-		}
-		if (
-			expectedAmount !== undefined &&
-			existingProduct.amount !== expectedAmount
-		) {
-			throw new Error(
-				`${existingProduct.productname} stock changed from ` +
-					`${expectedAmount} to ${existingProduct.amount} while ` +
-					`you were editing. Nothing was saved; review the current ` +
-					`stock and try again.`,
-			);
-		}
-
 		if (updates.price !== undefined && updates.price < 0) {
 			throw new Error('Price must be non-negative');
 		}
@@ -505,6 +480,30 @@ export const update = mutation({
 			(!Number.isInteger(updates.amount) || updates.amount < 0)
 		) {
 			throw new Error('Amount must be a non-negative integer');
+		}
+		if (
+			expectedAmount !== undefined &&
+			(!Number.isInteger(expectedAmount) || expectedAmount < 0)
+		) {
+			throw new Error('Expected amount must be a non-negative integer');
+		}
+		if (updates.amount !== undefined && expectedAmount === undefined) {
+			throw new Error(
+				'Stock changes require the current stock quantity ' +
+					'(expectedAmount) so concurrent sales or edits are not ' +
+					'overwritten. Nothing was saved.',
+			);
+		}
+		if (
+			expectedAmount !== undefined &&
+			existingProduct.amount !== expectedAmount
+		) {
+			throw new Error(
+				`${existingProduct.productname} stock changed from ` +
+					`${expectedAmount} to ${existingProduct.amount} while ` +
+					`you were editing. Nothing was saved; review the current ` +
+					`stock and try again.`,
+			);
 		}
 
 		const existingPricing =
