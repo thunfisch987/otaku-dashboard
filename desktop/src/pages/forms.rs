@@ -1060,6 +1060,9 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
         let error = pending.error.clone();
         let card = ticket()
             .w(px(580.))
+            .max_h_full()
+            .h_auto()
+            .overflow_y_scrollbar()
             .p(px(24.))
             .gap(px(14.))
             .child(
@@ -1150,19 +1153,7 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
     };
 
     if let Some(card) = overlay_card {
-        root = root.child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(overlay())
-                .occlude()
-                .child(card),
-        );
+        root = root.child(modal_overlay(card));
     }
     root.into_any_element()
 }
@@ -1799,7 +1790,8 @@ fn render_builder(
 
     let mut card = ticket()
         .w(px(920.))
-        .max_h(px(840.))
+        .max_h_full()
+        .h_auto()
         .overflow_y_scrollbar()
         .p(px(24.))
         .gap(px(12.));
