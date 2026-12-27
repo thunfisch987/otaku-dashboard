@@ -1,15 +1,7 @@
 <template>
 	<UFooter>
 		<template #default>
-			<div class="flex items-center gap-4">
-				<p>Made by thunfisch987 :)</p>
-				<NuxtLink
-					to="/privacy"
-					class="text-sm text-muted hover:text-default underline"
-				>
-					Privacy policy
-				</NuxtLink>
-			</div>
+			<p>Made by thunfisch987 :)</p>
 		</template>
 
 		<template #right>

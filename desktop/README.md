@@ -345,8 +345,8 @@ until signing keys/hosting are available:
   Windows MSI installers are scripted and built in CI; see
   [Packaging and installers](#packaging-and-installers). macOS packaging and Ubuntu/deb
   packaging are not provided.
-- **Privacy page** is not included in the native app; legal pages remain on the web
-  surface.
+- **Legal pages** are not included in the native app; any legal pages remain on the
+  web surface (none are currently published).
 
 ## Project layout
 

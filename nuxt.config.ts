@@ -121,9 +121,6 @@ export default defineNuxtConfig({
 		'/': {
 			prerender: true,
 		},
-		'/privacy': {
-			prerender: true,
-		},
 	},
 	runtimeConfig: {
 		public: {
