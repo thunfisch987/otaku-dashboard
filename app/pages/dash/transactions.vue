@@ -26,7 +26,9 @@
 				<UButton
 					class="min-h-12 justify-center"
 					icon="i-lucide-download"
+					:loading="exporting"
 					:disabled="
+						exporting ||
 						isLoading ||
 						!dayRange ||
 						!isDone ||
@@ -371,36 +373,56 @@ function csvCell(value: string | number) {
 	return `"${text.replaceAll('"', '""')}"`;
 }
 
-function downloadCsv() {
+const exporting = ref(false);
+
+async function downloadCsv() {
 	// The query is skipped for an empty or invalid date. Guard here as well as
 	// in the button so retained rows from the previous query cannot be exported.
 	if (!dayRange.value || isLoading.value || !isDone.value) return;
-
-	const headers = [
-		'Time',
-		'Sale ID',
-		'Operator',
-		'Helper',
-		'Product',
-		'Quantity',
-		'Unit price',
-		'Line total',
-		'Sale total',
-	];
-	const body = saleRows.value.map((row) =>
-		headers
-			.map((header) =>
-				csvCell(row[header as keyof typeof row] as string | number),
-			)
-			.join(','),
-	);
-	const csv = [headers.map(csvCell).join(','), ...body].join('\r\n');
-	const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' });
-	const url = URL.createObjectURL(blob);
-	const anchor = document.createElement('a');
-	anchor.href = url;
-	anchor.download = `sales-${selectedDay.value}.csv`;
-	anchor.click();
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
+	if (exporting.value) return;
+	exporting.value = true;
+	try {
+		// Let the loading state render before building the CSV synchronously.
+		await nextTick();
+		await new Promise<void>((resolve) => {
+			const timeout = setTimeout(resolve, 100);
+			requestAnimationFrame(() =>
+				requestAnimationFrame(() => {
+					clearTimeout(timeout);
+					resolve();
+				}),
+			);
+		});
+		const headers = [
+			'Time',
+			'Sale ID',
+			'Operator',
+			'Helper',
+			'Product',
+			'Quantity',
+			'Unit price',
+			'Line total',
+			'Sale total',
+		];
+		const body = saleRows.value.map((row) =>
+			headers
+				.map((header) =>
+					csvCell(row[header as keyof typeof row] as string | number),
+				)
+				.join(','),
+		);
+		const csv = [headers.map(csvCell).join(','), ...body].join('\r\n');
+		const blob = new Blob(['\ufeff', csv], {
+			type: 'text/csv;charset=utf-8',
+		});
+		const url = URL.createObjectURL(blob);
+		const anchor = document.createElement('a');
+		anchor.href = url;
+		anchor.download = `sales-${selectedDay.value}.csv`;
+		anchor.click();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	} finally {
+		exporting.value = false;
+	}
 }
 </script>
