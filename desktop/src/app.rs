@@ -14,6 +14,7 @@ use crate::core::CoreResult;
 use crate::core::config::Config;
 use crate::core::convex::ConvexClient;
 use crate::core::models::AuthUser;
+use crate::core::pricing::OnigiriPricingState;
 use crate::pages::dashboard::DashboardState;
 use crate::pages::forms::FormsState;
 use crate::pages::inventory::InventoryState;
@@ -224,7 +225,7 @@ impl AppRoot {
         self.page = Page::Dashboard;
         self.dashboard = DashboardState::default();
         self.inventory.products.clear();
-        self.inventory.pricing = None;
+        self.inventory.pricing = OnigiriPricingState::Loading;
         self.inventory.impact = None;
         self.inventory.loaded_once = false;
         self.inventory.loading = false;
