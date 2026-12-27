@@ -382,6 +382,9 @@ export const update = mutation({
 		category: v.optional(productCategoryValidator),
 		supplier: v.optional(v.union(v.literal('HDJ'), v.literal('Otaku'))),
 		amount: v.optional(v.number()),
+		// Current stock the caller reviewed before changing `amount`. Rejects a
+		// stale absolute overwrite (for example, after a sale or another edit).
+		expectedAmount: v.optional(v.number()),
 	},
 	returns: v.null(),
 	handler: async (ctx, args) => {
@@ -390,10 +393,35 @@ export const update = mutation({
 			throw new Error('Not authenticated!');
 		}
 
-		const { id, ...updates } = args;
+		const { id, expectedAmount, ...updates } = args;
 		const existingProduct = await ctx.db.get(id);
 		if (!existingProduct) {
 			throw new Error('Product not found');
+		}
+
+		if (
+			expectedAmount !== undefined &&
+			(!Number.isInteger(expectedAmount) || expectedAmount < 0)
+		) {
+			throw new Error('Expected amount must be a non-negative integer');
+		}
+		if (updates.amount !== undefined && expectedAmount === undefined) {
+			throw new Error(
+				'Stock changes require the current stock quantity ' +
+					'(expectedAmount) so concurrent sales or edits are not ' +
+					'overwritten. Nothing was saved.',
+			);
+		}
+		if (
+			expectedAmount !== undefined &&
+			existingProduct.amount !== expectedAmount
+		) {
+			throw new Error(
+				`${existingProduct.productname} stock changed from ` +
+					`${expectedAmount} to ${existingProduct.amount} while ` +
+					`you were editing. Nothing was saved; review the current ` +
+					`stock and try again.`,
+			);
 		}
 
 		if (updates.price !== undefined && updates.price < 0) {
