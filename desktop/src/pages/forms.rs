@@ -67,6 +67,8 @@ pub struct FormsState {
     pub builder_seq: u64,
     pub pending_remove: Option<PendingRemove>,
     pub action_busy_form: Option<String>,
+    pub exporting_totals: bool,
+    pub exporting_orders: bool,
     pub review_seq: u64,
 }
 
@@ -875,6 +877,17 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.forms.exporting_totals {
+            return;
+        }
+        if self.forms.review_loading {
+            self.notify(
+                "Preparation totals are still loading. Try exporting again once they finish.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         if self.forms.totals_error.is_some() {
             self.notify(
                 if self.forms.totals_loaded {
@@ -912,16 +925,21 @@ impl AppRoot {
         };
         let csv = totals_csv(&self.forms.totals);
         let filename = format!("preorder-{slug}-{}-totals.csv", today_input());
+        self.forms.exporting_totals = true;
+        cx.notify();
         Self::spawn_task(
             cx,
             move || write_csv(&filename, &csv),
-            |this, result, cx| match result {
-                Ok(path) => this.notify(
-                    format!("Totals CSV saved to {}", path.display()),
-                    NoticeKind::Success,
-                    cx,
-                ),
-                Err(error) => this.notify(error.message, NoticeKind::Error, cx),
+            |this, result, cx| {
+                this.forms.exporting_totals = false;
+                match result {
+                    Ok(path) => this.notify(
+                        format!("Totals CSV saved to {}", path.display()),
+                        NoticeKind::Success,
+                        cx,
+                    ),
+                    Err(error) => this.notify(error.message, NoticeKind::Error, cx),
+                }
             },
         );
     }
@@ -932,6 +950,17 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.forms.exporting_orders {
+            return;
+        }
+        if self.forms.review_loading {
+            self.notify(
+                "Submitted orders are still loading. Try exporting again once they finish.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         if self.forms.submissions_error.is_some() {
             self.notify(
                 if self.forms.submissions_loaded {
@@ -969,16 +998,21 @@ impl AppRoot {
         };
         let csv = orders_csv(&self.forms.submissions);
         let filename = format!("preorder-{slug}-{}-orders.csv", today_input());
+        self.forms.exporting_orders = true;
+        cx.notify();
         Self::spawn_task(
             cx,
             move || write_csv(&filename, &csv),
-            |this, result, cx| match result {
-                Ok(path) => this.notify(
-                    format!("Orders CSV saved to {}", path.display()),
-                    NoticeKind::Success,
-                    cx,
-                ),
-                Err(error) => this.notify(error.message, NoticeKind::Error, cx),
+            |this, result, cx| {
+                this.forms.exporting_orders = false;
+                match result {
+                    Ok(path) => this.notify(
+                        format!("Orders CSV saved to {}", path.display()),
+                        NoticeKind::Success,
+                        cx,
+                    ),
+                    Err(error) => this.notify(error.message, NoticeKind::Error, cx),
+                }
             },
         );
     }
@@ -1101,11 +1135,9 @@ impl AppRoot {
 }
 
 fn review_button(button: Button, enabled: bool) -> Button {
-    if enabled {
-        button
-    } else {
-        button.opacity(0.45)
-    }
+    button
+        .disabled(!enabled)
+        .when(!enabled, |d| d.opacity(0.45))
 }
 
 pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
@@ -1472,6 +1504,18 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     let totals_view = load_view(totals_loaded, totals_error.is_some());
     let submissions_view = load_view(submissions_loaded, submissions_error.is_some());
     let review_loading = this.forms.review_loading;
+    let exporting_totals = this.forms.exporting_totals;
+    let exporting_orders = this.forms.exporting_orders;
+    let can_export_totals = loaded
+        && !review_loading
+        && totals_error.is_none()
+        && !totals.is_empty()
+        && !exporting_totals;
+    let can_export_orders = loaded
+        && !review_loading
+        && submissions_error.is_none()
+        && !submissions.is_empty()
+        && !exporting_orders;
     let action_busy = this.forms.action_busy_form.is_some();
     let form_for_copy = form.clone();
     let form_id_toggle = form.id.clone();
@@ -1632,16 +1676,16 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
             .child(review_button(
                 button(
                     "review-export-totals",
-                    "Download totals CSV",
+                    if exporting_totals {
+                        "Generating CSV…"
+                    } else {
+                        "Download totals CSV"
+                    },
                     BtnKind::Default,
                     BtnSize::Sm,
                 )
-                .when(
-                    totals_error.is_some() || totals.is_empty() || review_loading,
-                    |d| d.opacity(0.45),
-                )
                 .on_click(cx.listener(AppRoot::forms_export_totals)),
-                !(totals_error.is_some() || totals.is_empty() || review_loading),
+                can_export_totals,
             )),
     );
     if let Some(error) = &totals_error {
@@ -1770,14 +1814,16 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
             .child(
                 button(
                     "review-export-orders",
-                    "Download orders CSV",
+                    if exporting_orders {
+                        "Generating CSV…"
+                    } else {
+                        "Download orders CSV"
+                    },
                     BtnKind::Default,
                     BtnSize::Sm,
                 )
-                .when(
-                    submissions_error.is_some() || submissions.is_empty() || review_loading,
-                    |d| d.opacity(0.45),
-                )
+                .disabled(!can_export_orders)
+                .when(!can_export_orders, |d| d.opacity(0.45))
                 .on_click(cx.listener(AppRoot::forms_export_orders)),
             ),
     );
