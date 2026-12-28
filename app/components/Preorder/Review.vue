@@ -29,6 +29,7 @@
 						color="neutral"
 						variant="ghost"
 						icon="i-lucide-x"
+						class="min-h-11 min-w-11 justify-center"
 						aria-label="Close preorder review"
 						@click="emit('close')"
 					/>
@@ -74,6 +75,7 @@
 					<UButton
 						variant="outline"
 						:loading="preparationRetrying"
+						:disabled="preparationRetrying"
 						@click="retryPreparationTotals"
 						>Retry preparation totals</UButton
 					>
@@ -176,7 +178,7 @@
 									icon="i-lucide-trash-2"
 									size="xs"
 									variant="ghost"
-									class="shrink-0"
+									class="min-h-11 shrink-0"
 									:aria-label="
 										'Remove the order from ' +
 										submission.firstName +
@@ -310,6 +312,12 @@
 import { api } from '#convex/api';
 import type { Id } from '~~/convex/_generated/dataModel';
 import { formatCurrency } from '~/utils/currency';
+import {
+	buildPreorderOrdersCsv,
+	buildPreorderTotalsCsv,
+	downloadCsv,
+	preorderCsvFilename,
+} from '~/utils/csv';
 
 const props = defineProps<{
 	formId: Id<'preorderForms'>;
@@ -333,15 +341,16 @@ const knownSupplyCost = computed(
 const totalSupplyCost = computed(() => knownSupplyCost.value);
 
 const reviewArgs = computed(() => ({ formId: props.formId }));
-// Changing this tick changes the args object identity to re-subscribe the
-// plain query while keeping the backend args limited to the selected form ID.
+// Changing this tick changes the args object (and so vue-convex's serialized
+// subscription key), which opens a fresh subscription for the same form ID.
 const preparationRetryTick = ref(0);
 const preparationRetrying = ref(false);
-const preparationArgs = computed(() => {
-	void preparationRetryTick.value;
-	return { formId: props.formId };
-});
+const preparationArgs = computed(() => ({
+	formId: props.formId,
+	retryNonce: preparationRetryTick.value,
+}));
 function retryPreparationTotals() {
+	if (preparationRetrying.value) return;
 	preparationRetrying.value = true;
 	preparationRetryTick.value++;
 }
@@ -364,9 +373,19 @@ const {
 } = useConvexQuery(api.preorders.preparationTotals, preparationArgs, {
 	server: false,
 });
-watch([preparationTotals, preparationError, () => props.formId], () => {
-	preparationRetrying.value = false;
-});
+watch(
+	[preparationPending, preparationError, preparationTotals],
+	([pending, error, data]) => {
+		if (!preparationRetrying.value || pending) return;
+		if (error || data !== undefined) preparationRetrying.value = false;
+	},
+);
+watch(
+	() => props.formId,
+	() => {
+		preparationRetrying.value = false;
+	},
+);
 
 type ReviewSubmission = {
 	_id: Id<'preorderSubmissions'>;
@@ -473,85 +492,15 @@ const canExportOrders = computed(
 		(submissions.value?.length ?? 0) > 0,
 );
 
-function csvCell(value: string | number) {
-	let text = String(value);
-	if (/^[=+@\-\t\r]/.test(text)) text = `'${text}`;
-	return `"${text.replaceAll('"', '""')}"`;
-}
-
-function formatDateInput(date: Date) {
-	const year = date.getFullYear();
-	const month = String(date.getMonth() + 1).padStart(2, '0');
-	const day = String(date.getDate()).padStart(2, '0');
-	return `${year}-${month}-${day}`;
-}
-
-const csvDateTimeFormatter = new Intl.DateTimeFormat('en-GB', {
-	year: 'numeric',
-	month: '2-digit',
-	day: '2-digit',
-	hour: '2-digit',
-	minute: '2-digit',
-	hourCycle: 'h23',
-	timeZone: 'Europe/Berlin',
-});
-function formatCsvDateTime(timestamp: number) {
-	const parts = new Map(
-		csvDateTimeFormatter
-			.formatToParts(timestamp)
-			.map((entry) => [entry.type, entry.value]),
-	);
-	return `${parts.get('year')}-${parts.get('month')}-${parts.get('day')} ${parts.get('hour')}:${parts.get('minute')}`;
-}
-
-function exportFileBase() {
-	const name = (props.formName ?? 'form')
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.slice(0, 40)
-		.replace(/-+$/g, '');
-	return `preorder-${name || 'form'}-${formatDateInput(new Date())}`;
-}
-
-function downloadCsv(csv: string, filename: string) {
-	const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' });
-	const url = URL.createObjectURL(blob);
-	const anchor = document.createElement('a');
-	anchor.href = url;
-	anchor.download = filename;
-	anchor.click();
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function downloadTotalsCsv() {
 	if (exporting.value !== null || !canExportTotals.value) return;
 	const totals = preparationTotals.value ?? [];
 	exporting.value = 'totals';
 	try {
-		const headers = [
-			'Section',
-			'Product',
-			'Ordered quantity',
-			'Unit supply cost',
-			'Total supply cost',
-		];
-		const rows = totals.map((item) => [
-			item.section.charAt(0).toUpperCase() + item.section.slice(1),
-			item.productName,
-			item.totalQuantity,
-			item.unitSupplyCost === null
-				? 'Unknown'
-				: formatCurrency(item.unitSupplyCost),
-			item.totalSupplyCost === null
-				? 'Unknown'
-				: formatCurrency(item.totalSupplyCost),
-		]);
-		const csv = [
-			headers.map(csvCell).join(','),
-			...rows.map((row) => row.map(csvCell).join(',')),
-		].join('\r\n');
-		downloadCsv(csv, `${exportFileBase()}-totals.csv`);
+		downloadCsv(
+			buildPreorderTotalsCsv(totals),
+			preorderCsvFilename(props.formName, 'totals'),
+		);
 	} finally {
 		exporting.value = null;
 	}
@@ -649,31 +598,10 @@ async function downloadOrdersCsv() {
 		if (props.formId !== exportFormId) {
 			throw new ExportCancelledError('form-changed');
 		}
-		const orders = submissions.value ?? [];
-		const headers = [
-			'Order time',
-			'First name',
-			'Last name',
-			'Helper',
-			'Product',
-			'Quantity',
-			'Items in order',
-		];
-		const rows = orders.flatMap((submission) => {
-			const itemsInOrder = submissionTotalQuantity(submission);
-			const helper = submission.isHelper ? 'Yes' : 'No';
-			const orderTime = formatCsvDateTime(submission._creationTime);
-			return submission.items.map((item) => [
-				orderTime,
-				submission.firstName,
-				submission.lastName,
-				helper,
-				item.productName,
-				item.quantity,
-				itemsInOrder,
-			]);
-		});
-		if (!rows.length) {
+		const { csv, rowCount } = buildPreorderOrdersCsv(
+			submissions.value ?? [],
+		);
+		if (rowCount === 0) {
 			toast.add({
 				title: 'No ordered items to export',
 				description:
@@ -682,11 +610,7 @@ async function downloadOrdersCsv() {
 			});
 			return;
 		}
-		const csv = [
-			headers.map(csvCell).join(','),
-			...rows.map((row) => row.map(csvCell).join(',')),
-		].join('\r\n');
-		downloadCsv(csv, `${exportFileBase()}-orders.csv`);
+		downloadCsv(csv, preorderCsvFilename(props.formName, 'orders'));
 	} catch (error) {
 		if (error instanceof ExportCancelledError) {
 			// Closing the panel needs no feedback. A form switch does: the

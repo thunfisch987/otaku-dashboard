@@ -259,45 +259,7 @@ import type { DropdownMenuItem } from '@nuxt/ui';
 import type { Table } from '@tanstack/vue-table';
 import { api } from '#convex/api';
 import type { Id } from '~~/convex/_generated/dataModel';
-import { formatCurrency } from '~/utils/currency';
-
-function csvCell(value: unknown) {
-	let text = String(value ?? '');
-	if (/^[=+@\-\t\r]/.test(text)) text = `'${text}`;
-	return `"${text.replaceAll('"', '""')}"`;
-}
-
-// Money columns are exported in the same German notation the operator sees.
-const stockCsvCurrencyKeys = new Set(['price', 'helperPrice', 'supplyCost']);
-
-function stockCsvValue(key: string, value: unknown) {
-	return stockCsvCurrencyKeys.has(key) && typeof value === 'number'
-		? formatCurrency(value)
-		: value;
-}
-
-// Fixed CSV column order so exports stay comparable between runs. Optional
-// fields (picture, helperPrice, supplyCost) only appear when at least one
-// exported product has a value, and any future field is appended after these.
-const stockCsvColumnOrder = [
-	'productname',
-	'price',
-	'category',
-	'supplier',
-	'amount',
-	'picture',
-	'helperPrice',
-	'supplyCost',
-	'_id',
-] as const;
-const stockCsvColumnKeys = new Set<string>(stockCsvColumnOrder);
-
-function formatDateInput(date: Date) {
-	const year = date.getFullYear();
-	const month = String(date.getMonth() + 1).padStart(2, '0');
-	const day = String(date.getDate()).padStart(2, '0');
-	return `${year}-${month}-${day}`;
-}
+import { buildStockCsv, downloadCsv, stockCsvFilename } from '~/utils/csv';
 
 const toast = useToast();
 
@@ -579,34 +541,7 @@ async function downloadFile(option: 'all' | 'filtered' | 'selected') {
 			});
 			return;
 		}
-		const rowKeys = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-		const headers = [
-			...stockCsvColumnOrder.filter((key) =>
-				rows.some((row) => key in row),
-			),
-			...rowKeys.filter((key) => !stockCsvColumnKeys.has(key)),
-		];
-		const csv = [
-			headers.map(csvCell).join(','),
-			...rows.map((row) =>
-				headers
-					.map((key) =>
-						csvCell(
-							stockCsvValue(key, row[key as keyof ProductSchema]),
-						),
-					)
-					.join(','),
-			),
-		].join('\r\n');
-		const blob = new Blob(['\ufeff', csv], {
-			type: 'text/csv;charset=utf-8',
-		});
-		const url = URL.createObjectURL(blob);
-		const anchor = document.createElement('a');
-		anchor.href = url;
-		anchor.download = `stock-${formatDateInput(new Date())}.csv`;
-		anchor.click();
-		setTimeout(() => URL.revokeObjectURL(url), 1000);
+		downloadCsv(buildStockCsv(rows), stockCsvFilename());
 	} catch (error) {
 		if (error instanceof StockExportCancelledError) return;
 		toast.add({

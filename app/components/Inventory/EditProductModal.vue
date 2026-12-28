@@ -1,13 +1,72 @@
 <template>
 	<UModal
 		v-model:open="editProductOpen"
-		title="Edit product"
-		description="Update product details and stock quantity."
+		:title="modalTitle"
+		:description="modalDescription"
+		:dismissible="!isPending"
+		:close="!isPending"
 		:ui="{ footer: 'justify-end' }"
-		@update:open="(isOpen: boolean) => isOpen && resetFormState()"
+		@update:open="onEditOpenChange"
 	>
 		<template #body>
+			<div
+				v-if="pendingStockChange"
+				class="space-y-4"
+			>
+				<UAlert
+					color="warning"
+					icon="i-lucide-triangle-alert"
+					title="Review the stock change"
+					description="Saving replaces the recorded stock quantity for this product."
+				/>
+				<dl
+					class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-default bg-elevated p-4 text-sm"
+				>
+					<dt class="text-muted">Product</dt>
+					<dd class="font-medium break-words">
+						{{ pendingStockChange.productname }}
+					</dd>
+					<dt class="text-muted">Stock</dt>
+					<dd class="font-medium tabular-nums">
+						<span aria-hidden="true">
+							{{ pendingStockChange.previousAmount }} →
+							{{ pendingStockChange.nextAmount }} units
+						</span>
+						<span class="sr-only">
+							from {{ pendingStockChange.previousAmount }} to
+							{{ pendingStockChange.nextAmount }} units
+						</span>
+					</dd>
+				</dl>
+				<UAlert
+					v-if="mutationError"
+					title="Could not save product changes"
+					:description="mutationError"
+					color="error"
+					icon="i-lucide-circle-alert"
+				/>
+				<div class="flex flex-wrap justify-end gap-2">
+					<UButton
+						label="Back to edit"
+						color="neutral"
+						variant="outline"
+						:disabled="isPending"
+						class="min-h-11"
+						@click="cancelStockConfirmation"
+					/>
+					<UButton
+						id="confirmStockChangeButton"
+						label="Confirm stock change"
+						color="primary"
+						:loading="isPending"
+						:disabled="isPending"
+						class="min-h-11"
+						@click="confirmStockChange"
+					/>
+				</div>
+			</div>
 			<UForm
+				v-else
 				ref="form"
 				:schema="patchProductSchema"
 				:state="editProductState"
@@ -104,6 +163,7 @@
 					label="Stock quantity"
 					name="amount"
 					required
+					:hint="stockChangeHint"
 				>
 					<UInputNumber
 						v-model="editProductState.amount"
@@ -182,9 +242,48 @@ const DEFAULT_STATE = {
 	category: 'other',
 } as const;
 const editProductOpen = useState('editProductOpen', () => false);
+const editProductOriginalAmount = useState<number>(
+	'editProductOriginalAmount',
+	() => 0,
+);
 const editProductState = useState<PatchProductSchema>(
 	'editProductState',
 	() => DEFAULT_STATE,
+);
+
+type ProductUpdateArgs = {
+	id: Id<'products'>;
+	productname: string;
+	supplier: PatchProductSchema['supplier'];
+	price: number;
+	category: PatchProductSchema['category'];
+	helperPrice: number | null;
+	picture: PatchProductSchema['picture'];
+	supplyCost: number | null;
+	amount?: number;
+	expectedAmount?: number;
+};
+
+type PendingStockChange = {
+	productname: string;
+	previousAmount: number;
+	nextAmount: number;
+	args: ProductUpdateArgs;
+};
+
+const pendingStockChange = ref<PendingStockChange | null>(null);
+const modalTitle = computed(() =>
+	pendingStockChange.value ? 'Confirm stock change' : 'Edit product',
+);
+const modalDescription = computed(() =>
+	pendingStockChange.value
+		? 'Review the product and stock quantity before saving.'
+		: 'Update product details and stock quantity.',
+);
+const stockChangeHint = computed(() =>
+	editProductState.value.amount !== editProductOriginalAmount.value
+		? 'You will confirm this stock change before saving.'
+		: undefined,
 );
 
 watch(
@@ -206,43 +305,113 @@ watch(
 
 const toast = useToast();
 const { mutate, isPending, error } = useConvexMutation(api.products.update);
-const mutationError = computed(() =>
-	error.value instanceof Error ? error.value.message : undefined,
-);
+
+function describeMutationError(error: unknown): string | undefined {
+	if (!(error instanceof Error)) return undefined;
+	// Convex wraps server errors in request metadata and stack noise; show
+	// the operator-facing reason like the POS checkout error helper does.
+	const match =
+		/Uncaught Error: ([^\n]+)|\[CONVEX M\([^)]*\)\]\s*([^\n]+)/.exec(
+			error.message,
+		);
+	return match ? (match[1] ?? match[2]) : error.message;
+}
+
+const mutationError = computed(() => describeMutationError(error.value));
+
+watch(editProductOpen, (isOpen) => {
+	pendingStockChange.value = null;
+	if (!isOpen) return;
+	error.value = null;
+});
+
+watch(pendingStockChange, async (pending) => {
+	if (!pending) return;
+	await nextTick();
+	document.getElementById('confirmStockChangeButton')?.focus();
+});
+
+function onEditOpenChange(isOpen: boolean) {
+	if (!isOpen) return;
+	resetFormState();
+}
+
+function cancelStockConfirmation() {
+	if (isPending.value) return;
+	const currentAmount = table.value?.tableApi
+		.getCoreRowModel()
+		.rows.find((row) => row.original._id === editProductState.value._id)
+		?.original.amount;
+	if (
+		currentAmount !== undefined &&
+		currentAmount !== editProductOriginalAmount.value
+	) {
+		// The stock moved while the confirmation was open; show the live
+		// quantity as the new starting point so the next confirmation is clear.
+		editProductOriginalAmount.value = currentAmount;
+		editProductState.value.amount = currentAmount;
+	}
+	error.value = null;
+	pendingStockChange.value = null;
+}
+
+async function saveProduct(args: ProductUpdateArgs) {
+	error.value = null;
+	try {
+		await toast.promise(mutate(args), {
+			loading: { title: 'Saving product…' },
+			success: { title: 'Product updated', color: 'success' },
+		});
+		table.value?.tableApi.toggleAllRowsSelected(false);
+		pendingStockChange.value = null;
+		editProductOpen.value = false;
+	} catch {
+		// Keep the form or confirmation open so the operator can review the
+		// entered stock value and retry. The mutation error is shown inline;
+		// the loading toast closes itself because no error state is passed to
+		// toast.promise.
+	}
+}
 
 async function editProduct(
 	formSubmitEvent: FormSubmitEvent<PatchProductSchema>,
 ) {
+	if (isPending.value) return;
 	// The form schema already rejects malformed money strings; parsing here
 	// turns the accepted comma (or period) decimal into a number.
-	const price = parseProductMoney(formSubmitEvent.data.price);
+	const data = formSubmitEvent.data;
+	const price = parseProductMoney(data.price);
 	if (price === undefined) return;
-	try {
-		await toast.promise(
-			mutate({
-				id: formSubmitEvent.data._id as Id<'products'>,
-				productname: formSubmitEvent.data.productname,
-				supplier: formSubmitEvent.data.supplier,
-				price,
-				category: formSubmitEvent.data.category,
-				helperPrice:
-					parseProductMoney(formSubmitEvent.data.helperPrice) ?? null,
-				amount: formSubmitEvent.data.amount,
-				picture: formSubmitEvent.data.picture,
-				supplyCost:
-					parseProductMoney(formSubmitEvent.data.supplyCost) ?? null,
-			}),
-			{
-				loading: { title: 'Saving product…' },
-				success: { title: 'Product updated', color: 'success' },
-			},
-		);
-		table.value?.tableApi.toggleAllRowsSelected(false);
-		editProductOpen.value = false;
-	} catch {
-		// Keep the form open so the operator can review the entered stock value.
-		// The mutation error is shown inline; the loading toast closes itself
-		// because no error state is passed to toast.promise.
+	const originalAmount = editProductOriginalAmount.value;
+	const stockChanged = data.amount !== originalAmount;
+	const args: ProductUpdateArgs = {
+		id: data._id as Id<'products'>,
+		productname: data.productname,
+		supplier: data.supplier,
+		price,
+		category: data.category,
+		helperPrice: parseProductMoney(data.helperPrice) ?? null,
+		picture: data.picture,
+		supplyCost: parseProductMoney(data.supplyCost) ?? null,
+		...(stockChanged
+			? { amount: data.amount, expectedAmount: originalAmount }
+			: {}),
+	};
+	if (stockChanged) {
+		pendingStockChange.value = {
+			productname: data.productname,
+			previousAmount: originalAmount,
+			nextAmount: data.amount,
+			args,
+		};
+		return;
 	}
+	await saveProduct(args);
+}
+
+async function confirmStockChange() {
+	const pending = pendingStockChange.value;
+	if (!pending || isPending.value) return;
+	await saveProduct(pending.args);
 }
 </script>
