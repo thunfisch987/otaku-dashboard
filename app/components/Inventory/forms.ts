@@ -5,7 +5,12 @@ import { formatMoneyInput } from '~/utils/currency';
 export function prepareEditForm(row: Row<ProductSchema>) {
 	const editProductState = useState<PatchProductSchema>('editProductState');
 	const editProductOpen = useState<boolean>('editProductOpen');
+	const editProductOriginalAmount = useState<number>(
+		'editProductOriginalAmount',
+		() => 0,
+	);
 
+	editProductOriginalAmount.value = row.original.amount;
 	editProductOpen.value = true;
 	editProductState.value.amount = row.original.amount;
 	editProductState.value.picture = row.original.picture;
@@ -27,6 +32,11 @@ export function prepareEditForm(row: Row<ProductSchema>) {
 
 export function resetFormState() {
 	const editProductState = useState<PatchProductSchema>('editProductState');
+	const editProductOriginalAmount = useState<number>(
+		'editProductOriginalAmount',
+		() => 0,
+	);
+	editProductOriginalAmount.value = 0;
 	editProductState.value.productname = '';
 	editProductState.value.price = '';
 	editProductState.value.category = 'other';

@@ -174,7 +174,10 @@ export const revertSale = mutation({
 
 		const sale = await ctx.db.get(args.saleId);
 		if (!sale) {
-			throw new Error('Sale no longer exists');
+			// A retry after a lost response can reach a sale that was already
+			// reverted. Treat the missing sale as success so the operator
+			// does not retry a completed revert and no stock is restored twice.
+			return null;
 		}
 
 		const items = await ctx.db

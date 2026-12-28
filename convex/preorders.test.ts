@@ -38,7 +38,6 @@ async function createOpenForm(t: Test, productId: Id<'products'>) {
 
 const submitArgs = {
 	submissionToken: 'submission-token-1234567890',
-	clientId: 'client-1',
 	firstName: 'Ana',
 	lastName: 'Lopez',
 	isHelper: false,
@@ -132,9 +131,64 @@ test('refuses submissions and hides items for an inactive form', async () => {
 		}),
 	).rejects.toThrow('This preorder form is not accepting orders');
 
-	const form = await t.query(api.preorders.publicForm, { slug });
+	const form = await t.query(api.preorders.publicForm, { slug, now: 1 });
 	expect(form?.status).toBe('closed');
 	expect(form?.items).toEqual([]);
+});
+
+test('submit throttles per trusted request IP, not caller input', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const { slug } = await createOpenForm(t, productId);
+	const fromIp = (ip: string) => t.withRequestMetadata({ ip });
+	const submitFrom = (ip: string, index: number) =>
+		fromIp(ip).mutation(api.preorders.submit, {
+			...submitArgs,
+			submissionToken: `submission-token-${index}-abcdef`,
+			slug,
+			items: [{ productId, quantity: 1 }],
+		});
+
+	for (let index = 0; index < 8; index += 1) {
+		await submitFrom('203.0.113.7', index);
+	}
+	await expect(submitFrom('203.0.113.7', 8)).rejects.toThrow(
+		'Too many orders were placed from this network recently',
+	);
+	await expect(submitFrom('203.0.113.8', 8)).resolves.toMatchObject({
+		duplicate: false,
+	});
+});
+
+test('publicForm evaluates open state against the supplied timestamp', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const closeAt = Date.now() + 60_000;
+	const { slug } = await t
+		.withIdentity(operator)
+		.mutation(api.preorders.createForm, {
+			name: 'Event',
+			eventDate: 1,
+			closeAt,
+			isActive: true,
+			includeFood: false,
+			includeSnacks: false,
+			items: [{ productId, section: 'onigiri' }],
+		});
+
+	const open = await t.query(api.preorders.publicForm, {
+		slug,
+		now: closeAt - 1,
+	});
+	expect(open?.status).toBe('open');
+	expect(open?.items).toHaveLength(1);
+
+	const closed = await t.query(api.preorders.publicForm, {
+		slug,
+		now: closeAt,
+	});
+	expect(closed?.status).toBe('closed');
+	expect(closed?.items).toEqual([]);
 });
 
 test('removeSubmission restores preparation totals and is safe to retry', async () => {
@@ -183,4 +237,208 @@ test('removeSubmission restores preparation totals and is safe to retry', async 
 			submissionId: submission.submissionId,
 		}),
 	).resolves.toBeNull();
+});
+
+test('closed forms withhold items and refuse submissions without recording anything', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const { formId, slug } = await createOpenForm(t, productId);
+	const closeAt = Date.now() - 60_000;
+	await t.run((ctx) => ctx.db.patch(formId, { closeAt }));
+
+	const justBeforeClose = await t.query(api.preorders.publicForm, {
+		slug,
+		now: closeAt - 1,
+	});
+	expect(justBeforeClose?.status).toBe('open');
+	expect(justBeforeClose?.items).toHaveLength(1);
+
+	const atClose = await t.query(api.preorders.publicForm, {
+		slug,
+		now: closeAt,
+	});
+	expect(atClose?.status).toBe('closed');
+	expect(atClose?.items).toEqual([]);
+
+	await expect(
+		t.mutation(api.preorders.submit, {
+			...submitArgs,
+			submissionToken: 'closed-form-token-1234567890',
+			slug,
+			items: [{ productId, quantity: 1 }],
+		}),
+	).rejects.toThrow('This preorder form is not accepting orders');
+
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderSubmissions').collect()),
+	).toHaveLength(0);
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderSubmissionItems').collect()),
+	).toHaveLength(0);
+	expect(
+		await t.run((ctx) =>
+			ctx.db.query('preorderFormSubmissionWindows').collect(),
+		),
+	).toHaveLength(0);
+	const totals = await t.run((ctx) =>
+		ctx.db.query('preorderFormTotals').collect(),
+	);
+	expect(totals).toHaveLength(1);
+	expect(totals[0]?.quantity).toBe(0);
+	const stats = await t.run((ctx) =>
+		ctx.db.query('preorderFormStats').collect(),
+	);
+	expect(stats[0]?.submissionCount).toBe(0);
+});
+
+test('rate-limits submissions per network window without consuming slots on rejects or replays', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const { formId, slug } = await createOpenForm(t, productId);
+	const ip = '203.0.113.7';
+	const otherIp = '203.0.113.8';
+	const argsFor = (index: number) => ({
+		...submitArgs,
+		submissionToken: `window-token-${String(index).padStart(2, '0')}-abcdef`,
+		slug,
+		items: [{ productId, quantity: 1 }],
+	});
+	const submitFrom = (networkIp: string, index: number) =>
+		t
+			.withRequestMetadata({ ip: networkIp })
+			.mutation(api.preorders.submit, argsFor(index));
+
+	for (let index = 0; index < 8; index += 1) {
+		const result = await submitFrom(ip, index);
+		expect(result.duplicate).toBe(false);
+	}
+
+	const windowsAfterLimit = await t.run((ctx) =>
+		ctx.db.query('preorderFormSubmissionWindows').collect(),
+	);
+	expect(windowsAfterLimit).toHaveLength(1);
+	expect(windowsAfterLimit[0]).toMatchObject({ formId });
+	expect(windowsAfterLimit[0]?.submissionCount).toBe(8);
+
+	await expect(submitFrom(ip, 8)).rejects.toThrow(
+		'Too many orders were placed from this network recently',
+	);
+
+	const replay = await submitFrom(ip, 0);
+	expect(replay.duplicate).toBe(true);
+
+	const stateAfterRejects = await t.run(async (ctx) => ({
+		submissions: await ctx.db.query('preorderSubmissions').collect(),
+		windows: await ctx.db.query('preorderFormSubmissionWindows').collect(),
+		stats: await ctx.db.query('preorderFormStats').collect(),
+		totals: await ctx.db.query('preorderFormTotals').collect(),
+	}));
+	expect(stateAfterRejects.submissions).toHaveLength(8);
+	expect(stateAfterRejects.windows).toHaveLength(1);
+	expect(stateAfterRejects.windows[0]?.submissionCount).toBe(8);
+	expect(stateAfterRejects.stats[0]?.submissionCount).toBe(8);
+	expect(stateAfterRejects.totals[0]?.quantity).toBe(8);
+
+	const otherNetwork = await submitFrom(otherIp, 9);
+	expect(otherNetwork.duplicate).toBe(false);
+	const windowsAfterOtherNetwork = await t.run((ctx) =>
+		ctx.db.query('preorderFormSubmissionWindows').collect(),
+	);
+	expect(windowsAfterOtherNetwork).toHaveLength(2);
+	expect(
+		windowsAfterOtherNetwork.filter((doc) => doc.submissionCount === 1),
+	).toHaveLength(1);
+});
+
+test('expired or duplicate client windows are consolidated safely', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const { formId, slug } = await createOpenForm(t, productId);
+	const ip = '203.0.113.9';
+	const digest = await crypto.subtle.digest(
+		'SHA-256',
+		new TextEncoder().encode(ip),
+	);
+	const clientId = Array.from(new Uint8Array(digest), (byte) =>
+		byte.toString(16).padStart(2, '0'),
+	).join('');
+	const now = Date.now();
+
+	await t.run(async (ctx) => {
+		await ctx.db.insert('preorderFormSubmissionWindows', {
+			formId,
+			clientId,
+			windowStart: now - 11 * 60 * 1000,
+			submissionCount: 8,
+		});
+		await ctx.db.insert('preorderFormSubmissionWindows', {
+			formId,
+			clientId,
+			windowStart: now,
+			submissionCount: 2,
+		});
+		await ctx.db.insert('preorderFormSubmissionWindows', {
+			formId,
+			clientId,
+			windowStart: now,
+			submissionCount: 3,
+		});
+	});
+
+	const accepted = await t
+		.withRequestMetadata({ ip })
+		.mutation(api.preorders.submit, {
+			...submitArgs,
+			submissionToken: 'window-consolidate-token-123456',
+			slug,
+			items: [{ productId, quantity: 1 }],
+		});
+	expect(accepted.duplicate).toBe(false);
+
+	const windows = await t.run((ctx) =>
+		ctx.db.query('preorderFormSubmissionWindows').collect(),
+	);
+	expect(windows).toHaveLength(1);
+	expect(windows[0]).toMatchObject({
+		formId,
+		clientId,
+		submissionCount: 6,
+	});
+	expect(windows[0]!.windowStart).toBeGreaterThan(now - 60 * 1000);
+});
+
+test('refuses submissions once the per-form submission cap is reached', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const { formId, slug } = await createOpenForm(t, productId);
+	await t.run(async (ctx) => {
+		const stats = await ctx.db
+			.query('preorderFormStats')
+			.withIndex('by_formId', (q) => q.eq('formId', formId))
+			.unique();
+		expect(stats).not.toBeNull();
+		await ctx.db.patch(stats!._id, { submissionCount: 2_000 });
+	});
+
+	await expect(
+		t.mutation(api.preorders.submit, {
+			...submitArgs,
+			submissionToken: 'capped-form-token-1234567890',
+			slug,
+			items: [{ productId, quantity: 1 }],
+		}),
+	).rejects.toThrow('reached its order limit');
+
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderSubmissions').collect()),
+	).toHaveLength(0);
+	expect(
+		await t.run((ctx) =>
+			ctx.db.query('preorderFormSubmissionWindows').collect(),
+		),
+	).toHaveLength(0);
+	const stats = await t.run((ctx) =>
+		ctx.db.query('preorderFormStats').collect(),
+	);
+	expect(stats[0]?.submissionCount).toBe(2_000);
 });
