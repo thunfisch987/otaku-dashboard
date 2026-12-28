@@ -55,20 +55,17 @@ const applicationTables = {
 		operatorName: v.string(),
 		timestamp: v.number(),
 		total: v.number(),
-		// Optional so legacy sales remain readable. New sales always record it.
-		isHelper: v.optional(v.boolean()),
+		isHelper: v.boolean(),
 		// Bounded snapshot for list views; saleItems remains the source for
-		// product history and reverts. Older sales fall back to that child table.
-		itemsSnapshot: v.optional(
-			v.array(
-				v.object({
-					productsId: v.id('products'),
-					productName: v.string(),
-					unitPrice: v.number(),
-					quantity: v.number(),
-					lineTotal: v.number(),
-				}),
-			),
+		// product history and reverts.
+		itemsSnapshot: v.array(
+			v.object({
+				productsId: v.id('products'),
+				productName: v.string(),
+				unitPrice: v.number(),
+				quantity: v.number(),
+				lineTotal: v.number(),
+			}),
 		),
 	})
 		.index('by_checkoutId', ['checkoutId'])
@@ -112,23 +109,19 @@ const applicationTables = {
 
 	preorderSubmissions: defineTable({
 		formId: v.id('preorderForms'),
-		// Optional to keep any submissions from before idempotency was added readable.
-		submissionToken: v.optional(v.string()),
+		submissionToken: v.string(),
 		firstName: v.string(),
 		lastName: v.string(),
 		isHelper: v.boolean(),
 		confirmed: v.boolean(),
 		// Bounded read snapshot for submission lists. preorderSubmissionItems
-		// remains authoritative for removal/totals; older submissions fall back
-		// to that child table.
-		itemsSnapshot: v.optional(
-			v.array(
-				v.object({
-					_id: v.id('preorderSubmissionItems'),
-					productName: v.string(),
-					quantity: v.number(),
-				}),
-			),
+		// remains authoritative for removal/totals.
+		itemsSnapshot: v.array(
+			v.object({
+				_id: v.id('preorderSubmissionItems'),
+				productName: v.string(),
+				quantity: v.number(),
+			}),
 		),
 	})
 		.index('by_formId', ['formId'])
