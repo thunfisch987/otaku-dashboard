@@ -1282,7 +1282,6 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     let view = load_view(loaded, error.is_some());
     let has_filters = this.inventory.has_active_filters(&search_value);
     let selected_count = this.inventory.selected.len();
-    let pricing_error = this.inventory.pricing_error.clone();
 
     let pricing_state = this.inventory.pricing.clone();
     let pricing_summary = match &pricing_state {
