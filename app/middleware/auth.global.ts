@@ -12,11 +12,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 		return;
 	}
 
-	if (
-		to.path === '/auth/error' ||
-		to.path === '/privacy' ||
-		to.path.startsWith('/preorder/')
-	) {
+	if (to.path === '/auth/error' || to.path.startsWith('/preorder/')) {
 		return;
 	}
 
