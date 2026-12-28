@@ -6,6 +6,7 @@ use crate::app::{AppRoot, Page};
 use crate::core::format::{day_range_ms, eur, fmt_time, grouped_int, today_berlin, weekday_label};
 use crate::core::models::{Product, Sale};
 use crate::core::{CoreError, CoreResult};
+use crate::pages::{LoadView, load_view};
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
 
@@ -128,6 +129,7 @@ pub fn render_dashboard(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     let loading = state.loading;
     let loaded = state.loaded_once;
     let error = state.error.clone();
+    let view = load_view(loaded, error.is_some());
 
     // Precompute display values so we don't hold a borrow of `this` while building handlers.
     let total_cents: i64 = state.sales.iter().map(|s| s.total_cents()).sum();
@@ -263,36 +265,48 @@ pub fn render_dashboard(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
             ),
     );
 
-    if let Some(error) = error {
+    if let Some(error) = &error {
+        let (title, detail) = if loaded {
+            (
+                "Some dashboard data could not be refreshed",
+                format!("Showing the last loaded data. {error}"),
+            )
+        } else {
+            ("Dashboard data could not be loaded", error.clone())
+        };
         page = page.child(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(10.))
-                .child(banner(
-                    "error",
-                    "Some dashboard data could not be refreshed",
-                    Some(&error),
-                ))
+                .child(banner("error", title, Some(&detail)))
                 .child(
                     div().flex().flex_row().child(
-                        button("dash-retry", "Try again", BtnKind::Default, BtnSize::Md)
-                            .on_click(cx.listener(|this, _, _, cx| this.load_dashboard(cx, false))),
+                        button(
+                            "dash-retry",
+                            if loading { "Retrying…" } else { "Try again" },
+                            BtnKind::Default,
+                            BtnSize::Md,
+                        )
+                        .when(loading, |d| d.opacity(0.55))
+                        .on_click(cx.listener(|this, _, _, cx| this.load_dashboard(cx, false))),
                     ),
                 ),
         );
     }
 
-    if !loaded && loading {
-        page = page.child(
-            ticket().p(px(28.)).items_center().gap(px(8.)).child(
-                div()
-                    .font_family(mono())
-                    .text_size(px(13.))
-                    .text_color(ink_2())
-                    .child("Loading today’s sales and inventory from Convex…"),
-            ),
-        );
+    if view != LoadView::Ready {
+        if view == LoadView::Loading {
+            page = page.child(
+                ticket().p(px(28.)).items_center().gap(px(8.)).child(
+                    div()
+                        .font_family(mono())
+                        .text_size(px(13.))
+                        .text_color(ink_2())
+                        .child("Loading today’s sales and inventory from Convex…"),
+                ),
+            );
+        }
         return page.into_any_element();
     }
 

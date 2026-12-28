@@ -14,6 +14,7 @@ use crate::core::cart::PricedQuote;
 use crate::core::format::{category_label, cents_from_amount, eur};
 use crate::core::models::{CheckoutLine, Product};
 use crate::core::{CoreError, CoreResult};
+use crate::pages::{LoadView, load_view};
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
 
@@ -1623,6 +1624,7 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     let loading = this.pos.loading;
     let loaded = this.pos.loaded_once;
     let error = this.pos.error.clone();
+    let view = load_view(loaded, error.is_some());
     let confirm_quote = this.pos.confirm_quote.clone();
     let restore_token = this
         .pos
@@ -1659,7 +1661,48 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
             .child(badge("CASH DESK OPEN", yellow(), on_warning())),
     );
     if let Some(error) = &error {
-        page = page.child(banner("error", "Products could not be loaded", Some(error)));
+        let (title, detail) = if loaded {
+            (
+                "Products could not be refreshed",
+                format!("Showing the last loaded products. {error}"),
+            )
+        } else {
+            ("Products could not be loaded", error.clone())
+        };
+        page = page.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(banner("error", title, Some(&detail)))
+                .child(
+                    div().flex().flex_row().child(
+                        button(
+                            "pos-retry",
+                            if loading { "Retrying…" } else { "Try again" },
+                            BtnKind::Default,
+                            BtnSize::Md,
+                        )
+                        .when(loading, |d| d.opacity(0.55))
+                        .on_click(cx.listener(|this, _, _, cx| this.load_pos(cx, false))),
+                    ),
+                ),
+        );
+    }
+
+    if view != LoadView::Ready {
+        if view == LoadView::Loading {
+            page = page.child(
+                ticket().p(px(28.)).items_center().child(
+                    div()
+                        .font_family(mono())
+                        .text_size(px(13.))
+                        .text_color(ink_2())
+                        .child("Loading products from Convex…"),
+                ),
+            );
+        }
+        return page.into_any_element();
     }
 
     let mut body = div()
@@ -1728,15 +1771,7 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
         .iter()
         .filter(|p| filter == "all" || p.category == filter)
         .collect();
-    if !loaded && loading {
-        catalog = catalog.child(
-            div()
-                .font_family(mono())
-                .text_size(px(13.))
-                .text_color(ink_2())
-                .child("Loading products from Convex…"),
-        );
-    } else if shown.is_empty() {
+    if shown.is_empty() {
         catalog = catalog.child(empty_state(
             "◌",
             "Nothing to sell here",

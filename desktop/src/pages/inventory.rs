@@ -16,6 +16,7 @@ use crate::core::format::{
 use crate::core::models::{CreateProductResult, OnigiriImpact, OnigiriPricing, Product};
 use crate::core::pricing::OnigiriPricingState;
 use crate::core::{CoreError, CoreResult};
+use crate::pages::{LoadView, load_view};
 use crate::ui::input::{TextInput, input_view, new_input, subscribe_input};
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
@@ -1299,8 +1300,12 @@ impl AppRoot {
         }
         if self.inventory.error.is_some() {
             self.notify(
-                "Inventory could not be loaded. Refresh before exporting.",
-                NoticeKind::Error,
+                if self.inventory.loaded_once {
+                    "Inventory could not be refreshed. Retry before exporting."
+                } else {
+                    "Inventory could not be loaded. Retry before exporting."
+                },
+                NoticeKind::Warning,
                 cx,
             );
             return;
@@ -1535,6 +1540,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     let loading = this.inventory.loading;
     let loaded = this.inventory.loaded_once;
     let error = this.inventory.error.clone();
+    let view = load_view(loaded, error.is_some());
     let has_filters = this.inventory.has_active_filters(&search_value);
     let selected_count = this.inventory.selected.len();
     let exporting_all = this.inventory.exporting_all;
@@ -1654,11 +1660,48 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     );
 
     if let Some(error) = &error {
-        page = page.child(div().flex().flex_col().gap(px(8.)).child(banner(
-            "error",
-            "Inventory could not be loaded or refreshed",
-            Some(error),
-        )));
+        let (title, detail) = if loaded {
+            (
+                "Inventory could not be refreshed",
+                format!("Showing the last loaded inventory. {error}"),
+            )
+        } else {
+            ("Inventory could not be loaded", error.clone())
+        };
+        page = page.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(banner("error", title, Some(&detail)))
+                .child(
+                    div().flex().flex_row().child(
+                        button(
+                            "inv-retry",
+                            if loading { "Retrying…" } else { "Try again" },
+                            BtnKind::Default,
+                            BtnSize::Md,
+                        )
+                        .when(loading, |d| d.opacity(0.55))
+                        .on_click(cx.listener(|this, _, _, cx| this.load_inventory(cx, false))),
+                    ),
+                ),
+        );
+    }
+
+    if view != LoadView::Ready {
+        if view == LoadView::Loading {
+            page = page.child(
+                ticket().p(px(28.)).items_center().child(
+                    div()
+                        .font_family(mono())
+                        .text_size(px(13.))
+                        .text_color(ink_2())
+                        .child("Loading inventory from Convex…"),
+                ),
+            );
+        }
+        return with_inventory_modal(page, this, cx);
     }
 
     // Shared Onigiri prices ticket
@@ -2013,18 +2056,7 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     }
 
     // Table
-    if !loaded && loading {
-        products_ticket = products_ticket.child(
-            div()
-                .py(px(28.))
-                .flex()
-                .justify_center()
-                .font_family(mono())
-                .text_size(px(13.))
-                .text_color(ink_2())
-                .child("Loading products from Convex…"),
-        );
-    } else if total_count == 0 && error.is_none() {
+    if total_count == 0 {
         products_ticket = products_ticket.child(empty_state(
             "◌",
             "No products yet",
@@ -2275,7 +2307,14 @@ pub fn render_inventory(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyEle
     }
     page = page.child(products_ticket);
 
-    // Overlay modal
+    with_inventory_modal(page, this, cx)
+}
+
+fn with_inventory_modal(
+    page: impl IntoElement,
+    this: &mut AppRoot,
+    cx: &mut Context<AppRoot>,
+) -> AnyElement {
     let mut root = div().relative().size_full().child(page);
     if let Some(modal_card) = render_inventory_modal(this, cx) {
         root = root.child(modal_overlay(modal_card));
