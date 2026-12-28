@@ -322,7 +322,3 @@ dashboard](https://dash.better-auth.com):
 | `preorderFormSubmissionWindows` | rate/idempotency windows                                 |
 | `preorderFormTotals`            | cached form totals                                       |
 | `userAvatarCache`               | cached avatar bytes; Better Auth owns profile data       |
-
-`sales.itemsSnapshot` and `preorderSubmissions.items` are bounded read
-snapshots for list views; the child tables stay authoritative for history,
-totals, and reverts, and older rows without snapshots fall back to them.

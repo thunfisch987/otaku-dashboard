@@ -95,11 +95,10 @@ test('product queries and mutations require an operator identity', async () => {
 	).rejects.toThrow('Not authenticated!');
 });
 
-test('updateOnigiriPricing validates prices, removes duplicates, and can clear the helper price', async () => {
+test('updateOnigiriPricing validates prices and can clear the helper price', async () => {
 	const t = convexTest(schema, modules);
 	const asOperator = t.withIdentity(operator);
 	await seedPricing(t, { price: 2.5, helperPrice: 2 });
-	await seedPricing(t, { price: 2, helperPrice: 1.5 });
 
 	await expect(
 		asOperator.mutation(api.products.updateOnigiriPricing, {
@@ -129,7 +128,7 @@ test('updateOnigiriPricing validates prices, removes duplicates, and can clear t
 	const unchanged = await t.run((ctx) =>
 		ctx.db.query('productCategoryPricing').collect(),
 	);
-	expect(unchanged).toHaveLength(2);
+	expect(unchanged).toHaveLength(1);
 
 	await asOperator.mutation(api.products.updateOnigiriPricing, {
 		price: 4.5,
@@ -417,6 +416,23 @@ test('remove and removeMany refuse products with sale history and delete only sa
 			operatorName: 'Operator One',
 			timestamp: 1,
 			total: 7,
+			isHelper: false,
+			itemsSnapshot: [
+				{
+					productsId: soldOne,
+					productName: 'Sold One',
+					unitPrice: 3,
+					quantity: 1,
+					lineTotal: 3,
+				},
+				{
+					productsId: soldTwo,
+					productName: 'Sold Two',
+					unitPrice: 4,
+					quantity: 1,
+					lineTotal: 4,
+				},
+			],
 		});
 		await ctx.db.insert('saleItems', {
 			saleId,
@@ -642,4 +658,70 @@ test('remove and removeMany still delete products with no sales or preorder form
 	expect(await t.run((ctx) => ctx.db.get(singleId))).toBeNull();
 	expect(await t.run((ctx) => ctx.db.get(firstBatchId))).toBeNull();
 	expect(await t.run((ctx) => ctx.db.get(secondBatchId))).toBeNull();
+});
+
+test('shared Onigiri pricing stays canonical and rejects a zero regular price', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+
+	const firstId = await asOperator.mutation(api.products.create, {
+		productname: 'Onigiri A',
+		category: 'onigiri',
+		price: 3,
+		helperPrice: 2.5,
+		supplier: 'HDJ',
+		amount: 10,
+	});
+	expect(
+		await asOperator.query(api.products.getOnigiriPricing, {}),
+	).toMatchObject({ price: 3, helperPrice: 2.5 });
+
+	// Later Onigiri products take the shared regular and helper prices.
+	const secondId = await asOperator.mutation(api.products.create, {
+		productname: 'Onigiri B',
+		category: 'onigiri',
+		price: 9,
+		supplier: 'Otaku',
+		amount: 5,
+	});
+	expect(
+		(await asOperator.query(api.products.getById, { id: secondId }))?.price,
+	).toBe(3);
+	expect(
+		(await asOperator.query(api.products.getById, { id: secondId }))
+			?.helperPrice,
+	).toBe(2.5);
+
+	await expect(
+		asOperator.mutation(api.products.create, {
+			productname: 'Onigiri C',
+			category: 'onigiri',
+			price: 3,
+			helperPrice: 1,
+			supplier: 'Otaku',
+			amount: 5,
+		}),
+	).rejects.toThrow('Onigiri prices are shared');
+
+	await expect(
+		asOperator.mutation(api.products.updateOnigiriPricing, {
+			price: 0,
+			helperPrice: null,
+		}),
+	).rejects.toThrow('Onigiri regular price must be a number above 0');
+
+	await asOperator.mutation(api.products.updateOnigiriPricing, {
+		price: 4,
+		helperPrice: 3,
+	});
+	expect(
+		(
+			await asOperator.query(api.products.getById, {
+				id: firstId,
+			})
+		)?.price,
+	).toBe(4);
+	expect(
+		await t.run((ctx) => ctx.db.query('productCategoryPricing').collect()),
+	).toHaveLength(1);
 });
