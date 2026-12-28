@@ -71,6 +71,38 @@ function requireFiniteNumberArg(value: number) {
 	return value;
 }
 
+const MAX_CREATE_TOKEN_LENGTH = 120;
+
+function requireCreateToken(value: string): string {
+	const token = value.trim();
+	if (token.length < 16 || token.length > MAX_CREATE_TOKEN_LENGTH) {
+		throw new Error('This create attempt is not valid');
+	}
+	return token;
+}
+
+function productCreateFingerprint(args: {
+	productname: string;
+	picture?: string;
+	price: number;
+	helperPrice?: number;
+	supplyCost?: number;
+	category: string;
+	supplier: string;
+	amount: number;
+}): string {
+	return JSON.stringify([
+		args.productname,
+		args.picture ?? null,
+		args.price,
+		args.helperPrice ?? null,
+		args.supplyCost ?? null,
+		args.category,
+		args.supplier,
+		args.amount,
+	]);
+}
+
 async function readOnigiriPricing(ctx: ProductContext) {
 	return await ctx.db
 		.query('productCategoryPricing')
@@ -303,6 +335,7 @@ export const updateOnigiriPricing = mutation({
 
 export const create = mutation({
 	args: {
+		createToken: v.string(),
 		productname: v.string(),
 		picture: v.optional(v.string()),
 		price: v.number(),
@@ -312,12 +345,33 @@ export const create = mutation({
 		supplier: v.union(v.literal('HDJ'), v.literal('Otaku')),
 		amount: v.number(),
 	},
-	returns: v.id('products'),
+	returns: v.object({
+		productId: v.id('products'),
+		duplicate: v.boolean(),
+	}),
 	handler: async (ctx, args) => {
 		const userId = await ctx.auth.getUserIdentity();
 		if (!userId) {
 			throw new Error('Not authenticated!');
 		}
+		const createToken = requireCreateToken(args.createToken);
+		const createFingerprint = productCreateFingerprint(args);
+
+		const existing = await ctx.db
+			.query('products')
+			.withIndex('by_createToken', (q) =>
+				q.eq('createToken', createToken),
+			)
+			.first();
+		if (existing) {
+			if (existing.createFingerprint !== createFingerprint) {
+				throw new Error(
+					'This create attempt was already used with different product details. Refresh inventory to check whether the product was saved before trying again.',
+				);
+			}
+			return { productId: existing._id, duplicate: true };
+		}
+
 		if (args.price < 0) {
 			throw new Error('Price must be non-negative');
 		}
@@ -380,7 +434,11 @@ export const create = mutation({
 				'Helper price cannot be higher than the regular price',
 			);
 		}
-		const { helperPrice: _inputHelperPrice, ...productFields } = args;
+		const {
+			createToken: _createToken,
+			helperPrice: _inputHelperPrice,
+			...productFields
+		} = args;
 		if (category === 'onigiri' && !onigiriPricing) {
 			// Seed the shared pricing row from the operator's input.
 			await ctx.db.insert('productCategoryPricing', {
@@ -390,8 +448,10 @@ export const create = mutation({
 				updatedAt: now,
 			});
 		}
-		return await ctx.db.insert('products', {
+		const productId = await ctx.db.insert('products', {
 			...productFields,
+			createToken,
+			createFingerprint,
 			category,
 			price,
 			...(helperPrice === undefined ? {} : { helperPrice }),
@@ -400,6 +460,7 @@ export const create = mutation({
 				: { supplyCost: args.supplyCost }),
 			updatedAt: now,
 		});
+		return { productId, duplicate: false };
 	},
 });
 

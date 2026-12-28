@@ -256,6 +256,14 @@ pub struct PrepTotal {
 pub struct CreateFormResult {
     pub form_id: String,
     pub slug: String,
+    #[serde(default)]
+    pub duplicate: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateProductResult {
+    #[serde(default)]
+    pub duplicate: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
