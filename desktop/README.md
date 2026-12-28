@@ -182,7 +182,8 @@ Dev operator login works independently of Google and is the recommended local pa
 - CSV exports are written with UTF-8 BOM to the user’s Downloads folder (falling back to
   home): `stock-YYYY-MM-DD.csv`, `sales-YYYY-MM-DD.csv`,
   `preorder-<form>-YYYY-MM-DD-totals.csv`, `preorder-<form>-YYYY-MM-DD-orders.csv`.
-  A toast shows the saved path.
+  Existing files are not overwritten; a numeric suffix (`-2`, `-3`, …) is inserted
+  before `.csv` when the filename is already taken. A toast shows the saved path.
 
 ## Checks
 
@@ -336,11 +337,12 @@ until signing keys/hosting are available:
   precondition, so a concurrent price or stock change between that re-price and the
   mutation can still commit at the server-computed total. Closing this last gap requires a
   backend change (out of scope for the native rewrite).
-- **Checkout retry recovery is in-session:** the idempotency token is kept in memory for
-  the same cart across unconfirmed attempts, rejected attempts, and connection drops.
-  Losing the process (or restarting) discards it; check Sales records before rebuilding an
-  unconfirmed cart in a new session. Sign-out is blocked while checkout or any other
-  mutation is in flight.
+- **Checkout retry recovery is in-session:** idempotency tokens are kept in memory per cart
+  signature across unconfirmed and rejected attempts, and removed only when that cart is
+  confirmed. Unconfirmed carts stay listed with a **Restore cart** action so they can be
+  resolved safely even after another sale. Losing the process (or restarting) discards the
+  tokens; check Sales records before rebuilding an unconfirmed cart in a new session.
+  Sign-out is blocked while checkout or any other mutation is in flight.
 - **Inventory edit race:** the `updatedAt` guard and stock changes are enforced atomically
   in `products:update` (expected `updatedAt` and `expectedAmount` preconditions), so a
   concurrent sale or edit is rejected instead of silently overwritten.

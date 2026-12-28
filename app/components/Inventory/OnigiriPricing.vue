@@ -37,6 +37,13 @@
 					Loading shared prices…
 				</div>
 				<UAlert
+					v-else-if="!convexAuthenticated"
+					title="You are not connected to shared Onigiri prices"
+					description="Sign in again to load and update shared prices."
+					color="error"
+					icon="i-lucide-circle-alert"
+				/>
+				<UAlert
 					v-else-if="pricingError"
 					title="Shared Onigiri prices could not be loaded"
 					description="Refresh the page and try again."
@@ -274,6 +281,9 @@ const errorMessage = computed(() => {
 const headerSummary = computed(() => {
 	if (convexAuthLoading.value || pricingPending.value) {
 		return 'Loading shared prices…';
+	}
+	if (!convexAuthenticated.value) {
+		return 'Not connected to shared prices';
 	}
 	if (pricingError.value) {
 		return 'Shared prices could not be loaded';

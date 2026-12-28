@@ -133,6 +133,121 @@ test('preorder submit is idempotent per token and never touches stock or sales',
 	).toEqual(totals);
 });
 
+test('form-item supply cost can be corrected for this form only', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const { formId, slug } = await createOpenForm(t, productId);
+	const asOperator = t.withIdentity(operator);
+	await t.mutation(api.preorders.submit, {
+		...submitArgs,
+		slug,
+		items: [{ productId, quantity: 3 }],
+	});
+
+	// Later inventory cost edits do not rewrite the form's snapshot.
+	await t.run((ctx) => ctx.db.patch(productId, { supplyCost: 2 }));
+	let totals = await asOperator.query(api.preorders.preparationTotals, {
+		formId,
+	});
+	expect(totals[0]).toMatchObject({
+		totalQuantity: 3,
+		unitSupplyCost: 1.2,
+	});
+	expect(totals[0]?.totalSupplyCost).toBeCloseTo(3.6);
+
+	await expect(
+		t.mutation(api.preorders.updateFormItemSupplyCost, {
+			formId,
+			productId,
+			supplyCost: 1.5,
+		}),
+	).rejects.toThrow('Not authenticated');
+	await expect(
+		asOperator.mutation(api.preorders.updateFormItemSupplyCost, {
+			formId,
+			productId,
+			supplyCost: -1,
+		}),
+	).rejects.toThrow('Supply cost must be non-negative');
+	expect(
+		(await asOperator.query(api.preorders.preparationTotals, { formId }))[0]
+			?.unitSupplyCost,
+	).toBe(1.2);
+
+	await asOperator.mutation(api.preorders.updateFormItemSupplyCost, {
+		formId,
+		productId,
+		supplyCost: 1.5,
+	});
+	totals = await asOperator.query(api.preorders.preparationTotals, {
+		formId,
+	});
+	expect(totals[0]).toMatchObject({
+		totalQuantity: 3,
+		unitSupplyCost: 1.5,
+	});
+	expect(totals[0]?.totalSupplyCost).toBeCloseTo(4.5);
+	expect((await t.run((ctx) => ctx.db.get(productId)))?.supplyCost).toBe(2);
+
+	// Clearing the snapshot returns the item to the unknown-cost state.
+	await asOperator.mutation(api.preorders.updateFormItemSupplyCost, {
+		formId,
+		productId,
+		supplyCost: null,
+	});
+	totals = await asOperator.query(api.preorders.preparationTotals, {
+		formId,
+	});
+	expect(totals[0]).toMatchObject({
+		totalQuantity: 3,
+		unitSupplyCost: null,
+		totalSupplyCost: null,
+	});
+
+	// A product missing a cost at creation can be given one on this form.
+	const uncostedId = await t.run((ctx) =>
+		ctx.db.insert('products', {
+			productname: 'Uncosted Onigiri',
+			category: 'onigiri',
+			supplier: 'Otaku',
+			price: 3,
+			amount: 5,
+			updatedAt: 0,
+		}),
+	);
+	const second = await createOpenForm(t, uncostedId);
+	expect(
+		(
+			await asOperator.query(api.preorders.preparationTotals, {
+				formId: second.formId,
+			})
+		)[0],
+	).toMatchObject({ unitSupplyCost: null, totalSupplyCost: null });
+	await asOperator.mutation(api.preorders.updateFormItemSupplyCost, {
+		formId: second.formId,
+		productId: uncostedId,
+		supplyCost: 0.8,
+	});
+	expect(
+		(
+			await asOperator.query(api.preorders.preparationTotals, {
+				formId: second.formId,
+			})
+		)[0],
+	).toMatchObject({ unitSupplyCost: 0.8, totalSupplyCost: 0 });
+	expect((await t.run((ctx) => ctx.db.get(uncostedId)))?.supplyCost).toBe(
+		undefined,
+	);
+
+	await expect(
+		asOperator.mutation(api.preorders.updateFormItemSupplyCost, {
+			formId,
+			productId: uncostedId,
+			supplyCost: 1,
+		}),
+	).rejects.toThrow('not on the preorder form');
+});
+
 test('refuses submissions and hides items for an inactive form', async () => {
 	const t = convexTest(schema, modules);
 	const productId = await seedOnigiri(t);

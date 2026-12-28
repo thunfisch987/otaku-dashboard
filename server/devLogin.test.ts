@@ -83,6 +83,12 @@ test('isDevLoginRouteEnabled requires dev mode, explicit opt-in, and an explicit
 			siteUrl: 'https://preview.lilbitgay.de',
 		}),
 	).toBe(false);
+	expect(
+		isDevLoginRouteEnabled({
+			...base,
+			siteUrl: 'https://preview.example.test',
+		}),
+	).toBe(false);
 });
 
 test('readDevLoginCredentials rejects missing values and trims the email', () => {

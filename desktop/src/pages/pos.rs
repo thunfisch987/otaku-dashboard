@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -15,7 +17,7 @@ use crate::core::{CoreError, CoreResult};
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct PosLine {
     pub id: String,
     pub name: String,
@@ -62,12 +64,131 @@ pub struct QuoteState {
     pub total_cents: i64,
     pub lines: Vec<QuoteLine>,
     pub retry_same: bool,
+    pub shortage_message: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct CheckoutToken {
     pub signature: String,
     pub checkout_id: String,
+    pub may_have_committed: bool,
+    pub lines: Vec<PosLine>,
+    pub is_helper: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StockShortage {
+    pub name: String,
+    pub requested: i64,
+    pub available: i64,
+}
+
+impl StockShortage {
+    pub fn shortfall(&self) -> i64 {
+        (self.requested - self.available).max(0)
+    }
+}
+
+fn format_shortages(shortages: &[StockShortage]) -> Option<String> {
+    if shortages.is_empty() {
+        return None;
+    }
+    Some(
+        shortages
+            .iter()
+            .map(|shortage| {
+                format!(
+                    "“{}” needs {} but only {} in stock ({} short)",
+                    shortage.name,
+                    shortage.requested,
+                    shortage.available,
+                    shortage.shortfall()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
+    )
+}
+
+fn analyze_quote(
+    lines: &[PosLine],
+    quote: &PricedQuote,
+) -> (Vec<QuoteLine>, Vec<StockShortage>, bool) {
+    let fresh_by_id: HashMap<&str, &Product> = quote
+        .lines
+        .iter()
+        .map(|line| (line.product.id.as_str(), &line.product))
+        .collect();
+    let mut changed = false;
+    for line in lines.iter().filter(|line| line.quantity > 0) {
+        match fresh_by_id.get(line.id.as_str()) {
+            Some(fresh) => {
+                if fresh.productname != line.name
+                    || fresh.price_cents() != line.price_cents
+                    || fresh.helper_cents() != line.helper_cents
+                    || fresh.amount != line.amount
+                {
+                    changed = true;
+                }
+            }
+            None => changed = true,
+        }
+    }
+
+    let mut quote_lines = Vec::with_capacity(quote.lines.len());
+    let mut shortages = Vec::new();
+    for priced in &quote.lines {
+        let product = &priced.product;
+        let quantity = priced.quantity;
+        let stock_after = product.amount - quantity;
+        if stock_after < 0 {
+            shortages.push(StockShortage {
+                name: product.productname.clone(),
+                requested: quantity,
+                available: product.amount,
+            });
+        }
+        quote_lines.push(QuoteLine {
+            name: product.productname.clone(),
+            quantity,
+            unit_cents: priced.unit_cents,
+            line_cents: priced.line_cents,
+            stock_after,
+        });
+    }
+    (quote_lines, shortages, changed)
+}
+
+fn refresh_cart_lines(lines: &mut [PosLine], quote: &PricedQuote) {
+    let fresh_by_id: HashMap<&str, &Product> = quote
+        .lines
+        .iter()
+        .map(|line| (line.product.id.as_str(), &line.product))
+        .collect();
+    for line in lines {
+        if let Some(fresh) = fresh_by_id.get(line.id.as_str()) {
+            line.name = fresh.productname.clone();
+            line.price_cents = fresh.price_cents();
+            line.helper_cents = fresh.helper_cents();
+            line.amount = fresh.amount;
+            line.category = fresh.category.clone();
+        }
+    }
+}
+
+fn stepped_quantity(current: i64, delta: i64, stock: Option<i64>) -> i64 {
+    if delta > 0 {
+        match stock {
+            Some(stock) if current < stock.max(0) => {
+                current.saturating_add(delta).min(stock.max(0))
+            }
+            _ => current,
+        }
+    } else if delta < 0 {
+        current.saturating_add(delta).max(0)
+    } else {
+        current
+    }
 }
 
 #[derive(Default)]
@@ -82,9 +203,10 @@ pub struct PosState {
     pub quoting: bool,
     pub checking_out: bool,
     pub confirm_quote: Option<QuoteState>,
+    pub pending_restore: Option<String>,
     pub alert: Option<PosAlert>,
     pub success: Option<String>,
-    pub retry_token: Option<CheckoutToken>,
+    pub retry_tokens: Vec<CheckoutToken>,
 }
 
 impl PosState {
@@ -118,7 +240,58 @@ impl PosState {
     }
 
     fn busy(&self) -> bool {
-        self.checking_out || self.quoting || self.confirm_quote.is_some()
+        self.checking_out
+            || self.quoting
+            || self.confirm_quote.is_some()
+            || self.pending_restore.is_some()
+    }
+
+    fn token_for(&self, signature: &str) -> Option<&CheckoutToken> {
+        self.retry_tokens
+            .iter()
+            .find(|token| token.signature == signature)
+    }
+
+    fn upsert_attempt_token(
+        &mut self,
+        signature: &str,
+        lines: Vec<PosLine>,
+        is_helper: bool,
+    ) -> CheckoutToken {
+        if let Some(existing) = self
+            .retry_tokens
+            .iter_mut()
+            .find(|token| token.signature == signature)
+        {
+            existing.lines = lines;
+            existing.is_helper = is_helper;
+            existing.clone()
+        } else {
+            let token = CheckoutToken {
+                signature: signature.to_string(),
+                checkout_id: Uuid::new_v4().to_string(),
+                may_have_committed: false,
+                lines,
+                is_helper,
+            };
+            self.retry_tokens.push(token.clone());
+            token
+        }
+    }
+
+    fn set_token_unconfirmed(&mut self, checkout_id: &str, unconfirmed: bool) {
+        if let Some(token) = self
+            .retry_tokens
+            .iter_mut()
+            .find(|token| token.checkout_id == checkout_id)
+        {
+            token.may_have_committed = unconfirmed;
+        }
+    }
+
+    fn remove_token(&mut self, checkout_id: &str) {
+        self.retry_tokens
+            .retain(|token| token.checkout_id != checkout_id);
     }
 }
 
@@ -263,12 +436,11 @@ impl AppRoot {
         let Some(index) = self.pos.lines.iter().position(|line| line.id == product_id) else {
             return;
         };
-        let (current, line_amount) = {
-            let line = &self.pos.lines[index];
-            (line.quantity, line.amount)
-        };
-        let max = product.as_ref().map(|p| p.amount).unwrap_or(line_amount);
-        let next = (current + delta).clamp(0, max.max(0));
+        let current = self.pos.lines[index].quantity;
+        let next = stepped_quantity(current, delta, product.as_ref().map(|p| p.amount));
+        if next == current {
+            return;
+        }
         if next == 0 {
             self.pos.lines.remove(index);
         } else {
@@ -315,6 +487,84 @@ impl AppRoot {
         self.pos.is_helper = !self.pos.is_helper;
         self.pos.alert = None;
         self.pos.success = None;
+        cx.notify();
+    }
+
+    fn apply_restore_token(&mut self, token: CheckoutToken) {
+        self.pos.lines = token.lines;
+        self.pos.is_helper = token.is_helper;
+        self.pos.confirm_quote = None;
+        self.pos.pending_restore = None;
+        self.pos.alert = None;
+        self.pos.success = None;
+    }
+
+    pub fn pos_request_restore_token(
+        &mut self,
+        checkout_id: String,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pos.busy() {
+            return;
+        }
+        let Some(token) = self
+            .pos
+            .retry_tokens
+            .iter()
+            .find(|token| token.checkout_id == checkout_id && token.may_have_committed)
+            .cloned()
+        else {
+            return;
+        };
+        if self.pos.lines.is_empty() {
+            self.apply_restore_token(token);
+        } else {
+            self.pos.pending_restore = Some(checkout_id);
+            self.pos.alert = None;
+            self.pos.success = None;
+        }
+        cx.notify();
+    }
+
+    pub fn pos_confirm_restore(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pos.checking_out || self.pos.quoting {
+            return;
+        }
+        let Some(checkout_id) = self.pos.pending_restore.clone() else {
+            return;
+        };
+        let Some(token) = self
+            .pos
+            .retry_tokens
+            .iter()
+            .find(|token| token.checkout_id == checkout_id && token.may_have_committed)
+            .cloned()
+        else {
+            self.pos.pending_restore = None;
+            cx.notify();
+            return;
+        };
+        self.apply_restore_token(token);
+        cx.notify();
+    }
+
+    pub fn pos_cancel_restore(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pos.checking_out {
+            return;
+        }
+        self.pos.pending_restore = None;
         cx.notify();
     }
 
@@ -372,96 +622,57 @@ impl AppRoot {
                 }
                 let retry_same = this
                     .pos
-                    .retry_token
-                    .as_ref()
-                    .is_some_and(|token| token.signature == signature);
+                    .token_for(&signature)
+                    .is_some_and(|token| token.may_have_committed);
+                let (quote_lines, shortages, changed) = analyze_quote(&lines, &quote);
+                let shortage_message = format_shortages(&shortages);
+                let changed_message = if retry_same {
+                    "The cart was updated to the current values. Review it, then press Complete checkout again. This did not record a new sale; the earlier unconfirmed checkout for this cart is still unresolved."
+                } else {
+                    "The cart was updated to the current values. Review it, then press Complete checkout again. Nothing was recorded."
+                };
 
-                let mut quote_lines = Vec::with_capacity(quote.lines.len());
-                let mut stock_problem: Option<String> = None;
-                for priced in &quote.lines {
-                    let product = &priced.product;
-                    let quantity = priced.quantity;
-                    if product.amount < quantity {
-                        stock_problem = Some(format!(
-                            "Only {} of “{}” left in stock.",
-                            product.amount, product.productname
-                        ));
+                // Fresh stock and price checks run on every confirmation,
+                // including retries of an unconfirmed earlier checkout.
+                if let Some(problem) = &shortage_message {
+                    refresh_cart_lines(&mut this.pos.lines, &quote);
+                    if !retry_same {
+                        this.pos.alert = Some(PosAlert {
+                            kind: NoticeKind::Error,
+                            title: "Stock changed".to_string(),
+                            message: format!(
+                                "{problem}. Adjust the cart and try again. Nothing was recorded."
+                            ),
+                        });
+                        return;
                     }
-                    quote_lines.push(QuoteLine {
-                        name: product.productname.clone(),
-                        quantity,
-                        unit_cents: priced.unit_cents,
-                        line_cents: priced.line_cents,
-                        stock_after: (product.amount - quantity).max(0),
-                    });
-                }
-
-                if retry_same {
-                    // An earlier attempt with this exact cart may already have
-                    // committed. The same checkoutId resolves it safely in Convex.
+                    if changed {
+                        this.pos.alert = Some(PosAlert {
+                            kind: NoticeKind::Warning,
+                            title: "Prices or stock changed".to_string(),
+                            message: changed_message.to_string(),
+                        });
+                        return;
+                    }
+                    // Resolving an unconfirmed attempt may show a shortage
+                    // because that earlier sale already deducted the stock.
+                    // The same checkoutId lets Convex resolve it safely.
                     this.pos.confirm_quote = Some(QuoteState {
                         signature,
                         total_cents: quote.total_cents,
                         lines: quote_lines,
                         retry_same: true,
+                        shortage_message: shortage_message.clone(),
                     });
                     this.pos.alert = None;
                     return;
                 }
-
-                let mut changed = false;
-                let fresh_by_id: std::collections::HashMap<&str, &Product> = quote
-                    .lines
-                    .iter()
-                    .map(|line| (line.product.id.as_str(), &line.product))
-                    .collect();
-                for line in &lines {
-                    let Some(fresh) = fresh_by_id.get(line.id.as_str()) else {
-                        continue;
-                    };
-                    if fresh.productname != line.name
-                        || fresh.price_cents() != line.price_cents
-                        || fresh.helper_cents() != line.helper_cents
-                        || fresh.amount != line.amount
-                    {
-                        changed = true;
-                    }
-                }
-
-                if changed && stock_problem.is_none() {
-                    for line in &mut this.pos.lines {
-                        if let Some(fresh) = fresh_by_id.get(line.id.as_str()) {
-                            line.name = fresh.productname.clone();
-                            line.price_cents = fresh.price_cents();
-                            line.helper_cents = fresh.helper_cents();
-                            line.amount = fresh.amount;
-                            line.category = fresh.category.clone();
-                        }
-                    }
+                if changed {
+                    refresh_cart_lines(&mut this.pos.lines, &quote);
                     this.pos.alert = Some(PosAlert {
                         kind: NoticeKind::Warning,
                         title: "Prices or stock changed".to_string(),
-                        message: "The cart was updated to the current values. Review it, then press Complete checkout again. Nothing was recorded."
-                            .to_string(),
-                    });
-                    return;
-                }
-                if let Some(problem) = stock_problem {
-                    for line in &mut this.pos.lines {
-                        if let Some(fresh) = fresh_by_id.get(line.id.as_str()) {
-                            line.name = fresh.productname.clone();
-                            line.price_cents = fresh.price_cents();
-                            line.helper_cents = fresh.helper_cents();
-                            line.amount = fresh.amount;
-                            line.category = fresh.category.clone();
-                        }
-                    }
-                    this.pos.alert = Some(PosAlert {
-                        kind: NoticeKind::Error,
-                        title: "Stock changed".to_string(),
-                        message: format!(
-                            "{problem} Adjust the cart and try again. Nothing was recorded."
-                        ),
+                        message: changed_message.to_string(),
                     });
                     return;
                 }
@@ -470,7 +681,8 @@ impl AppRoot {
                     signature,
                     total_cents: quote.total_cents,
                     lines: quote_lines,
-                    retry_same: false,
+                    retry_same,
+                    shortage_message: None,
                 });
                 this.pos.alert = None;
             },
@@ -520,16 +732,15 @@ impl AppRoot {
         }
         let items = checkout_items(&self.pos.lines);
         let is_helper = self.pos.is_helper;
-        let token = match self.pos.retry_token.clone() {
-            Some(existing) if existing.signature == quote.signature => existing,
-            _ => CheckoutToken {
-                signature: quote.signature.clone(),
-                checkout_id: Uuid::new_v4().to_string(),
-            },
-        };
         // Persist the attempt token in memory BEFORE the request so an
         // unconfirmed checkout can be retried with the same idempotency key.
-        self.pos.retry_token = Some(token.clone());
+        // Tokens stay keyed by cart signature until that cart is confirmed.
+        let token =
+            self.pos
+                .upsert_attempt_token(&quote.signature, self.pos.lines.clone(), is_helper);
+        let work_checkout_id = token.checkout_id.clone();
+        let handler_checkout_id = token.checkout_id.clone();
+        let was_unconfirmed = token.may_have_committed;
         self.pos.checking_out = true;
         self.pos.alert = None;
         self.pos.success = None;
@@ -541,7 +752,7 @@ impl AppRoot {
         Self::spawn_task(
             cx,
             move || {
-                client.checkout_sale(&token.checkout_id, is_helper, &items, Some(expected_total))
+                client.checkout_sale(&work_checkout_id, is_helper, &items, Some(expected_total))
             },
             move |this, result, cx| {
                 // Sign-out is blocked during checkout, so a changed session means
@@ -587,9 +798,9 @@ impl AppRoot {
                 match result {
                     Ok(result) => {
                         let total = eur(cents_from_amount(result.total));
+                        this.pos.remove_token(&handler_checkout_id);
                         this.pos.lines.clear();
                         this.pos.is_helper = false;
-                        this.pos.retry_token = None;
                         this.pos.alert = None;
                         this.pos.success = Some(format!(
                             "Checkout complete. Sale total: {total}{}.",
@@ -607,26 +818,40 @@ impl AppRoot {
                         this.load_pos(cx, true);
                     }
                     Err(error) if error.is_auth() => {
-                        this.pos.retry_token = None;
                         this.on_auth_expired(cx);
                     }
                     Err(error) if error.is_rejected() => {
-                        // The expected-total mismatch / server rejection happened
-                        // before any sale was written for this attempt. Keep the
-                        // checkout token so an earlier unconfirmed attempt with
-                        // the same cart can still be resolved without a second
-                        // sale; reusing the same idempotency key is always safe.
-                        this.pos.alert = Some(PosAlert {
-                            kind: NoticeKind::Error,
-                            title: "Checkout rejected — nothing was recorded".to_string(),
-                            message: format!(
-                                "{} Press Complete checkout again to review the current cart and retry safely.",
-                                error.message
-                            ),
-                        });
+                        // A definitive server rejection proves nothing was
+                        // recorded for this checkout id; a local preflight
+                        // rejection has not consulted the idempotency key, so
+                        // an earlier unconfirmed attempt is still unresolved.
+                        let still_unconfirmed = was_unconfirmed && !error.is_definitive_rejection();
+                        this.pos
+                            .set_token_unconfirmed(&handler_checkout_id, still_unconfirmed);
+                        if still_unconfirmed {
+                            this.pos.alert = Some(PosAlert {
+                                kind: NoticeKind::Error,
+                                title: "Checkout rejected — earlier checkout still unconfirmed"
+                                    .to_string(),
+                                message: format!(
+                                    "{} This attempt was rejected before any sale was recorded, but an earlier unconfirmed checkout for this cart is still unresolved. Check Sales records or press Complete checkout again to resolve it safely.",
+                                    error.message
+                                ),
+                            });
+                        } else {
+                            this.pos.alert = Some(PosAlert {
+                                kind: NoticeKind::Error,
+                                title: "Checkout rejected — nothing was recorded".to_string(),
+                                message: format!(
+                                    "{} Press Complete checkout again to review the current cart and retry safely.",
+                                    error.message
+                                ),
+                            });
+                        }
                     }
                     Err(_) => {
                         // Keep the attempt token and cart for a safe retry.
+                        this.pos.set_token_unconfirmed(&handler_checkout_id, true);
                         this.pos.alert = Some(PosAlert {
                             kind: NoticeKind::Warning,
                             title: "Checkout unconfirmed — the sale may or may not be recorded"
@@ -741,7 +966,7 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
     let total_cents = this.pos.total_cents();
     let alert = this.pos.alert.clone();
     let success = this.pos.success.clone();
-    let retry = this.pos.retry_token.clone();
+    let retry_tokens = this.pos.retry_tokens.clone();
     let signature = this.pos.signature();
 
     let mut panel = ticket().w(px(400.)).h_full().p(px(16.)).gap(px(8.)).child(
@@ -753,6 +978,7 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
             .child(bold_text("Review cart", 22., ink()))
             .child(
                 button("pos-clear", "Clear cart", BtnKind::Ghost, BtnSize::Sm)
+                    .disabled(lines.is_empty() || busy)
                     .when(lines.is_empty() || busy, |d| d.opacity(0.45))
                     .on_click(cx.listener(AppRoot::pos_clear_cart)),
             ),
@@ -768,17 +994,47 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
     if let Some(success) = &success {
         panel = panel.child(banner("success", success, None));
     }
-    if let Some(token) = &retry {
-        let message = if token.signature == signature {
-            "Earlier checkout unconfirmed for this cart. Press Complete checkout again with the same cart: if the sale was already recorded, it will not be duplicated."
+    for token in retry_tokens.iter().filter(|token| token.may_have_committed) {
+        let matches_current = token.signature == signature;
+        let message = if matches_current {
+            "Earlier checkout unconfirmed for this cart. Press Complete checkout again with the same cart: if the sale was already recorded, it will not be duplicated.".to_string()
         } else {
-            "Earlier checkout unconfirmed with a different cart. Rebuild that exact cart and retry, or check Sales records. Completing this different cart records a new sale."
+            let summary = token
+                .lines
+                .iter()
+                .filter(|line| line.quantity > 0)
+                .map(|line| format!("{} ×{}", line.name, line.quantity))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "Earlier checkout unconfirmed for a different cart ({summary}{}). Restore that cart to resolve it safely, or check Sales records. Completing this different cart records a new sale.",
+                if token.is_helper {
+                    " · helper pricing"
+                } else {
+                    ""
+                }
+            )
         };
-        panel = panel.child(banner(
-            "warning",
-            "Earlier checkout unconfirmed",
-            Some(message),
-        ));
+        let mut pending = banner("warning", "Earlier checkout unconfirmed", Some(&message));
+        if !matches_current {
+            let checkout_id = token.checkout_id.clone();
+            pending = pending.child(
+                div().flex_none().child(
+                    button(
+                        format!("pos-restore-{}", token.checkout_id),
+                        "Restore cart",
+                        BtnKind::Default,
+                        BtnSize::Sm,
+                    )
+                    .disabled(busy)
+                    .when(busy, |d| d.opacity(0.45))
+                    .on_click(cx.listener(move |this, ev, window, cx| {
+                        this.pos_request_restore_token(checkout_id.clone(), ev, window, cx)
+                    })),
+                ),
+            );
+        }
+        panel = panel.child(pending);
     }
 
     // Cart lines
@@ -819,9 +1075,15 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                     line.amount - line.quantity
                 )
             } else {
-                "Not enough stock left for this quantity".to_string()
+                format!(
+                    "Not enough stock: {} in cart, {} available ({} short)",
+                    line.quantity,
+                    line.amount,
+                    line.quantity - line.amount
+                )
             };
             let warn = missing || line.quantity > line.amount;
+            let plus_disabled = busy || missing || line.quantity >= line.amount;
             let id_dec = line.id.clone();
             let id_inc = line.id.clone();
             lines_box = lines_box.child(
@@ -870,6 +1132,7 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                                     BtnSize::Sm,
                                 )
                                 .w(px(30.))
+                                .disabled(busy)
                                 .when(busy, |d| d.opacity(0.45))
                                 .on_click(cx.listener(
                                     move |this, ev, window, cx| {
@@ -895,9 +1158,8 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                                     BtnSize::Sm,
                                 )
                                 .w(px(30.))
-                                .when(busy || missing || line.quantity >= line.amount, |d| {
-                                    d.opacity(0.45)
-                                })
+                                .disabled(plus_disabled)
+                                .when(plus_disabled, |d| d.opacity(0.45))
                                 .on_click(cx.listener(
                                     move |this, ev, window, cx| {
                                         this.pos_change_qty(id_inc.clone(), 1, ev, window, cx)
@@ -996,6 +1258,7 @@ fn render_cart_panel(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                     "Complete checkout"
                 }, BtnSize::Lg, cx)
             .w_full()
+            .disabled(lines.is_empty() || busy)
             .when(lines.is_empty() || busy, |d| d.opacity(0.48))
             .on_click(cx.listener(AppRoot::pos_begin_quote)),
         )
@@ -1045,6 +1308,15 @@ fn render_confirm_overlay(
                         .child(description),
                 ),
         );
+    if let Some(shortage) = &quote.shortage_message {
+        card = card.child(banner(
+            "error",
+            "Stock shortage",
+            Some(&format!(
+                "{shortage}. Resolving reuses the earlier checkout ID: if the earlier sale was recorded it will not be charged twice; if it was not recorded, the server will reject this attempt and nothing will be charged."
+            )),
+        ));
+    }
 
     let mut table = div()
         .flex()
@@ -1068,9 +1340,20 @@ fn render_confirm_overlay(
                 .child(div().w(px(50.)).px(px(6.)).py(px(7.)).child("QTY"))
                 .child(div().w(px(88.)).px(px(6.)).py(px(7.)).child("UNIT"))
                 .child(div().w(px(88.)).px(px(6.)).py(px(7.)).child("LINE"))
-                .child(div().w(px(86.)).px(px(10.)).py(px(7.)).child("STOCK AFTER")),
+                .child(
+                    div()
+                        .w(px(120.))
+                        .px(px(10.))
+                        .py(px(7.))
+                        .child("STOCK AFTER"),
+                ),
         );
     for line in &quote.lines {
+        let stock_after = if line.stock_after < 0 {
+            format!("{} (short {})", line.stock_after, -line.stock_after)
+        } else {
+            line.stock_after.to_string()
+        };
         table = table.child(
             div()
                 .flex()
@@ -1113,12 +1396,13 @@ fn render_confirm_overlay(
                 )
                 .child(
                     div()
-                        .w(px(86.))
+                        .w(px(120.))
                         .px(px(10.))
                         .py(px(8.))
                         .font_family(mono())
                         .text_size(px(12.))
-                        .child(line.stock_after.to_string()),
+                        .text_color(if line.stock_after < 0 { red_2() } else { ink() })
+                        .child(stock_after),
                 ),
         );
     }
@@ -1137,11 +1421,16 @@ fn render_confirm_overlay(
                 .child(bold_text(eur(quote.total_cents), 24., ink())),
         )
         .child(div().text_size(px(12.)).text_color(muted()).child(format!(
-            "{} Nothing has been recorded yet. Stock is deducted only when you commit.",
+            "{} {}",
             if is_helper {
                 "Helper pricing is active."
             } else {
                 "Regular pricing."
+            },
+            if quote.retry_same {
+                "If the earlier checkout was already recorded, resolving returns that sale without charging stock or money twice."
+            } else {
+                "Nothing has been recorded yet. Stock is deducted only when you commit."
             }
         )))
         .child(
@@ -1157,6 +1446,7 @@ fn render_confirm_overlay(
                         BtnKind::Ghost,
                         BtnSize::Md,
                     )
+                    .disabled(checking_out)
                     .when(checking_out, |d| d.opacity(0.45))
                     .on_click(cx.listener(AppRoot::pos_cancel_confirm)),
                 )
@@ -1173,11 +1463,155 @@ fn render_confirm_overlay(
                         BtnSize::Md,
                         cx,
                     )
+                    .disabled(checking_out)
                     .when(checking_out, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::pos_commit_checkout)),
                 ),
         );
     card.into_any_element()
+}
+
+fn restore_cart_box(
+    title: &str,
+    lines: &[PosLine],
+    is_helper: bool,
+    empty_text: &str,
+) -> gpui_kit::Div {
+    let mut boxed = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .w_full()
+        .p(px(12.))
+        .bg(paper())
+        .border_1()
+        .border_color(border())
+        .rounded(rd(8.))
+        .child(
+            div()
+                .font_family(mono())
+                .text_size(px(10.))
+                .text_color(muted())
+                .child(title.to_string()),
+        )
+        .child(
+            div()
+                .text_size(px(11.))
+                .text_color(ink_2())
+                .child(if is_helper {
+                    "Helper pricing active"
+                } else {
+                    "Regular pricing"
+                }),
+        );
+    let mut any = false;
+    for line in lines.iter().filter(|line| line.quantity > 0) {
+        any = true;
+        boxed = boxed.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .text_size(px(13.))
+                .text_color(ink())
+                .child(
+                    div()
+                        .font_weight(SEMIBOLD)
+                        .child(format!("{} ×{}", line.name, line.quantity)),
+                )
+                .child(
+                    div()
+                        .font_family(mono())
+                        .text_size(px(11.))
+                        .text_color(ink_2())
+                        .child(eur(unit_cents(line, is_helper) * line.quantity)),
+                ),
+        );
+    }
+    if !any {
+        boxed = boxed.child(
+            div()
+                .text_size(px(13.))
+                .text_color(muted())
+                .child(empty_text.to_string()),
+        );
+    }
+    boxed
+}
+
+fn render_restore_overlay(
+    current_lines: &[PosLine],
+    current_is_helper: bool,
+    target: &CheckoutToken,
+    cx: &mut Context<AppRoot>,
+) -> AnyElement {
+    ticket()
+        .w(px(640.))
+        .max_h(px(720.))
+        .overflow_y_scrollbar()
+        .p(px(24.))
+        .gap(px(14.))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_start()
+                .justify_between()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(bold_text("Replace current cart?", 24., ink()))
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(ink_2())
+                                .child("Restoring the earlier unconfirmed checkout replaces the current cart. Nothing is recorded or removed from inventory until you complete checkout."),
+                        ),
+                )
+                .child(
+                    button("pos-restore-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                        .on_click(cx.listener(AppRoot::pos_cancel_restore)),
+                ),
+        )
+        .child(restore_cart_box(
+            "CURRENT CART — WILL BE REPLACED",
+            current_lines,
+            current_is_helper,
+            "Current cart is empty.",
+        ))
+        .child(restore_cart_box(
+            "EARLIER UNCONFIRMED CART — WILL BE RESTORED",
+            &target.lines,
+            target.is_helper,
+            "No items in the earlier cart.",
+        ))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap(px(8.))
+                .child(
+                    button(
+                        "pos-restore-cancel",
+                        "Keep current cart",
+                        BtnKind::Ghost,
+                        BtnSize::Md,
+                    )
+                    .on_click(cx.listener(AppRoot::pos_cancel_restore)),
+                )
+                .child(
+                    blue_button("pos-restore-confirm", "Replace cart", BtnSize::Md, cx)
+                        .on_click(cx.listener(AppRoot::pos_confirm_restore)),
+                ),
+        )
+        .into_any_element()
 }
 
 pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
@@ -1190,6 +1624,17 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     let loaded = this.pos.loaded_once;
     let error = this.pos.error.clone();
     let confirm_quote = this.pos.confirm_quote.clone();
+    let restore_token = this
+        .pos
+        .pending_restore
+        .as_ref()
+        .and_then(|checkout_id| {
+            this.pos
+                .retry_tokens
+                .iter()
+                .find(|token| token.checkout_id == *checkout_id && token.may_have_committed)
+        })
+        .cloned();
     let checking_out = this.pos.checking_out;
 
     let mut page = div()
@@ -1322,7 +1767,142 @@ pub fn render_pos(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
         let overlay_card = render_confirm_overlay(quote, is_helper, checking_out, cx);
         page = page.child(modal_overlay(overlay_card));
     }
+    if let Some(target) = &restore_token {
+        let overlay_card = render_restore_overlay(&lines, is_helper, target, cx);
+        page = page.child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(overlay())
+                .child(overlay_card),
+        );
+    }
 
     let _ = CoreError::rejected("");
     page.into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::cart::PricedLine;
+
+    fn product(amount: i64) -> Product {
+        Product {
+            id: "p1".to_string(),
+            productname: "Onigiri".to_string(),
+            picture: None,
+            price: 3.0,
+            helper_price: None,
+            supply_cost: None,
+            category: "onigiri".to_string(),
+            supplier: "Otaku".to_string(),
+            amount,
+            updated_at: 0.0,
+        }
+    }
+
+    fn pos_line(quantity: i64, amount: i64) -> PosLine {
+        PosLine {
+            id: "p1".to_string(),
+            name: "Onigiri".to_string(),
+            price_cents: 300,
+            helper_cents: None,
+            amount,
+            category: "onigiri".to_string(),
+            quantity,
+        }
+    }
+
+    fn quote(amount: i64, quantity: i64) -> PricedQuote {
+        PricedQuote {
+            lines: vec![PricedLine {
+                product: product(amount),
+                quantity,
+                unit_cents: 300,
+                line_cents: 300 * quantity,
+            }],
+            total_cents: 300 * quantity,
+        }
+    }
+
+    #[test]
+    fn quantity_stepper_decrements_without_clamping_to_stock() {
+        assert_eq!(stepped_quantity(5, -1, Some(3)), 4);
+        assert_eq!(stepped_quantity(4, -1, Some(3)), 3);
+        assert_eq!(stepped_quantity(1, -1, Some(3)), 0);
+    }
+
+    #[test]
+    fn quantity_stepper_guards_missing_products_and_stock_cap() {
+        assert_eq!(stepped_quantity(5, 1, Some(3)), 5);
+        assert_eq!(stepped_quantity(2, 1, Some(3)), 3);
+        assert_eq!(stepped_quantity(2, 1, None), 2);
+        assert_eq!(stepped_quantity(2, -1, None), 1);
+        assert_eq!(stepped_quantity(2, 1, Some(0)), 2);
+    }
+
+    #[test]
+    fn quote_analysis_reports_real_shortage_without_clamping() {
+        let lines = vec![pos_line(5, 3)];
+        let (quote_lines, shortages, changed) = analyze_quote(&lines, &quote(3, 5));
+        assert!(!changed);
+        assert_eq!(quote_lines[0].stock_after, -2);
+        assert_eq!(
+            shortages,
+            vec![StockShortage {
+                name: "Onigiri".to_string(),
+                requested: 5,
+                available: 3,
+            }]
+        );
+        assert_eq!(shortages[0].shortfall(), 2);
+        assert_eq!(
+            format_shortages(&shortages).as_deref(),
+            Some("“Onigiri” needs 5 but only 3 in stock (2 short)")
+        );
+    }
+
+    #[test]
+    fn quote_analysis_detects_price_and_stock_changes() {
+        let lines = vec![pos_line(2, 3)];
+        let (quote_lines, shortages, changed) = analyze_quote(&lines, &quote(5, 2));
+        assert!(changed);
+        assert!(shortages.is_empty());
+        assert_eq!(quote_lines[0].stock_after, 3);
+    }
+
+    #[test]
+    fn retry_tokens_are_kept_per_cart_signature_until_confirmed() {
+        let mut state = PosState::new();
+        let first = state.upsert_attempt_token("a", vec![pos_line(1, 5)], false);
+        let second = state.upsert_attempt_token("b", vec![pos_line(2, 5)], true);
+        assert_ne!(first.checkout_id, second.checkout_id);
+        assert_eq!(state.retry_tokens.len(), 2);
+
+        let same = state.upsert_attempt_token("a", vec![pos_line(3, 5)], false);
+        assert_eq!(same.checkout_id, first.checkout_id);
+        assert_eq!(same.lines[0].quantity, 3);
+        assert_eq!(state.retry_tokens.len(), 2);
+
+        state.set_token_unconfirmed(&first.checkout_id, true);
+        assert!(
+            state
+                .token_for("a")
+                .is_some_and(|token| token.may_have_committed)
+        );
+
+        state.remove_token(&second.checkout_id);
+        assert_eq!(state.retry_tokens.len(), 1);
+        assert!(state.retry_tokens[0].may_have_committed);
+        assert_eq!(state.retry_tokens[0].checkout_id, first.checkout_id);
+
+        state.remove_token(&first.checkout_id);
+        assert!(state.retry_tokens.is_empty());
+    }
 }
