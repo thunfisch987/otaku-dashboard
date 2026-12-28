@@ -222,6 +222,8 @@ test('insertDemoData preserves operator pricing and clearDemoData removes only d
 			updatedAt: 1,
 		});
 		const productId = await ctx.db.insert('products', {
+			createToken: 'dev-seed-test-product-token-0001',
+			createFingerprint: 'dev-seed-test-product-fingerprint-0001',
 			productname: 'Real Onigiri',
 			category: 'onigiri',
 			supplier: 'HDJ',

@@ -12,6 +12,13 @@
 			icon="i-lucide-circle-alert"
 		/>
 		<UAlert
+			v-if="formSaveUnconfirmed"
+			title="Save unconfirmed — the form may or may not have been created"
+			:description="`${formSaveUnconfirmed} Retry save with the same details: if it was already created, it will not be duplicated. Check the created forms list before changing details.`"
+			color="warning"
+			icon="i-lucide-triangle-alert"
+		/>
+		<UAlert
 			v-if="!convexAuthLoading && !convexAuthenticated"
 			title="You are not connected to inventory products"
 			description="Sign in again to load inventory items available for this form."
@@ -60,6 +67,7 @@
 							maxlength="120"
 							placeholder="Spring event preorder"
 							size="lg"
+							:disabled="Boolean(formSaveUnconfirmed)"
 						/>
 					</UFormField>
 					<UFormField
@@ -67,16 +75,23 @@
 						name="eventDate"
 						required
 					>
-						<DatePicker v-model:calendar-model="eventDate" />
+						<DatePicker
+							v-model:calendar-model="eventDate"
+							:disabled="Boolean(formSaveUnconfirmed)"
+						/>
 					</UFormField>
 					<UFormField label="Close date and time (optional)">
 						<div class="flex flex-wrap gap-2">
-							<DatePicker v-model:calendar-model="closeDate" />
+							<DatePicker
+								v-model:calendar-model="closeDate"
+								:disabled="Boolean(formSaveUnconfirmed)"
+							/>
 							<UInput
 								v-model="formState.closeTime"
 								aria-label="Close time"
 								type="time"
 								size="lg"
+								:disabled="Boolean(formSaveUnconfirmed)"
 							/>
 						</div>
 					</UFormField>
@@ -86,14 +101,17 @@
 					<UCheckbox
 						v-model="formState.includeFood"
 						label="Include food step"
+						:disabled="Boolean(formSaveUnconfirmed)"
 					/>
 					<UCheckbox
 						v-model="formState.includeSnacks"
 						label="Include snacks step"
+						:disabled="Boolean(formSaveUnconfirmed)"
 					/>
 					<UCheckbox
 						v-model="formState.isActive"
 						label="Activate after creating"
+						:disabled="Boolean(formSaveUnconfirmed)"
 					/>
 				</div>
 
@@ -151,6 +169,7 @@
 										:aria-label="
 											'Remove ' + item.productname
 										"
+										:disabled="Boolean(formSaveUnconfirmed)"
 										@click="removeItem(item.productId)"
 									/>
 								</UBadge>
@@ -160,7 +179,10 @@
 									v-model="selectedProduct[section.key]"
 									:items="productsFor(section.key)"
 									:loading="productsPending"
-									:disabled="!convexAuthenticated"
+									:disabled="
+										!convexAuthenticated ||
+										Boolean(formSaveUnconfirmed)
+									"
 									label-key="productname"
 									value-key="_id"
 									placeholder="Choose an inventory product"
@@ -172,7 +194,8 @@
 									icon="i-lucide-plus"
 									:disabled="
 										!convexAuthenticated ||
-										!selectedProduct[section.key]
+										!selectedProduct[section.key] ||
+										Boolean(formSaveUnconfirmed)
 									"
 									@click="addItem(section.key)"
 									>Add
@@ -210,6 +233,7 @@
 					<button
 						type="button"
 						class="flex w-full items-start justify-between gap-4 p-4 text-left sm:px-6"
+						:disabled="Boolean(formSaveUnconfirmed)"
 					>
 						<span class="min-w-0">
 							<span class="block font-semibold">
@@ -239,6 +263,18 @@
 								:onigiri-pricing="onigiriPricing"
 								compact
 								show-supply-cost
+								:disabled="
+									Boolean(newProductUnconfirmed) ||
+									Boolean(formSaveUnconfirmed)
+								"
+							/>
+							<UAlert
+								v-if="newProductUnconfirmed"
+								class="mt-3"
+								title="Save unconfirmed — the product may or may not have been created"
+								:description="`${newProductUnconfirmed} Retry create with the same details: if it was already created, it will not be duplicated. Check inventory before changing details.`"
+								color="warning"
+								icon="i-lucide-triangle-alert"
 							/>
 							<div class="mt-3 flex flex-wrap items-end gap-3">
 								<UButton
@@ -247,10 +283,15 @@
 									:loading="createProductPending"
 									:disabled="
 										!newProduct.productname.trim() ||
-										createProductPending
+										createProductPending ||
+										Boolean(formSaveUnconfirmed)
 									"
 									@click="createInventoryProduct"
-									>Create product</UButton
+									>{{
+										newProductUnconfirmed
+											? 'Retry create product'
+											: 'Create product'
+									}}</UButton
 								>
 							</div>
 						</div>
@@ -264,13 +305,18 @@
 						size="lg"
 						:loading="savePending"
 						:disabled="!canSave || savePending"
-						>Save form</UButton
+						>{{
+							formSaveUnconfirmed
+								? 'Retry save form'
+								: 'Save form'
+						}}</UButton
 					>
 					<UButton
 						color="neutral"
 						variant="outline"
 						icon="i-lucide-rotate-ccw"
 						size="lg"
+						:disabled="Boolean(formSaveUnconfirmed)"
 						@click="resetForm"
 						>Reset</UButton
 					>
@@ -437,6 +483,11 @@
 import { api } from '#convex/api';
 import PreorderReview from '~/components/Preorder/Review.vue';
 import { formatCurrency, formatMoneyInput } from '~/utils/currency';
+import {
+	describeMutationOutcome,
+	sentencePrefix,
+} from '~/utils/mutationOutcome';
+import { createRequestId } from '~/utils/requestId';
 import type { Id } from '~~/convex/_generated/dataModel';
 import { CalendarDateTime, type CalendarDate } from '@internationalized/date';
 import {
@@ -546,6 +597,11 @@ const newProductHasInput = computed(() => {
 	);
 });
 const pageError = ref<{ title: string; message: string } | null>(null);
+const formCreateToken = ref(createRequestId());
+const formAttemptSignature = ref<string | null>(null);
+const formSaveUnconfirmed = ref<string | null>(null);
+const newProductCreateToken = ref(createRequestId());
+const newProductUnconfirmed = ref<string | null>(null);
 const toast = useToast();
 const runtimeConfig = useRuntimeConfig();
 
@@ -700,21 +756,37 @@ async function saveForm() {
 			return;
 		}
 	}
+	const isActive = formState.isActive;
+	const payload = {
+		name: formState.name.trim(),
+		eventDate: calendarDateToTimestamp(eventDate.value),
+		closeAt,
+		includeFood: formState.includeFood,
+		includeSnacks: formState.includeSnacks,
+		isActive,
+		items: formState.items,
+	};
+	const signature = JSON.stringify(payload);
+	if (formSaveUnconfirmed.value && formAttemptSignature.value !== signature) {
+		pageError.value = {
+			title: 'Earlier form save is unconfirmed',
+			message:
+				'Retry with the same details, or check the created forms list before changing them.',
+		};
+		return;
+	}
+	formAttemptSignature.value = signature;
 	try {
-		const isActive = formState.isActive;
 		const result = await createForm({
-			name: formState.name.trim(),
-			eventDate: calendarDateToTimestamp(eventDate.value),
-			closeAt,
-			includeFood: formState.includeFood,
-			includeSnacks: formState.includeSnacks,
-			isActive,
-			items: formState.items,
+			createToken: formCreateToken.value,
+			...payload,
 		});
 		toast.add({
-			title: isActive
-				? 'Preorder form created'
-				: 'Preorder form created inactive',
+			title: result.duplicate
+				? 'Preorder form already created — no duplicate'
+				: isActive
+					? 'Preorder form created'
+					: 'Preorder form created inactive',
 			description: isActive
 				? undefined
 				: 'Enable the form before sharing its public link.',
@@ -723,11 +795,16 @@ async function saveForm() {
 		resetForm();
 		if (isActive) await copyFormLink(result.slug, 'Open');
 	} catch (error) {
-		pageError.value = {
-			title: 'Could not create preorder form',
-			message:
-				error instanceof Error ? error.message : 'Please try again.',
-		};
+		const outcome = describeMutationOutcome(error);
+		if (outcome.kind === 'unconfirmed') {
+			formSaveUnconfirmed.value = `${sentencePrefix(outcome.message)}The form may or may not have been created.`;
+		} else {
+			formSaveUnconfirmed.value = null;
+			pageError.value = {
+				title: 'Could not create preorder form',
+				message: outcome.message,
+			};
+		}
 	}
 }
 function resetForm() {
@@ -741,11 +818,15 @@ function resetForm() {
 	formState.items = [];
 	for (const section of Object.keys(selectedProduct) as Section[])
 		selectedProduct[section] = undefined;
+	formCreateToken.value = createRequestId();
+	formAttemptSignature.value = null;
+	formSaveUnconfirmed.value = null;
 }
 
 const { mutate: createProduct, isPending: createProductPending } =
 	useConvexMutation(api.products.create);
 async function createInventoryProduct() {
+	if (formSaveUnconfirmed.value) return;
 	const price = parseProductMoney(newProduct.price);
 	if (!newProduct.productname.trim() || price === undefined) {
 		pageError.value = {
@@ -789,7 +870,8 @@ async function createInventoryProduct() {
 	}
 	pageError.value = null;
 	try {
-		const createdId = await createProduct({
+		const result = await createProduct({
+			createToken: newProductCreateToken.value,
 			productname: newProduct.productname.trim(),
 			price,
 			category: newProduct.category,
@@ -798,6 +880,9 @@ async function createInventoryProduct() {
 			...(helperPrice === undefined ? {} : { helperPrice }),
 			...(supplyCost === undefined ? {} : { supplyCost }),
 		});
+		const createdId = result.productId;
+		newProductUnconfirmed.value = null;
+		newProductCreateToken.value = createRequestId();
 		if (newProduct.category !== 'other') {
 			if (newProduct.category === 'food') formState.includeFood = true;
 			if (newProduct.category === 'snacks')
@@ -819,13 +904,23 @@ async function createInventoryProduct() {
 				: '';
 		newProduct.supplyCost = '';
 		newProduct.amount = 0;
-		toast.add({ title: 'Inventory product created', color: 'success' });
+		toast.add({
+			title: result.duplicate
+				? 'Inventory product already created — no duplicate'
+				: 'Inventory product created',
+			color: 'success',
+		});
 	} catch (error) {
-		pageError.value = {
-			title: 'Could not create product',
-			message:
-				error instanceof Error ? error.message : 'Please try again.',
-		};
+		const outcome = describeMutationOutcome(error);
+		if (outcome.kind === 'unconfirmed') {
+			newProductUnconfirmed.value = `${sentencePrefix(outcome.message)}The product may or may not have been created.`;
+		} else {
+			newProductUnconfirmed.value = null;
+			pageError.value = {
+				title: 'Could not create product',
+				message: outcome.message,
+			};
+		}
 	}
 }
 

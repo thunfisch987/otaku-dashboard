@@ -9,19 +9,20 @@ use gpui_kit::{
     px, relative,
 };
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::app::{AppRoot, NoticeKind};
 use crate::core::convex::CreateFormItem;
 use crate::core::export::write_csv;
 use crate::core::format::{
     cents_from_amount, csv_row, eur, fmt_csv_datetime, fmt_date, fmt_datetime, local_date_ms,
-    local_datetime_ms, now_ms, parse_day, section_label, slugify, today_input,
+    local_datetime_ms, now_ms, parse_day, section_label, sentence_prefix, slugify, today_input,
 };
 use crate::core::models::{CreateFormResult, PreorderForm, PrepTotal, Product, Submission};
 use crate::core::pricing::OnigiriPricingState;
 use crate::core::{CoreError, CoreResult};
 use crate::pages::{LoadView, load_view};
-use crate::ui::input::{TextInput, input_view};
+use crate::ui::input::TextInput;
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
 
@@ -35,8 +36,17 @@ pub struct FormBuilderState {
     pub include_snacks: bool,
     pub is_active: bool,
     pub items: Vec<(String, String)>, // (product_id, section)
+    pub create_token: String,
     pub saving: bool,
     pub error: Option<String>,
+    pub unconfirmed: Option<String>,
+    pub conflict: Option<String>,
+}
+
+impl FormBuilderState {
+    fn locked(&self) -> bool {
+        self.unconfirmed.is_some() || self.conflict.is_some()
+    }
 }
 
 pub struct PendingRemove {
@@ -503,8 +513,11 @@ impl AppRoot {
             include_snacks: false,
             is_active: false,
             items: Vec::new(),
+            create_token: Uuid::new_v4().to_string(),
             saving: false,
             error: None,
+            unconfirmed: None,
+            conflict: None,
         });
         cx.notify();
         focus.update(cx, |state, cx| state.focus(window, cx));
@@ -524,9 +537,22 @@ impl AppRoot {
             );
             return;
         }
+        let needs_refresh = self
+            .forms
+            .builder
+            .as_ref()
+            .is_some_and(FormBuilderState::locked);
         self.forms.builder_seq = self.forms.builder_seq.wrapping_add(1);
         self.forms.builder = None;
         self._modal_subs.clear();
+        if needs_refresh {
+            self.load_forms(cx, true);
+            self.notify(
+                "The last create attempt needs review. Forms are refreshing — check the list before creating the form again.",
+                NoticeKind::Warning,
+                cx,
+            );
+        }
         cx.notify();
     }
 
@@ -545,7 +571,7 @@ impl AppRoot {
     fn builder_set_error(
         &mut self,
         builder_seq: u64,
-        message: String,
+        error: CoreError,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.forms.builder_seq != builder_seq {
@@ -555,14 +581,26 @@ impl AppRoot {
             return false;
         };
         builder.saving = false;
-        builder.error = Some(message);
+        if error.is_rejected() && !error.message.contains("already used with different") {
+            builder.error = Some(error.message);
+            builder.unconfirmed = None;
+            builder.conflict = None;
+        } else if error.is_rejected() {
+            builder.error = None;
+            builder.unconfirmed = None;
+            builder.conflict = Some(error.message);
+        } else {
+            builder.error = None;
+            builder.conflict = None;
+            builder.unconfirmed = Some(error.message);
+        }
         cx.notify();
         true
     }
 
     pub fn builder_toggle_food(&mut self, cx: &mut Context<Self>) {
         if let Some(builder) = self.forms.builder.as_mut() {
-            if builder.saving {
+            if builder.saving || builder.locked() {
                 return;
             }
             builder.include_food = !builder.include_food;
@@ -576,7 +614,7 @@ impl AppRoot {
 
     pub fn builder_toggle_snacks(&mut self, cx: &mut Context<Self>) {
         if let Some(builder) = self.forms.builder.as_mut() {
-            if builder.saving {
+            if builder.saving || builder.locked() {
                 return;
             }
             builder.include_snacks = !builder.include_snacks;
@@ -590,7 +628,7 @@ impl AppRoot {
 
     pub fn builder_toggle_active(&mut self, cx: &mut Context<Self>) {
         if let Some(builder) = self.forms.builder.as_mut() {
-            if builder.saving {
+            if builder.saving || builder.locked() {
                 return;
             }
             builder.is_active = !builder.is_active;
@@ -608,7 +646,7 @@ impl AppRoot {
         let Some(builder) = self.forms.builder.as_mut() else {
             return;
         };
-        if builder.saving {
+        if builder.saving || builder.locked() {
             return;
         }
         let valid = self
@@ -627,7 +665,7 @@ impl AppRoot {
         let Some(builder) = self.forms.builder.as_mut() else {
             return;
         };
-        if builder.saving {
+        if builder.saving || builder.locked() {
             return;
         }
         builder.items.retain(|(id, _)| id != &product_id);
@@ -643,7 +681,7 @@ impl AppRoot {
         let Some(builder) = self.forms.builder.as_ref() else {
             return;
         };
-        if builder.saving {
+        if builder.saving || builder.locked() {
             return;
         }
         let name = builder.name.read(cx).value().trim().to_string();
@@ -654,6 +692,7 @@ impl AppRoot {
         let include_snacks = builder.include_snacks;
         let is_active = builder.is_active;
         let items = builder.items.clone();
+        let create_token = builder.create_token.clone();
         let set_error = |this: &mut Self, message: String, cx: &mut Context<Self>| {
             if let Some(builder) = this.forms.builder.as_mut() {
                 builder.saving = false;
@@ -816,6 +855,7 @@ impl AppRoot {
             cx,
             move || -> CoreResult<CreateFormResult> {
                 client.create_form(
+                    &create_token,
                     &name,
                     event_ms,
                     close_at_ms,
@@ -828,15 +868,20 @@ impl AppRoot {
             move |this, result, cx| match result {
                 Ok(created) => {
                     this.builder_force_close(builder_seq, cx);
+                    let duplicate_note = if created.duplicate {
+                        " (already saved — no duplicate created)"
+                    } else {
+                        ""
+                    };
                     this.notify(
                         if is_active {
                             format!(
-                                "Preorder form “{form_name}” created and active. Public link: {}/preorder/{}",
+                                "Preorder form “{form_name}” created{duplicate_note} and active. Public link: {}/preorder/{}",
                                 preorder_base_url(this),
                                 created.slug
                             )
                         } else {
-                            format!("Preorder form “{form_name}” created inactive — enable it before sharing its public link.")
+                            format!("Preorder form “{form_name}” created{duplicate_note} inactive — enable it before sharing its public link.")
                         },
                         NoticeKind::Success,
                         cx,
@@ -855,8 +900,8 @@ impl AppRoot {
                     if error.is_auth() {
                         this.on_auth_expired(cx);
                     } else {
-                        let message = error.message;
-                        if !this.builder_set_error(builder_seq, message.clone(), cx) {
+                        let message = error.message.clone();
+                        if !this.builder_set_error(builder_seq, error, cx) {
                             this.notify(
                                 format!("Could not create preorder form “{form_name}”: {message}"),
                                 NoticeKind::Error,
@@ -1946,6 +1991,10 @@ fn render_builder(
     let pricing_blocked = pricing.onigiri_save_block_reason().is_some();
     let saving = builder.saving;
     let error = builder.error.clone();
+    let unconfirmed = builder.unconfirmed.clone();
+    let conflict = builder.conflict.clone();
+    let has_conflict = conflict.is_some();
+    let locked = builder.locked();
     let include_food = builder.include_food;
     let include_snacks = builder.include_snacks;
     let is_active = builder.is_active;
@@ -1994,36 +2043,46 @@ fn render_builder(
             Some(&error),
         ));
     }
+    if let Some(detail) = unconfirmed {
+        card = card.child(banner(
+            "warning",
+            "Save unconfirmed — the form may or may not have been created",
+            Some(&format!(
+                "{}Retry save with the same details: if it was already created, it will not be duplicated. Close to refresh forms and check before changing details.",
+                sentence_prefix(&detail)
+            )),
+        ));
+    }
+    if let Some(detail) = conflict {
+        card = card.child(banner(
+            "warning",
+            "This create attempt was already saved with different details",
+            Some(&detail),
+        ));
+    }
 
-    card = card.child(field(
-        "Form name",
-        input_view(&builder.name).disabled(saving),
-    ));
+    let input_locked = locked || saving;
+    card = card.child(field_input_locked("Form name", &builder.name, input_locked));
     card = card.child(
         div()
             .flex()
             .flex_row()
             .gap(px(10.))
             .child(
-                field(
-                    "Event date (YYYY-MM-DD)",
-                    input_view(&builder.event_date).disabled(saving),
-                )
-                .flex_1(),
+                field_input_locked("Event date (YYYY-MM-DD)", &builder.event_date, input_locked)
+                    .flex_1(),
             )
             .child(
-                field(
+                field_input_locked(
                     "Close date — optional (YYYY-MM-DD)",
-                    input_view(&builder.close_date).disabled(saving),
+                    &builder.close_date,
+                    input_locked,
                 )
                 .flex_1(),
             )
             .child(
-                field(
-                    "Close time (HH:MM)",
-                    input_view(&builder.close_time).disabled(saving),
-                )
-                .flex_1(),
+                field_input_locked("Close time (HH:MM)", &builder.close_time, input_locked)
+                    .flex_1(),
             ),
     );
 
@@ -2037,8 +2096,8 @@ fn render_builder(
                 .checked(include_food)
                 .label("Include food step")
                 .cursor_pointer()
-                .disabled(saving)
-                .when(saving, |d| d.opacity(0.55))
+                .disabled(locked || saving)
+                .when(saving || locked, |d| d.opacity(0.55))
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_food(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -2060,8 +2119,8 @@ fn render_builder(
                 .checked(include_snacks)
                 .label("Include snacks step")
                 .cursor_pointer()
-                .disabled(saving)
-                .when(saving, |d| d.opacity(0.55))
+                .disabled(locked || saving)
+                .when(saving || locked, |d| d.opacity(0.55))
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_snacks(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -2083,8 +2142,8 @@ fn render_builder(
                 .checked(is_active)
                 .label("Activate after creating")
                 .cursor_pointer()
-                .disabled(saving)
-                .when(saving, |d| d.opacity(0.55))
+                .disabled(locked || saving)
+                .when(saving || locked, |d| d.opacity(0.55))
                 .on_click(cx.listener(|this, _checked, _, cx| this.builder_toggle_active(cx)))
                 .px(px(10.))
                 .py(px(6.))
@@ -2203,8 +2262,8 @@ fn render_builder(
                         BtnKind::Ink,
                         BtnSize::Sm,
                     )
-                    .disabled(saving)
-                    .when(saving, |d| d.opacity(0.45))
+                    .disabled(locked || saving)
+                    .when(saving || locked, |d| d.opacity(0.45))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.builder_remove_product(remove_id.clone(), cx)
                     })),
@@ -2257,8 +2316,8 @@ fn render_builder(
                         .font_weight(SEMIBOLD)
                         .text_size(px(12.))
                         .cursor_pointer()
-                        .disabled(saving)
-                        .when(saving, |d| d.opacity(0.45))
+                        .disabled(locked || saving)
+                        .when(saving || locked, |d| d.opacity(0.45))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.builder_add_product(id.clone(), section_owned.clone(), cx)
                         })),
@@ -2303,15 +2362,25 @@ fn render_builder(
                     primary_button(
                         "builder-save",
                         if saving {
-                            "Saving form…"
+                            if locked {
+                                "Retrying form save…"
+                            } else {
+                                "Saving form…"
+                            }
+                        } else if has_conflict {
+                            "Save form"
+                        } else if locked {
+                            "Retry save"
                         } else {
                             "Save form"
                         },
                         BtnSize::Md,
                         cx,
                     )
-                    .disabled(saving || pricing_blocked)
-                    .when(saving || pricing_blocked, |d| d.opacity(0.55))
+                    .disabled(saving || has_conflict || pricing_blocked)
+                    .when(saving || has_conflict || pricing_blocked, |d| {
+                        d.opacity(0.55)
+                    })
                     .on_click(cx.listener(AppRoot::builder_save)),
                 ),
         );
