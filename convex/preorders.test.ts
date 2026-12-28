@@ -38,7 +38,6 @@ async function createOpenForm(t: Test, productId: Id<'products'>) {
 
 const submitArgs = {
 	submissionToken: 'submission-token-1234567890',
-	clientId: 'client-1',
 	firstName: 'Ana',
 	lastName: 'Lopez',
 	isHelper: false,
@@ -132,9 +131,64 @@ test('refuses submissions and hides items for an inactive form', async () => {
 		}),
 	).rejects.toThrow('This preorder form is not accepting orders');
 
-	const form = await t.query(api.preorders.publicForm, { slug });
+	const form = await t.query(api.preorders.publicForm, { slug, now: 1 });
 	expect(form?.status).toBe('closed');
 	expect(form?.items).toEqual([]);
+});
+
+test('submit throttles per trusted request IP, not caller input', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const { slug } = await createOpenForm(t, productId);
+	const fromIp = (ip: string) => t.withRequestMetadata({ ip });
+	const submitFrom = (ip: string, index: number) =>
+		fromIp(ip).mutation(api.preorders.submit, {
+			...submitArgs,
+			submissionToken: `submission-token-${index}-abcdef`,
+			slug,
+			items: [{ productId, quantity: 1 }],
+		});
+
+	for (let index = 0; index < 8; index += 1) {
+		await submitFrom('203.0.113.7', index);
+	}
+	await expect(submitFrom('203.0.113.7', 8)).rejects.toThrow(
+		'Too many orders were placed from this network recently',
+	);
+	await expect(submitFrom('203.0.113.8', 8)).resolves.toMatchObject({
+		duplicate: false,
+	});
+});
+
+test('publicForm evaluates open state against the supplied timestamp', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const closeAt = Date.now() + 60_000;
+	const { slug } = await t
+		.withIdentity(operator)
+		.mutation(api.preorders.createForm, {
+			name: 'Event',
+			eventDate: 1,
+			closeAt,
+			isActive: true,
+			includeFood: false,
+			includeSnacks: false,
+			items: [{ productId, section: 'onigiri' }],
+		});
+
+	const open = await t.query(api.preorders.publicForm, {
+		slug,
+		now: closeAt - 1,
+	});
+	expect(open?.status).toBe('open');
+	expect(open?.items).toHaveLength(1);
+
+	const closed = await t.query(api.preorders.publicForm, {
+		slug,
+		now: closeAt,
+	});
+	expect(closed?.status).toBe('closed');
+	expect(closed?.items).toEqual([]);
 });
 
 test('removeSubmission restores preparation totals and is safe to retry', async () => {

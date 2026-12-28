@@ -75,6 +75,7 @@
 					<UButton
 						variant="outline"
 						:loading="preparationRetrying"
+						:disabled="preparationRetrying"
 						@click="retryPreparationTotals"
 						>Retry preparation totals</UButton
 					>
@@ -340,15 +341,16 @@ const knownSupplyCost = computed(
 const totalSupplyCost = computed(() => knownSupplyCost.value);
 
 const reviewArgs = computed(() => ({ formId: props.formId }));
-// Changing this tick changes the args object identity to re-subscribe the
-// plain query while keeping the backend args limited to the selected form ID.
+// Changing this tick changes the args object (and so vue-convex's serialized
+// subscription key), which opens a fresh subscription for the same form ID.
 const preparationRetryTick = ref(0);
 const preparationRetrying = ref(false);
-const preparationArgs = computed(() => {
-	void preparationRetryTick.value;
-	return { formId: props.formId };
-});
+const preparationArgs = computed(() => ({
+	formId: props.formId,
+	retryNonce: preparationRetryTick.value,
+}));
 function retryPreparationTotals() {
+	if (preparationRetrying.value) return;
 	preparationRetrying.value = true;
 	preparationRetryTick.value++;
 }
@@ -371,9 +373,19 @@ const {
 } = useConvexQuery(api.preorders.preparationTotals, preparationArgs, {
 	server: false,
 });
-watch([preparationTotals, preparationError, () => props.formId], () => {
-	preparationRetrying.value = false;
-});
+watch(
+	[preparationPending, preparationError, preparationTotals],
+	([pending, error, data]) => {
+		if (!preparationRetrying.value || pending) return;
+		if (error || data !== undefined) preparationRetrying.value = false;
+	},
+);
+watch(
+	() => props.formId,
+	() => {
+		preparationRetrying.value = false;
+	},
+);
 
 type ReviewSubmission = {
 	_id: Id<'preorderSubmissions'>;
