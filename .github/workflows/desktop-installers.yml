@@ -3,8 +3,28 @@ name: Desktop installers
 on:
     workflow_dispatch:
     push:
+        branches:
+            - main
         tags:
             - 'desktop-v*'
+        paths:
+            - 'desktop/src/**'
+            - 'desktop/assets/**'
+            - 'desktop/examples/**'
+            - 'desktop/docs/**'
+            - 'desktop/packaging/**'
+            - 'desktop/scripts/**'
+            - 'desktop/.cargo/**'
+            - 'desktop/Cargo.toml'
+            - 'desktop/Cargo.lock'
+            - 'desktop/build.rs'
+            - 'desktop/.env.example'
+            - 'desktop/README.md'
+            - 'desktop/AGENTS.md'
+            - 'desktop/CLAUDE.md'
+            - 'design/tokens.json'
+            - 'design/generate.ts'
+            - '.github/workflows/desktop-installers.yml'
     pull_request:
         paths:
             - 'desktop/src/**'
@@ -58,6 +78,15 @@ jobs:
                   "$HOME/.cargo/bin/rustup" component add clippy rustfmt
                   echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
+            # Save the dependency cache from main so PRs can restore it without
+            # letting per-PR caches fill the repository cache budget.
+            - name: Cache Rust dependencies
+              uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  workspaces: desktop -> target
+                  key: checks-opt0-v1
+                  save-if: ${{ github.ref == 'refs/heads/main' }}
+
             # desktop/.cargo/config.toml caps Cargo at 4 jobs and clang/mold at 4 linker threads.
             - name: Check formatting
               working-directory: desktop
@@ -67,12 +96,18 @@ jobs:
               working-directory: desktop
               run: cargo clippy --all-targets -- -D warnings
 
+            # CI tests do not need optimized binaries; keep the local dev profile optimized.
             - name: Run tests
               working-directory: desktop
-              run: cargo test
+              run: |
+                  cargo test \
+                    --config 'profile.test.opt-level=0' \
+                    --config 'profile.test.package."*".opt-level=0' \
+                    --config 'profile.test.debug=0'
 
     linux-appimage:
         name: Linux AppImage (Arch x86_64)
+        if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
         needs: [linux-checks]
         runs-on: ubuntu-latest
         container:
@@ -109,6 +144,7 @@ jobs:
 
     windows-msi:
         name: Windows MSI (x86_64)
+        if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
         needs: [linux-checks]
         runs-on: windows-latest
         steps:
