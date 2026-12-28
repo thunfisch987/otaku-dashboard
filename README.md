@@ -33,7 +33,6 @@ app/
   pages/dash/*.vue              dashboard, inventory, POS, transactions, forms
   pages/preorder/[slug].vue     public preorder form (phone-first)
   pages/auth/error.vue          auth failure page
-  pages/privacy.vue             privacy policy
   components/Inventory/         inventory table, modals, forms, toolbar
   components/Preorder/          preorder review UI
   composables/useAppConvexAuth.ts  session + Convex identity
