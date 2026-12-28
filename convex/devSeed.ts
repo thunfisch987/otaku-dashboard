@@ -4,7 +4,7 @@
  * Seeds a login-capable operator account plus a small, coherent demo dataset
  * (stock, sales history, an active preorder form with submissions) so agents
  * can verify signed-in pages without touching real data. Every function here
- * refuses to run unless ENABLE_DEV_TOOLS is set on a non-production site URL.
+ * refuses to run unless ENABLE_DEV_TOOLS is set on a loopback dev site URL.
  *
  * Demo rows are recognizable and removable: products start with "[demo] ",
  * sales with the "dev-seed-" checkout prefix, and the form uses the "dev-demo"
@@ -100,9 +100,9 @@ function requireDevTools() {
 	if (!isDevToolsEnabled()) {
 		throw new Error(
 			'Dev tools are disabled. Set ENABLE_DEV_TOOLS=true on this Convex ' +
-				'deployment with `bunx convex env set ENABLE_DEV_TOOLS true` for ' +
-				'a non-production site URL (see AGENTS.md, "Verifying signed-in ' +
-				'web surfaces in dev").',
+				'deployment with `bunx convex env set ENABLE_DEV_TOOLS true` and ' +
+				'configure SITE_URL as a loopback dev URL (see AGENTS.md, ' +
+				'"Verifying signed-in web surfaces in dev").',
 		);
 	}
 }

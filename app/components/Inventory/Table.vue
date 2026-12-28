@@ -171,8 +171,9 @@
 					<UButton
 						variant="outline"
 						leading
-						:disabled="exporting"
+						:disabled="exporting || !exportsReady"
 						:loading="exporting && exportingOption === 'all'"
+						:title="exportsReady ? '' : exportNotReadyTitle"
 						:icon="
 							exportAllOpen
 								? 'i-lucide-chevron-up'
@@ -190,10 +191,16 @@
 					<UButton
 						variant="outline"
 						leading
-						:disabled="!exportFilteredEnabled || exporting"
+						:disabled="
+							!exportsReady || !exportFilteredEnabled || exporting
+						"
 						:loading="exporting && exportingOption === 'filtered'"
 						:title="
-							!exportFilteredEnabled ? 'Apply a filter first' : ''
+							!exportsReady
+								? exportNotReadyTitle
+								: !exportFilteredEnabled
+									? 'Apply a filter first'
+									: ''
 						"
 						:icon="exportFilteredEnabledIcon"
 						class="min-h-11"
@@ -209,15 +216,19 @@
 						variant="outline"
 						leading
 						:disabled="
+							!exportsReady ||
 							selectedRowCount === 0 ||
 							productRowCount === 0 ||
 							exporting
 						"
 						:loading="exporting && exportingOption === 'selected'"
 						:title="
-							selectedRowCount === 0 || productRowCount === 0
-								? 'Select at least one product first'
-								: ''
+							!exportsReady
+								? exportNotReadyTitle
+								: selectedRowCount === 0 ||
+									  productRowCount === 0
+									? 'Select at least one product first'
+									: ''
 						"
 						:icon="
 							selectedRowCount === 0
@@ -321,6 +332,9 @@ const selectedRowCount = computed(
 );
 const exporting = ref(false);
 const exportingOption = ref<'all' | 'filtered' | 'selected' | null>(null);
+const STOCK_PAGE_SIZE = 200;
+const STOCK_PAGE_TIMEOUT_MS = 20_000;
+const STOCK_PAGE_RETRIES = 2;
 
 const pagination = useState('pagination', () => ({
 	pageIndex: 0,
@@ -417,32 +431,101 @@ function getMyRowModel(
 	}
 }
 
+// The stock export waits on paginated query updates, so it can still be in
+// flight when the table unmounts. Cancellation rejects that wait instead of
+// leaving its timeout to restart the retry loop.
+class StockExportCancelledError extends Error {
+	constructor() {
+		super('Stock export cancelled');
+	}
+}
+// Watchers started from the export button live outside the setup effect
+// scope, so they are stopped explicitly when the table unmounts.
+const pendingProductPageStops = new Set<() => void>();
+let cancelPendingProductPageWait: (() => void) | null = null;
+let tableUnmounted = false;
+onBeforeUnmount(() => {
+	tableUnmounted = true;
+	for (const stop of pendingProductPageStops) stop();
+	pendingProductPageStops.clear();
+	cancelPendingProductPageWait?.();
+});
+
+function productPageSettled(previousCount: number) {
+	return () =>
+		productsDone.value ||
+		productsError.value !== null ||
+		(productos.value?.length ?? 0) !== previousCount;
+}
+
+function waitForNextProductPage(previousCount: number) {
+	return new Promise<void>((resolve, reject) => {
+		const settled = productPageSettled(previousCount);
+		if (settled()) {
+			resolve();
+			return;
+		}
+		const timeout: { handle?: ReturnType<typeof setTimeout> } = {};
+		function finish() {
+			stop();
+			pendingProductPageStops.delete(stop);
+			if (timeout.handle) clearTimeout(timeout.handle);
+			cancelPendingProductPageWait = null;
+		}
+		const stop = watch([productos, productsDone, productsError], () => {
+			if (!settled()) return;
+			finish();
+			resolve();
+		});
+		pendingProductPageStops.add(stop);
+		cancelPendingProductPageWait = () => {
+			finish();
+			reject(new StockExportCancelledError());
+		};
+		timeout.handle = setTimeout(() => {
+			finish();
+			reject(
+				new Error(
+					'Product loading stopped before all stock records were loaded.',
+				),
+			);
+		}, STOCK_PAGE_TIMEOUT_MS);
+	});
+}
+
+async function loadAllProducts() {
+	let retries = 0;
+	while (!productsDone.value) {
+		if (tableUnmounted) throw new StockExportCancelledError();
+		if (productsError.value) throw productsError.value;
+		const before = productos.value?.length ?? 0;
+		const nextPage = waitForNextProductPage(before);
+		// vue-convex returns false when the query is done, has an error, or a
+		// page is already in flight; the awaited settle promise covers the
+		// in-flight case, so the return value needs no separate handling.
+		loadMoreProducts(STOCK_PAGE_SIZE);
+		try {
+			await nextPage;
+			retries = 0;
+		} catch (error) {
+			if (error instanceof StockExportCancelledError) throw error;
+			// A page that stalls can be a transient subscription gap. Retry a
+			// bounded number of times before giving up.
+			if (retries >= STOCK_PAGE_RETRIES) throw error;
+			retries += 1;
+		}
+	}
+	if (tableUnmounted) throw new StockExportCancelledError();
+	if (productsError.value) throw productsError.value;
+}
+
 async function downloadFile(option: 'all' | 'filtered' | 'selected') {
-	if (!table.value || exporting.value) return;
+	if (!table.value || exporting.value || !exportsReady.value) return;
 	exporting.value = true;
 	exportingOption.value = option;
 	try {
-		let consecutiveNoProgressPages = 0;
-		while (!productsDone.value && !productsError.value) {
-			const loadedProductCount = productos.value?.length ?? 0;
-			await loadMoreProducts(200);
-			await nextTick();
-
-			if (productsDone.value || productsError.value) continue;
-
-			const currentProductCount = productos.value?.length ?? 0;
-			if (currentProductCount <= loadedProductCount) {
-				consecutiveNoProgressPages += 1;
-				if (consecutiveNoProgressPages >= 2) {
-					throw new Error(
-						'Product loading stopped before all stock records were loaded.',
-					);
-				}
-			} else {
-				consecutiveNoProgressPages = 0;
-			}
-		}
-		if (productsError.value) throw productsError.value;
+		await loadAllProducts();
+		if (tableUnmounted) throw new StockExportCancelledError();
 
 		const tableApi = table.value.tableApi;
 		const rows = getMyRowModel(option, tableApi);
@@ -460,6 +543,7 @@ async function downloadFile(option: 'all' | 'filtered' | 'selected') {
 		}
 		downloadCsv(buildStockCsv(rows), stockCsvFilename());
 	} catch (error) {
+		if (error instanceof StockExportCancelledError) return;
 		toast.add({
 			title: 'Could not export stock',
 			description:
@@ -493,6 +577,24 @@ sus();
 const parsedAllProducts = computed(() =>
 	productArraySchema.safeParse(productos.value),
 );
+const exportsReady = computed(
+	() =>
+		convexAuthenticated.value &&
+		!convexAuthLoading.value &&
+		!pendingos.value &&
+		!productsError.value &&
+		parsedAllProducts.value.success,
+);
+const exportNotReadyTitle = computed(() => {
+	if (convexAuthLoading.value || !convexAuthenticated.value) {
+		return 'Waiting for sign-in';
+	}
+	if (pendingos.value) return 'Loading products…';
+	if (productsError.value || !parsedAllProducts.value.success) {
+		return 'Product data is unavailable';
+	}
+	return '';
+});
 const tableProducts = computed(() =>
 	parsedAllProducts.value.success ? parsedAllProducts.value.data : [],
 );

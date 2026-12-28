@@ -32,7 +32,7 @@ const passkeyRpID = new URL(siteUrl).hostname;
 const enableGoogleAuth = isGoogleAuthEnabled();
 // Dev-only email/password login for the seeded operator account used by
 // automated browser checks. Disabled unless ENABLE_DEV_TOOLS is set on a
-// non-production deployment, so the production auth surface is unchanged.
+// loopback dev site URL, so the production auth surface is unchanged.
 const enableDevEmailAuth = isDevToolsEnabled();
 const useSecureCookies = siteUrl.startsWith('https://');
 const allowedHosts = getAuthAllowedHosts();

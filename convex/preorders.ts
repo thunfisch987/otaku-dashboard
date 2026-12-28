@@ -451,6 +451,56 @@ export const createForm = mutation({
 	},
 });
 
+/**
+ * Correct the supply-cost snapshot for one configured form item. The cost is
+ * copied from the product when the form is created, so later inventory price
+ * or cost edits do not touch historical forms; operators can fix a missing or
+ * outdated cost here. Passing null clears the snapshot back to unknown.
+ */
+export const updateFormItemSupplyCost = mutation({
+	args: {
+		formId: v.id('preorderForms'),
+		productId: v.id('products'),
+		supplyCost: v.union(v.number(), v.null()),
+	},
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		const identity = await ctx.auth.getUserIdentity();
+		if (!identity) {
+			throw new Error('Not authenticated');
+		}
+
+		if (args.supplyCost !== null) {
+			requireFiniteNumber(args.supplyCost, 'Supply cost');
+			if (args.supplyCost < 0) {
+				throw new Error('Supply cost must be non-negative');
+			}
+		}
+
+		const form = await ctx.db.get(args.formId);
+		if (!form) {
+			throw new Error('Preorder form not found');
+		}
+
+		const item = await ctx.db
+			.query('preorderFormItems')
+			.withIndex('by_formId_and_productId', (q) =>
+				q.eq('formId', args.formId).eq('productId', args.productId),
+			)
+			.first();
+		if (!item) {
+			throw new Error('This product is not on the preorder form');
+		}
+
+		const now = Date.now();
+		await ctx.db.patch(item._id, {
+			supplyCost: args.supplyCost === null ? undefined : args.supplyCost,
+		});
+		await ctx.db.patch(args.formId, { updatedAt: now });
+		return null;
+	},
+});
+
 /** Turn the public link on or off without deleting collected submissions. */
 export const setActive = mutation({
 	args: {
