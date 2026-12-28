@@ -175,8 +175,8 @@ Dev operator login works independently of Google and is the recommended local pa
   modal is open, POS when no confirmation is open, sales when no revert is open, forms
   when no builder/removal is open).
 - Checkout and preorder mutations are always validated on Convex. The native cart keeps
-  prices in integer cents and the checkout call re-prices against fresh product documents
-  immediately before the mutation when an expected total is supplied.
+  prices in integer cents, re-prices against fresh product documents before checkout, and
+  sends the confirmed expected total; Convex rejects a mismatch atomically before writing.
 - Shared Onigiri pricing: an empty regular price is rejected (never silently defaulted),
   and saving an Onigiri product is blocked if shared pricing could not be loaded.
 - CSV exports are written with UTF-8 BOM to the user’s Downloads folder (falling back to
@@ -332,11 +332,6 @@ until signing keys/hosting are available:
   filter toggles, tags/badges, checkboxes, and notifications. Ledger cards/tickets,
   stat cards, empty states, banners, and modal overlays remain custom-drawn; Kit
   dialogs/selects/date pickers/tables are still follow-ups.
-- **POS expected-total race:** the client re-prices immediately before calling
-  `transactions:checkout`, but the shared backend mutation has no expected-total
-  precondition, so a concurrent price or stock change between that re-price and the
-  mutation can still commit at the server-computed total. Closing this last gap requires a
-  backend change (out of scope for the native rewrite).
 - **Checkout retry recovery is in-session:** idempotency tokens are kept in memory per cart
   signature across unconfirmed and rejected attempts, and removed only when that cart is
   confirmed. Unconfirmed carts stay listed with a **Restore cart** action so they can be

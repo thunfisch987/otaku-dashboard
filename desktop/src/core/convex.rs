@@ -811,9 +811,9 @@ impl ConvexClient {
         price_cart(&products, &merged, is_helper)
     }
 
-    /// Commits a sale. When `expected_total_cents` is provided, the cart is
-    /// re-priced from fresh products immediately before the mutation and a
-    /// mismatch is rejected without recording anything.
+    /// Commits a sale at the confirmed total. The cart is re-priced from fresh
+    /// products before the mutation, and `expectedTotal` is also sent so Convex
+    /// rejects a concurrent price change atomically before writing anything.
     pub fn checkout_sale(
         &self,
         checkout_id: &str,
@@ -825,21 +825,26 @@ impl ConvexClient {
         if checkout_id.is_empty() || checkout_id.len() > 120 {
             return Err(CoreError::precondition("Checkout identifier is required."));
         }
-        let merged = merge_cart(items).map_err(CoreError::into_precondition)?;
-        if let Some(expected) = expected_total_cents {
-            let ids: Vec<String> = merged.iter().map(|(id, _)| id.clone()).collect();
-            let products = self
-                .fetch_products_by_ids(&ids)
-                .map_err(CoreError::into_precondition)?;
-            let quote =
-                price_cart(&products, &merged, is_helper).map_err(CoreError::into_precondition)?;
-            if quote.total_cents != expected {
-                return Err(CoreError::precondition(format!(
-                    "Prices changed while you were confirming (confirmed {} but the current total is {}). Nothing was recorded — review the updated cart and confirm again.",
-                    eur(expected),
-                    eur(quote.total_cents)
-                )));
+        let expected_total_cents = match expected_total_cents {
+            Some(total) if total >= 0 => total,
+            Some(_) => {
+                return Err(CoreError::rejected("Expected total must be non-negative."));
             }
+            None => return Err(CoreError::rejected("Expected total is required.")),
+        };
+        let merged = merge_cart(items).map_err(CoreError::into_precondition)?;
+        let ids: Vec<String> = merged.iter().map(|(id, _)| id.clone()).collect();
+        let products = self
+            .fetch_products_by_ids(&ids)
+            .map_err(CoreError::into_precondition)?;
+        let quote =
+            price_cart(&products, &merged, is_helper).map_err(CoreError::into_precondition)?;
+        if quote.total_cents != expected_total_cents {
+            return Err(CoreError::precondition(format!(
+                "Prices changed while you were confirming (confirmed {} but the current total is {}). Nothing was recorded — review the updated cart and confirm again.",
+                eur(expected_total_cents),
+                eur(quote.total_cents)
+            )));
         }
         let payload_items: Vec<Value> = merged
             .iter()
@@ -850,6 +855,7 @@ impl ConvexClient {
             json!({
                 "checkoutId": checkout_id,
                 "isHelper": is_helper,
+                "expectedTotal": expected_total_cents as f64 / 100.0,
                 "items": payload_items,
             }),
         )
@@ -1168,6 +1174,152 @@ mod tests {
             }
             drop(busy_v6);
         }
+    }
+
+    #[test]
+    fn checkout_sale_sends_confirmed_total_to_convex_mutation() {
+        let mock = TcpListener::bind("127.0.0.1:0").expect("mock listener");
+        mock.set_nonblocking(true).expect("mock nonblocking");
+        let mock_url = format!("http://{}", mock.local_addr().expect("mock addr"));
+        let captured_checkout: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
+        let captured_for_server = captured_checkout.clone();
+
+        let server = thread::spawn(move || -> Result<(), String> {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            for index in 0..5 {
+                let stream = loop {
+                    if Instant::now() >= deadline {
+                        return Err(format!("mock timed out after {index} requests"));
+                    }
+                    match mock.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => return Err(format!("mock accept failed: {error}")),
+                    }
+                };
+                let mut stream = stream;
+                let request = read_test_request(&mut stream)?;
+                match index {
+                    0 => {
+                        if request.method != "POST" || request.path != "/api/auth/sign-in/email" {
+                            return Err(format!("unexpected sign-in request: {request:?}"));
+                        }
+                        write_test_response(
+                            &mut stream,
+                            200,
+                            &[(
+                                "Set-Cookie",
+                                "better-auth.session_token=test-session; Path=/; HttpOnly; SameSite=Lax",
+                            )],
+                            "{}",
+                        )?;
+                    }
+                    1 => {
+                        if request.method != "GET" || request.path != "/api/auth/convex/token" {
+                            return Err(format!("unexpected token request: {request:?}"));
+                        }
+                        write_test_response(&mut stream, 200, &[], r#"{"token":"test-jwt"}"#)?;
+                    }
+                    2 => {
+                        if request.method != "POST" || request.path != "/api/query" {
+                            return Err(format!("unexpected user request: {request:?}"));
+                        }
+                        let body: Value = serde_json::from_str(&request.body)
+                            .map_err(|e| format!("bad user body: {e}"))?;
+                        if body.get("path").and_then(Value::as_str) != Some("auth:getCurrentUser") {
+                            return Err("unexpected user path".to_string());
+                        }
+                        write_test_response(
+                            &mut stream,
+                            200,
+                            &[],
+                            r#"{"status":"success","value":{"name":"Operator","email":"op@example.test","banned":false}}"#,
+                        )?;
+                    }
+                    3 => {
+                        if request.method != "POST" || request.path != "/api/query" {
+                            return Err(format!("unexpected product request: {request:?}"));
+                        }
+                        let body: Value = serde_json::from_str(&request.body)
+                            .map_err(|e| format!("bad product body: {e}"))?;
+                        if body.get("path").and_then(Value::as_str) != Some("products:byIds") {
+                            return Err("unexpected product path".to_string());
+                        }
+                        write_test_response(
+                            &mut stream,
+                            200,
+                            &[],
+                            r#"{"status":"success","value":[{"_id":"p1","productname":"Yakisoba","price":2.5,"category":"food","supplier":"Otaku","amount":5,"updatedAt":0}]}"#,
+                        )?;
+                    }
+                    4 => {
+                        if request.method != "POST" || request.path != "/api/mutation" {
+                            return Err(format!("unexpected checkout request: {request:?}"));
+                        }
+                        let body: Value = serde_json::from_str(&request.body)
+                            .map_err(|e| format!("bad checkout body: {e}"))?;
+                        *captured_for_server.lock().expect("capture lock") = Some(body);
+                        write_test_response(
+                            &mut stream,
+                            200,
+                            &[],
+                            r#"{"status":"error","errorMessage":"Prices changed while you were confirming checkout"}"#,
+                        )?;
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            Ok(())
+        });
+
+        let config_dir = TempDirGuard::new();
+        let config = Config {
+            convex_url: mock_url.clone(),
+            convex_site_url: mock_url.clone(),
+            auth_origin: "http://localhost:3001".to_string(),
+            native_auth_callback_url: "http://127.0.0.1:0/native/callback".to_string(),
+            preorder_public_url: mock_url,
+            dev_tools_enabled: true,
+            dev_auth_email: Some("op@example.test".to_string()),
+            dev_auth_password: Some("secret".to_string()),
+            config_dir: config_dir.path().to_path_buf(),
+        };
+        let client = ConvexClient::new(config).expect("client");
+        client.dev_sign_in().expect("dev sign-in");
+        let items = [CheckoutLine {
+            product_id: "p1".to_string(),
+            quantity: 2,
+        }];
+        let error = client
+            .checkout_sale("checkout-1", false, &items, Some(500))
+            .expect_err("server rejection");
+        assert!(error.is_rejected(), "{error:?}");
+        assert!(
+            error
+                .message
+                .contains("Prices changed while you were confirming checkout"),
+            "{}",
+            error.message
+        );
+        server
+            .join()
+            .expect("mock thread panicked")
+            .expect("mock server failed");
+        let body = captured_checkout
+            .lock()
+            .expect("capture lock")
+            .take()
+            .expect("checkout body missing");
+        assert_eq!(body["path"], "transactions:checkout");
+        assert_eq!(body["args"]["checkoutId"], "checkout-1");
+        assert_eq!(body["args"]["isHelper"], false);
+        assert_eq!(body["args"]["expectedTotal"], json!(5.0));
+        assert_eq!(
+            body["args"]["items"],
+            json!([{ "productId": "p1", "quantity": 2 }])
+        );
     }
 
     #[test]

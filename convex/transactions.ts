@@ -11,6 +11,7 @@ export const checkout = mutation({
 	args: {
 		checkoutId: v.string(),
 		isHelper: v.optional(v.boolean()),
+		expectedTotal: v.number(),
 		items: v.array(
 			v.object({
 				productId: v.id('products'),
@@ -30,6 +31,11 @@ export const checkout = mutation({
 		}
 		if (!args.checkoutId.trim()) {
 			throw new Error('Checkout identifier is required');
+		}
+		if (!Number.isFinite(args.expectedTotal) || args.expectedTotal < 0) {
+			throw new Error(
+				'Expected total must be a finite non-negative number',
+			);
 		}
 		if (args.items.length === 0 || args.items.length > 100) {
 			throw new Error(
@@ -113,6 +119,14 @@ export const checkout = mutation({
 		}
 
 		const total = totalCents / 100;
+		const expectedCents = Math.round(args.expectedTotal * 100);
+		if (expectedCents !== totalCents) {
+			const confirmed = (expectedCents / 100).toFixed(2);
+			const current = (totalCents / 100).toFixed(2);
+			throw new Error(
+				`Prices changed while you were confirming checkout (confirmed €${confirmed}, current total €${current}). Nothing was recorded — review the updated cart and confirm again.`,
+			);
+		}
 		const timestamp = Date.now();
 		const saleId = await ctx.db.insert('sales', {
 			checkoutId: args.checkoutId,

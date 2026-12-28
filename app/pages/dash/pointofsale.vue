@@ -627,12 +627,15 @@ watch(
 	},
 	{ immediate: true },
 );
-const cartTotal = computed(() =>
+const cartTotalCents = computed(() =>
 	cartItems.value.reduce(
-		(total, item) => total + effectivePrice(item.product) * item.quantity,
+		(total, item) =>
+			total +
+			Math.round(effectivePrice(item.product) * 100) * item.quantity,
 		0,
 	),
 );
+const cartTotal = computed(() => cartTotalCents.value / 100);
 const hasStockShortfall = computed(() =>
 	cartItems.value.some((item) => item.quantity > item.product.amount),
 );
@@ -1049,6 +1052,7 @@ async function completeCheckout() {
 		const result = await checkout({
 			checkoutId: token.checkoutId,
 			isHelper: isHelperCheckout.value,
+			expectedTotal: cartTotal.value,
 			items: cartItems.value.map(({ product, quantity }) => ({
 				productId: product._id as Id<'products'>,
 				quantity,
