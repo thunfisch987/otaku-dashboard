@@ -2748,6 +2748,7 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                                 BtnSize::Md,
                                 cx,
                             )
+                            .disabled(busy)
                             .when(busy, |d| d.opacity(0.55))
                             .on_click(cx.listener(AppRoot::inv_confirm_delete)),
                         ),
@@ -2842,6 +2843,7 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                                 BtnSize::Md,
                                 cx,
                             )
+                            .disabled(busy)
                             .when(busy, |d| d.opacity(0.55))
                             .on_click(cx.listener(AppRoot::inv_confirm_bulk_delete)),
                         ),

@@ -796,6 +796,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                             BtnSize::Md,
                             cx,
                         )
+                        .disabled(reverting)
                         .when(reverting, |d| d.opacity(0.55))
                         .on_click(cx.listener(AppRoot::sales_confirm_revert)),
                     ),

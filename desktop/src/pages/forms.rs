@@ -1399,13 +1399,13 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
         .items_start()
         .gap(px(12.))
         .w_full();
+    let action_busy = this.forms.action_busy_form.is_some();
     for form in &forms {
         let (status, class) = status_of(form, now);
         let form_id_toggle = form.id.clone();
         let form_id_toggle2 = form.id.clone();
         let form_for_copy = form.clone();
         let form_for_select = form.id.clone();
-        let busy = this.forms.action_busy_form.as_deref() == Some(form.id.as_str());
         let is_active = form.is_active;
         let can_enable = form.close_at.is_none_or(|close_at| close_at > now as f64);
         let toggle_control: AnyElement = if !is_active && !can_enable {
@@ -1427,7 +1427,8 @@ fn render_forms_list(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElemen
                 )
             };
             toggle_button
-                .when(busy, |d| d.opacity(0.45))
+                .disabled(action_busy)
+                .when(action_busy, |d| d.opacity(0.45))
                 .on_click(cx.listener(move |this, ev, window, cx| {
                     this.forms_toggle_clicked(form_id_toggle2.clone(), !is_active, ev, window, cx)
                 }))
@@ -1585,6 +1586,7 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
             )
         };
         toggle_button
+            .disabled(action_busy)
             .when(action_busy, |d| d.opacity(0.45))
             .on_click(cx.listener(move |this, ev, window, cx| {
                 this.forms_toggle_clicked(form_id_toggle.clone(), !is_active, ev, window, cx)
