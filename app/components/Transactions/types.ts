@@ -11,6 +11,6 @@ export type SaleWithItems = {
 	timestamp: number;
 	operatorName: string;
 	total: number;
-	isHelper?: boolean;
+	isHelper: boolean;
 	items: SaleItem[];
 };

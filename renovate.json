@@ -1,7 +1,9 @@
 {
 	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
-	"extends": ["config:best-practices", ":automergeAll"],
-	"automergeType": "branch",
+	"extends": ["config:best-practices"],
+	"automerge": false,
+	"automergeType": "pr",
+	"platformAutomerge": false,
 	"timezone": "Europe/Berlin",
 	"schedule": ["before 6am on monday"],
 	"prConcurrentLimit": 5,
@@ -14,15 +16,22 @@
 	},
 	"packageRules": [
 		{
-			"description": "Group non-major updates into one PR to reduce notification noise.",
+			"description": "Group non-major updates into one PR to reduce notification noise; automerge only after PR checks pass.",
 			"matchUpdateTypes": ["minor", "patch", "pin", "digest"],
-			"groupName": "non-major dependencies"
+			"groupName": "non-major dependencies",
+			"automerge": true
 		},
 		{
-			"description": "Group native desktop Rust non-major updates separately.",
+			"description": "Group native desktop Rust non-major updates separately and automerge after checks.",
 			"matchManagers": ["cargo"],
 			"matchUpdateTypes": ["minor", "patch", "pin", "digest"],
-			"groupName": "rust dependencies"
+			"groupName": "rust dependencies",
+			"automerge": true
+		},
+		{
+			"description": "Keep weekly lockfile maintenance automerging, but only after PR checks pass.",
+			"matchUpdateTypes": ["lockFileMaintenance"],
+			"automerge": true
 		},
 		{
 			"description": "@convex-dev/better-auth 0.13.1 peers better-auth >=1.7.25 <1.8.0. Stay on 1.7 until 1.8 is supported.",

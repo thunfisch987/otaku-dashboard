@@ -55,20 +55,17 @@ const applicationTables = {
 		operatorName: v.string(),
 		timestamp: v.number(),
 		total: v.number(),
-		// Optional so legacy sales remain readable. New sales always record it.
-		isHelper: v.optional(v.boolean()),
+		isHelper: v.boolean(),
 		// Bounded snapshot for list views; saleItems remains the source for
-		// product history and reverts. Older sales fall back to that child table.
-		itemsSnapshot: v.optional(
-			v.array(
-				v.object({
-					productsId: v.id('products'),
-					productName: v.string(),
-					unitPrice: v.number(),
-					quantity: v.number(),
-					lineTotal: v.number(),
-				}),
-			),
+		// product history and reverts.
+		itemsSnapshot: v.array(
+			v.object({
+				productsId: v.id('products'),
+				productName: v.string(),
+				unitPrice: v.number(),
+				quantity: v.number(),
+				lineTotal: v.number(),
+			}),
 		),
 	})
 		.index('by_checkoutId', ['checkoutId'])
@@ -106,27 +103,24 @@ const applicationTables = {
 		supplyCost: v.optional(v.number()),
 	})
 		.index('by_formId', ['formId'])
-		.index('by_formId_and_productId', ['formId', 'productId']),
+		.index('by_formId_and_productId', ['formId', 'productId'])
+		.index('by_productId', ['productId']),
 
 	preorderSubmissions: defineTable({
 		formId: v.id('preorderForms'),
-		// Optional to keep any submissions from before idempotency was added readable.
-		submissionToken: v.optional(v.string()),
+		submissionToken: v.string(),
 		firstName: v.string(),
 		lastName: v.string(),
 		isHelper: v.boolean(),
 		confirmed: v.boolean(),
 		// Bounded read snapshot for submission lists. preorderSubmissionItems
-		// remains authoritative for removal/totals; older submissions fall back
-		// to that child table.
-		itemsSnapshot: v.optional(
-			v.array(
-				v.object({
-					_id: v.id('preorderSubmissionItems'),
-					productName: v.string(),
-					quantity: v.number(),
-				}),
-			),
+		// remains authoritative for removal/totals.
+		itemsSnapshot: v.array(
+			v.object({
+				_id: v.id('preorderSubmissionItems'),
+				productName: v.string(),
+				quantity: v.number(),
+			}),
 		),
 	})
 		.index('by_formId', ['formId'])
@@ -140,10 +134,10 @@ const applicationTables = {
 	}).index('by_formId', ['formId']),
 
 	// Coarse abuse throttling for the unauthenticated submit endpoint: one
-	// sliding-reset window counter per (form, client identifier). Client
-	// identifiers come from the browser and are spoofable, so this only raises
-	// the bar against accidental loops or casual burning of the overall
-	// submission cap; the operator removal mutation remains the recovery path.
+	// sliding-reset window counter per (form, network key). `clientId` is a
+	// server-derived hash of the trusted request IP from Convex request
+	// metadata, never a caller-supplied value, so callers cannot switch
+	// buckets. The operator removal mutation remains the recovery path.
 	preorderFormSubmissionWindows: defineTable({
 		formId: v.id('preorderForms'),
 		clientId: v.string(),

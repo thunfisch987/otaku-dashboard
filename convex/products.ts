@@ -5,10 +5,64 @@ import {
 	paginationResultValidator,
 } from 'convex/server';
 import { v } from 'convex/values';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import schema, { productCategoryValidator } from './schema';
 
 type ProductContext = QueryCtx | MutationCtx;
+
+const MAX_REPORTED_PREORDER_FORMS = 10;
+
+type PreorderFormUsage = {
+	used: boolean;
+	names: string[];
+	truncated: boolean;
+};
+
+async function findPreorderFormsUsingProduct(
+	ctx: MutationCtx,
+	productId: Id<'products'>,
+): Promise<PreorderFormUsage> {
+	const items = await ctx.db
+		.query('preorderFormItems')
+		.withIndex('by_productId', (q) => q.eq('productId', productId))
+		.take(MAX_REPORTED_PREORDER_FORMS + 1);
+	if (items.length === 0) {
+		return { used: false, names: [], truncated: false };
+	}
+	const truncated = items.length > MAX_REPORTED_PREORDER_FORMS;
+	const formIds = [
+		...new Set(
+			items
+				.slice(0, MAX_REPORTED_PREORDER_FORMS)
+				.map((item) => item.formId),
+		),
+	];
+	const forms = await Promise.all(
+		formIds.map((formId) => ctx.db.get(formId)),
+	);
+	return {
+		used: true,
+		names: forms.flatMap((form) => (form ? [form.name] : [])),
+		truncated,
+	};
+}
+
+function preorderUsageError(
+	productName: string,
+	usage: PreorderFormUsage,
+	bulk: boolean,
+): string {
+	const nameList = usage.truncated
+		? [...usage.names, 'and more'].join(', ')
+		: usage.names.join(', ');
+	const formList = nameList ? ` (${nameList})` : '';
+	const scope = bulk ? ' No selected products were deleted.' : '';
+	return (
+		`${productName} is used on preorder forms${formList} and cannot ` +
+		`be deleted.${scope} Keep it in inventory so existing preorder ` +
+		'forms and preparation totals stay valid.'
+	);
+}
 
 function requireFiniteNumberArg(value: number) {
 	if (!Number.isFinite(value)) {
@@ -18,13 +72,10 @@ function requireFiniteNumberArg(value: number) {
 }
 
 async function readOnigiriPricing(ctx: ProductContext) {
-	// .first() instead of .unique(): a stray duplicate pricing row (from an
-	// import, migration or manual repair) must not break every read. The
-	// update mutation removes duplicates, so the row it returns is kept.
 	return await ctx.db
 		.query('productCategoryPricing')
 		.withIndex('by_category', (q) => q.eq('category', 'onigiri'))
-		.first();
+		.unique();
 }
 
 function applyOnigiriPricing<
@@ -227,17 +278,7 @@ export const updateOnigiriPricing = mutation({
 			);
 		}
 
-		// A duplicate pricing row would make .unique() reads throw.
-		// .first() keeps reads working; saving removes the extra rows so the
-		// table self-heals towards one canonical row.
-		const pricingRows = await ctx.db
-			.query('productCategoryPricing')
-			.withIndex('by_category', (q) => q.eq('category', 'onigiri'))
-			.take(100);
-		const pricing = pricingRows[0] ?? null;
-		for (const duplicate of pricingRows.slice(1)) {
-			await ctx.db.delete(duplicate._id);
-		}
+		const pricing = await readOnigiriPricing(ctx);
 		const updatedAt = Date.now();
 		if (pricing) {
 			await ctx.db.patch(pricing._id, {
@@ -309,15 +350,6 @@ export const create = mutation({
 		if (category === 'onigiri') {
 			onigiriPricing = await readOnigiriPricing(ctx);
 			if (onigiriPricing) {
-				if (onigiriPricing.price <= 0) {
-					// A corrupt or legacy zero-price row would zero every
-					// onigiri product at POS.
-					throw new Error(
-						'The shared Onigiri regular price is not above 0. ' +
-							'Fix the Shared Onigiri prices in Inventory ' +
-							'before creating an Onigiri product.',
-					);
-				}
 				// Shared pricing wins for the regular price; conflicting
 				// helper-price input is rejected, never applied globally or
 				// silently discarded.
@@ -382,6 +414,9 @@ export const update = mutation({
 		category: v.optional(productCategoryValidator),
 		supplier: v.optional(v.union(v.literal('HDJ'), v.literal('Otaku'))),
 		amount: v.optional(v.number()),
+		// Current stock the caller reviewed before changing `amount`. Rejects a
+		// stale absolute overwrite (for example, after a sale or another edit).
+		expectedAmount: v.optional(v.number()),
 	},
 	returns: v.null(),
 	handler: async (ctx, args) => {
@@ -390,7 +425,7 @@ export const update = mutation({
 			throw new Error('Not authenticated!');
 		}
 
-		const { id, ...updates } = args;
+		const { id, expectedAmount, ...updates } = args;
 		const existingProduct = await ctx.db.get(id);
 		if (!existingProduct) {
 			throw new Error('Product not found');
@@ -424,6 +459,30 @@ export const update = mutation({
 		) {
 			throw new Error('Amount must be a non-negative integer');
 		}
+		if (
+			expectedAmount !== undefined &&
+			(!Number.isInteger(expectedAmount) || expectedAmount < 0)
+		) {
+			throw new Error('Expected amount must be a non-negative integer');
+		}
+		if (updates.amount !== undefined && expectedAmount === undefined) {
+			throw new Error(
+				'Stock changes require the current stock quantity ' +
+					'(expectedAmount) so concurrent sales or edits are not ' +
+					'overwritten. Nothing was saved.',
+			);
+		}
+		if (
+			expectedAmount !== undefined &&
+			existingProduct.amount !== expectedAmount
+		) {
+			throw new Error(
+				`${existingProduct.productname} stock changed from ` +
+					`${expectedAmount} to ${existingProduct.amount} while ` +
+					`you were editing. Nothing was saved; review the current ` +
+					`stock and try again.`,
+			);
+		}
 
 		const existingPricing =
 			existingProduct.category === 'onigiri'
@@ -451,15 +510,6 @@ export const update = mutation({
 					? existingPricing
 					: await readOnigiriPricing(ctx);
 			if (onigiriPricing) {
-				if (onigiriPricing.price <= 0) {
-					// A corrupt or legacy zero-price row would zero every
-					// onigiri product at POS.
-					throw new Error(
-						'The shared Onigiri regular price is not above 0. ' +
-							'Fix the Shared Onigiri prices in Inventory ' +
-							'before changing an Onigiri product.',
-					);
-				}
 				// Shared pricing wins for the regular price; conflicting
 				// helper-price input is rejected, never applied globally or
 				// silently discarded.
@@ -559,6 +609,12 @@ export const remove = mutation({
 				`${product.productname} has sale history and cannot be deleted. Keep it in inventory so related sales can be reverted.`,
 			);
 		}
+		const preorderUsage = await findPreorderFormsUsingProduct(ctx, args.id);
+		if (preorderUsage.used) {
+			throw new Error(
+				preorderUsageError(product.productname, preorderUsage, false),
+			);
+		}
 		await ctx.db.delete(args.id);
 		return null;
 	},
@@ -592,6 +648,17 @@ export const removeMany = mutation({
 			if (!product || !saleItem) continue;
 			throw new Error(
 				`${product.productname} has sale history and cannot be deleted. No selected products were deleted. Keep it in inventory so related sales can be reverted.`,
+			);
+		}
+		for (const product of products) {
+			if (!product) continue;
+			const preorderUsage = await findPreorderFormsUsingProduct(
+				ctx,
+				product._id,
+			);
+			if (!preorderUsage.used) continue;
+			throw new Error(
+				preorderUsageError(product.productname, preorderUsage, true),
 			);
 		}
 		await Promise.all(args.ids.map((id) => ctx.db.delete(id)));

@@ -57,10 +57,18 @@ export function isProductionSiteUrl(): boolean {
 
 /**
  * Dev-only tooling (email/password login for a seeded operator, demo seed
- * commands). Requires an explicit opt-in and a non-production site URL.
+ * commands). Requires an explicit opt-in, an explicit site URL to check, and
+ * a non-production host; a missing SITE_URL must not fail open.
  */
 export function isDevToolsEnabled(): boolean {
-	return process.env.ENABLE_DEV_TOOLS === 'true' && !isProductionSiteUrl();
+	const hasExplicitSiteUrl = Boolean(
+		process.env.NUXT_PUBLIC_SITE_URL || process.env.SITE_URL,
+	);
+	return (
+		process.env.ENABLE_DEV_TOOLS === 'true' &&
+		hasExplicitSiteUrl &&
+		!isProductionSiteUrl()
+	);
 }
 
 export function getDevAuthEmail(): string {

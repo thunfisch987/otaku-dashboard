@@ -247,6 +247,45 @@ test('uses helperPrice for helper checkout and regular price when absent', async
 	expect(regular.total).toBe(8);
 });
 
+test('lists a day of sales from the stored items snapshot', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedProduct(t, {
+		productname: 'Snack',
+		category: 'snacks',
+		price: 2.5,
+		amount: 5,
+	});
+	const asOperator = t.withIdentity(operator);
+	const before = Date.now();
+	const result = await asOperator.mutation(api.transactions.checkout, {
+		checkoutId: 'day-sale',
+		isHelper: true,
+		items: [{ productId, quantity: 2 }],
+	});
+	const after = Date.now();
+
+	const page = await asOperator.query(api.transactions.listSalesForDay, {
+		dayStart: before,
+		dayEnd: after + 1000,
+		paginationOpts: { numItems: 10, cursor: null },
+	});
+	expect(page.page).toHaveLength(1);
+	expect(page.page[0]).toMatchObject({
+		_id: result.saleId,
+		isHelper: true,
+		total: 5,
+		items: [
+			{
+				productsId: productId,
+				productName: 'Snack',
+				unitPrice: 2.5,
+				quantity: 2,
+				lineTotal: 5,
+			},
+		],
+	});
+});
+
 test('refuses checkout and revertSale when unauthenticated', async () => {
 	const t = convexTest(schema, modules);
 	const productId = await seedProduct(t, { amount: 5 });
@@ -308,11 +347,21 @@ test('revertSale restores stock and deletes the sale with its line items', async
 		await t.run((ctx) => ctx.db.query('saleItems').collect()),
 	).toHaveLength(0);
 
+	// Retrying after a lost response must succeed without restoring stock
+	// again or recreating records.
 	await expect(
 		asOperator.mutation(api.transactions.revertSale, {
 			saleId: sale.saleId,
 		}),
-	).rejects.toThrow('Sale no longer exists');
+	).resolves.toBeNull();
+	expect((await t.run((ctx) => ctx.db.get(firstId)))?.amount).toBe(5);
+	expect((await t.run((ctx) => ctx.db.get(secondId)))?.amount).toBe(4);
+	expect(await t.run((ctx) => ctx.db.query('sales').collect())).toHaveLength(
+		0,
+	);
+	expect(
+		await t.run((ctx) => ctx.db.query('saleItems').collect()),
+	).toHaveLength(0);
 });
 
 test('rejects invalid quantities and empty carts without recording anything', async () => {

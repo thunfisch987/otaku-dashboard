@@ -72,7 +72,14 @@ pub fn sales_csv(sales: &[Sale]) -> String {
             None => "",
         };
         let sale_total = eur(sale.total_cents());
-        for item in &sale.items {
+        for (index, item) in sale.items.iter().enumerate() {
+            // The sale total belongs to the sale, not each product line, so it is
+            // written once on the first row to keep column sums accurate.
+            let row_sale_total = if index == 0 {
+                sale_total.clone()
+            } else {
+                String::new()
+            };
             lines.push(csv_row(&[
                 time.clone(),
                 sale.id.clone(),
@@ -82,7 +89,7 @@ pub fn sales_csv(sales: &[Sale]) -> String {
                 item.quantity.to_string(),
                 eur(item.unit_cents()),
                 eur(item.total_cents()),
-                sale_total.clone(),
+                row_sale_total,
             ]));
         }
     }
@@ -103,7 +110,7 @@ impl AppRoot {
         cx.notify();
         let day = self.sales.day.clone();
         let client = self.client.clone();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || -> CoreResult<Vec<Sale>> {
                 let date = parse_day(&day).map_err(CoreError::rejected)?;
@@ -141,6 +148,9 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sales.reverting {
+            return;
+        }
         let raw = self.sales.day_input.read(cx).value();
         match parse_day(&raw) {
             Ok(date) => {
@@ -157,6 +167,9 @@ impl AppRoot {
     }
 
     fn sales_set_day(&mut self, day: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sales.reverting {
+            return;
+        }
         self.sales.day = day.clone();
         self.sales.sales.clear();
         self.sales.loaded_once = false;
@@ -205,6 +218,9 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sales.reverting {
+            return;
+        }
         self.load_sales(cx, false);
     }
 
@@ -265,6 +281,9 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.sales.reverting || self.sales.pending_revert.is_some() {
+            return;
+        }
         self.sales.pending_revert = Some(sale);
         self.sales.revert_error = None;
         self.sales.reverting = false;
@@ -278,6 +297,11 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         if self.sales.reverting {
+            self.notify(
+                "Wait for the revert to finish before closing.",
+                NoticeKind::Warning,
+                cx,
+            );
             return;
         }
         self.sales.pending_revert = None;
@@ -302,20 +326,28 @@ impl AppRoot {
         cx.notify();
         let client = self.client.clone();
         let sale_id = sale.id.clone();
-        Self::spawn_task(
+        let request_sale_id = sale_id.clone();
+        self.spawn_session_task(
             cx,
             move || {
                 client.mutate::<serde_json::Value>(
                     "transactions:revertSale",
-                    json!({ "saleId": sale_id }),
+                    json!({ "saleId": request_sale_id }),
                 )
             },
-            |this, result, cx| {
+            move |this, result, cx| {
                 this.sales.reverting = false;
                 match result {
                     Ok(_) => {
-                        this.sales.pending_revert = None;
-                        this.sales.revert_error = None;
+                        if this
+                            .sales
+                            .pending_revert
+                            .as_ref()
+                            .is_some_and(|pending| pending.id == sale_id)
+                        {
+                            this.sales.pending_revert = None;
+                            this.sales.revert_error = None;
+                        }
                         this.notify(
                             "Sale reverted. Its items were removed and the stock was restored to inventory.",
                             NoticeKind::Success,
@@ -326,8 +358,19 @@ impl AppRoot {
                     Err(error) => {
                         if error.is_auth() {
                             this.on_auth_expired(cx);
-                        } else {
+                        } else if this
+                            .sales
+                            .pending_revert
+                            .as_ref()
+                            .is_some_and(|pending| pending.id == sale_id)
+                        {
                             this.sales.revert_error = Some(error.message);
+                        } else {
+                            this.notify(
+                                format!("Could not revert sale {sale_id}: {}", error.message),
+                                NoticeKind::Error,
+                                cx,
+                            );
                         }
                     }
                 }
@@ -655,6 +698,9 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
             .join(", ");
         let mut modal = ticket()
             .w(px(600.))
+            .max_h_full()
+            .h_auto()
+            .overflow_y_scrollbar()
             .p(px(24.))
             .gap(px(14.))
             .child(
@@ -686,6 +732,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                     )
                     .child(
                         button("sales-revert-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                            .when(reverting, |d| d.opacity(0.45))
                             .on_click(cx.listener(AppRoot::sales_cancel_revert)),
                     ),
             );
@@ -721,21 +768,69 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                         .on_click(cx.listener(AppRoot::sales_confirm_revert)),
                     ),
             );
-        let root = div().relative().size_full().child(page).child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(overlay())
-                .child(modal),
-        );
+        let root = div()
+            .relative()
+            .size_full()
+            .child(page)
+            .child(modal_overlay(modal));
         return root.into_any_element();
     }
 
     let _ = (cents_from_amount(0.0), fmt_csv_datetime(0));
     div().relative().size_full().child(page).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::models::SaleItem;
+
+    #[test]
+    fn sales_csv_puts_sale_total_only_on_first_item_row() {
+        let sales = vec![
+            Sale {
+                id: "sale1".to_string(),
+                operator_name: "Aiko".to_string(),
+                timestamp: 1_797_678_000_000.0,
+                total: 6.5,
+                is_helper: Some(true),
+                items: vec![
+                    SaleItem {
+                        product_name: "Onigiri".to_string(),
+                        unit_price: 3.0,
+                        quantity: 1,
+                        line_total: 3.0,
+                    },
+                    SaleItem {
+                        product_name: "Ramune".to_string(),
+                        unit_price: 3.5,
+                        quantity: 1,
+                        line_total: 3.5,
+                    },
+                ],
+            },
+            Sale {
+                id: "sale2".to_string(),
+                operator_name: "Ben".to_string(),
+                timestamp: 1_797_678_000_000.0,
+                total: 5.5,
+                is_helper: None,
+                items: vec![SaleItem {
+                    product_name: "Onigiri".to_string(),
+                    unit_price: 5.5,
+                    quantity: 1,
+                    line_total: 5.5,
+                }],
+            },
+        ];
+        let csv = sales_csv(&sales);
+        let expected = [
+            "\"Time\",\"Sale ID\",\"Operator\",\"Helper\",\"Product\",\"Quantity\",\"Unit price\",\"Line total\",\"Sale total\"",
+            "\"12:00\",\"sale1\",\"Aiko\",\"Yes\",\"Onigiri\",\"1\",\"3,00 €\",\"3,00 €\",\"6,50 €\"",
+            "\"12:00\",\"sale1\",\"Aiko\",\"Yes\",\"Ramune\",\"1\",\"3,50 €\",\"3,50 €\",\"\"",
+            "\"12:00\",\"sale2\",\"Ben\",\"\",\"Onigiri\",\"1\",\"5,50 €\",\"5,50 €\",\"5,50 €\"",
+        ]
+        .join("\r\n");
+        assert_eq!(csv, expected);
+    }
 }
