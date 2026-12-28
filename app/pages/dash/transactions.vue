@@ -156,6 +156,11 @@ import type { TableColumn } from '@nuxt/ui';
 import { h } from 'vue';
 import type { Id } from '~~/convex/_generated/dataModel';
 import type { SaleWithItems } from '~/components/Transactions/types';
+import {
+	businessDateKey,
+	businessDayRange,
+	formatBusinessTime,
+} from '~/utils/businessTime';
 import { formatCurrency } from '~/utils/currency';
 import {
 	buildSalesCsv,
@@ -167,29 +172,8 @@ import {
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
 	useAppConvexAuth();
-const selectedDay = ref(formatDateInput(new Date()));
-const dayRange = computed(() => {
-	const [year, month, day] = selectedDay.value.split('-').map(Number);
-	if (
-		!selectedDay.value ||
-		year === undefined ||
-		month === undefined ||
-		day === undefined
-	) {
-		return null;
-	}
-	const start = new Date(year, month - 1, day);
-	const end = new Date(year, month - 1, day + 1);
-	if (
-		!Number.isFinite(start.getTime()) ||
-		start.getFullYear() !== year ||
-		start.getMonth() !== month - 1 ||
-		start.getDate() !== day
-	) {
-		return null;
-	}
-	return { dayStart: start.getTime(), dayEnd: end.getTime() };
-});
+const selectedDay = ref(businessDateKey());
+const dayRange = computed(() => businessDayRange(selectedDay.value));
 const salesQueryArgs = computed(() =>
 	convexAuthLoading.value || !convexAuthenticated.value || !dayRange.value
 		? 'skip'
@@ -212,14 +196,9 @@ type SaleRow = SalesCsvRow & {
 	_isFirstRow: boolean;
 };
 
-const timeFormatter = new Intl.DateTimeFormat('en', {
-	hour: '2-digit',
-	minute: '2-digit',
-});
-
 const saleRows = computed<SaleRow[]>(() =>
 	sales.value.flatMap((sale) => {
-		const time = timeFormatter.format(sale.timestamp);
+		const time = formatBusinessTime(sale.timestamp);
 		const saleTotal = formatCurrency(sale.total);
 		return sale.items.map((item, itemIndex) => ({
 			Time: time,

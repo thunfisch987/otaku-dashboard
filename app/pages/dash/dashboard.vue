@@ -434,8 +434,12 @@
 import { api } from '#convex/api';
 import type { TableColumn } from '@nuxt/ui';
 import { productArraySchema } from '~/components/Inventory/types';
-import { summarizeSaleItems } from '~/components/Transactions/format';
+import {
+	formatSaleTime,
+	summarizeSaleItems,
+} from '~/components/Transactions/format';
 import type { SaleWithItems } from '~/components/Transactions/types';
+import { businessDateKey, businessDayRange } from '~/utils/businessTime';
 import { formatCurrency } from '~/utils/currency';
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
@@ -476,17 +480,13 @@ const outOfStockCount = computed(() =>
 		: 0,
 );
 
-const today = ref(new Date());
+const todayKey = ref(businessDateKey());
 let todayRefreshTimer: ReturnType<typeof setInterval> | undefined;
 
 function refreshToday() {
-	const now = new Date();
-	if (
-		now.getFullYear() !== today.value.getFullYear() ||
-		now.getMonth() !== today.value.getMonth() ||
-		now.getDate() !== today.value.getDate()
-	) {
-		today.value = now;
+	const currentDay = businessDateKey();
+	if (currentDay !== todayKey.value) {
+		todayKey.value = currentDay;
 	}
 }
 
@@ -500,24 +500,12 @@ onBeforeUnmount(() => {
 	window.removeEventListener('focus', refreshToday);
 });
 
-const dayRange = computed(() => {
-	const start = new Date(
-		today.value.getFullYear(),
-		today.value.getMonth(),
-		today.value.getDate(),
-	);
-	const end = new Date(
-		today.value.getFullYear(),
-		today.value.getMonth(),
-		today.value.getDate() + 1,
-	);
-	return { dayStart: start.getTime(), dayEnd: end.getTime() };
+const dayRange = computed(() => businessDayRange(todayKey.value));
+const salesQueryArgs = computed(() => {
+	if (convexAuthLoading.value || !convexAuthenticated.value) return 'skip';
+	const range = dayRange.value;
+	return range ?? 'skip';
 });
-const salesQueryArgs = computed(() =>
-	convexAuthLoading.value || !convexAuthenticated.value
-		? 'skip'
-		: dayRange.value,
-);
 const {
 	data: salesData,
 	isPending: pendingSales,
@@ -557,10 +545,7 @@ type SaleRow = {
 const recentSales = computed(() => sales.value.slice(0, 5));
 const recentSaleRows = computed<SaleRow[]>(() =>
 	recentSales.value.map((sale) => ({
-		Time: new Date(sale.timestamp).toLocaleTimeString('en', {
-			hour: '2-digit',
-			minute: '2-digit',
-		}),
+		Time: formatSaleTime(sale.timestamp),
 		Operator: sale.operatorName,
 		Products: summarizeSaleItems(sale.items),
 		Total: formatCurrency(sale.total),
