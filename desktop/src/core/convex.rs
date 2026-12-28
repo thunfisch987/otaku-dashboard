@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -351,12 +350,7 @@ impl ConvexClient {
                 "Auth server did not return a Google sign-in URL.",
             ));
         };
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err(CoreError::rejected(
-                "Auth server returned an invalid sign-in URL.",
-            ));
-        }
-        Ok(url.to_string())
+        validate_google_sign_in_url(url)
     }
 
     fn verify_ott_login(&self, ott: &str) -> CoreResult<AuthUser> {
@@ -998,22 +992,24 @@ fn write_browser_response(
     stream.flush()
 }
 
+fn validate_google_sign_in_url(url: &str) -> CoreResult<String> {
+    let parsed = Url::parse(url)
+        .map_err(|_| CoreError::rejected("Auth server returned an invalid Google sign-in URL."))?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("accounts.google.com")
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err(CoreError::rejected(
+            "Auth server returned an invalid Google sign-in URL.",
+        ));
+    }
+    Ok(parsed.to_string())
+}
+
 fn open_in_browser(url: &str) -> std::io::Result<()> {
-    #[cfg(target_os = "windows")]
-    {
-        Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn()
-            .map(|_| ())
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open").arg(url).spawn().map(|_| ())
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        Command::new("xdg-open").arg(url).spawn().map(|_| ())
-    }
+    open::that_detached(url)
 }
 
 #[cfg(test)]
@@ -1063,6 +1059,40 @@ mod tests {
             inspect_callback_request(post, "/native/callback", "abc123"),
             CallbackRequest::BadRequest(_)
         ));
+    }
+
+    #[test]
+    fn google_sign_in_url_requires_https_google_host() {
+        let valid = "https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&scope=openid%20email&redirect_uri=http%3A%2F%2F127.0.0.1%3A3000%2Fnative%2Fcallback%3Fstate%3Dabc&response_type=code&state=xyz";
+        let accepted = validate_google_sign_in_url(valid).expect("valid Google URL");
+        assert_eq!(accepted, valid);
+        assert!(
+            accepted.contains("&scope=openid%20email&"),
+            "query separators must stay intact: {accepted}"
+        );
+
+        for rejected in [
+            "http://accounts.google.com/o/oauth2/v2/auth?test=1",
+            "https://evil.example/o/oauth2/v2/auth?test=1",
+            "https://accounts.google.com.evil.example/o/oauth2/v2/auth",
+            "https://accounts.google.com@evil.example/o/oauth2/v2/auth",
+            "https://user:pass@accounts.google.com/o/oauth2/v2/auth",
+            "https://accounts.google.com:8443/o/oauth2/v2/auth",
+            "https://localhost:3000/native/callback",
+            "javascript:alert(1)",
+            "not a url",
+        ] {
+            assert!(
+                validate_google_sign_in_url(rejected).is_err(),
+                "should reject {rejected:?}"
+            );
+        }
+
+        assert_eq!(
+            validate_google_sign_in_url("https://accounts.google.com:443/o/oauth2/v2/auth")
+                .expect("default HTTPS port"),
+            "https://accounts.google.com/o/oauth2/v2/auth"
+        );
     }
 
     #[test]
