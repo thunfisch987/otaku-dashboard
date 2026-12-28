@@ -432,6 +432,7 @@ impl AppRoot {
         }
         self.inventory.modal = None;
         self.pos.confirm_quote = None;
+        self.pos.pending_restore = None;
         self.sales.pending_revert = None;
         self.forms.builder = None;
         self.forms.pending_remove = None;
@@ -466,7 +467,9 @@ impl AppRoot {
                                 }
                             }
                             Page::Pos => {
-                                if this.pos.confirm_quote.is_none() {
+                                if this.pos.confirm_quote.is_none()
+                                    && this.pos.pending_restore.is_none()
+                                {
                                     this.load_pos(cx, true);
                                 }
                             }
