@@ -247,6 +247,45 @@ test('uses helperPrice for helper checkout and regular price when absent', async
 	expect(regular.total).toBe(8);
 });
 
+test('lists a day of sales from the stored items snapshot', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedProduct(t, {
+		productname: 'Snack',
+		category: 'snacks',
+		price: 2.5,
+		amount: 5,
+	});
+	const asOperator = t.withIdentity(operator);
+	const before = Date.now();
+	const result = await asOperator.mutation(api.transactions.checkout, {
+		checkoutId: 'day-sale',
+		isHelper: true,
+		items: [{ productId, quantity: 2 }],
+	});
+	const after = Date.now();
+
+	const page = await asOperator.query(api.transactions.listSalesForDay, {
+		dayStart: before,
+		dayEnd: after + 1000,
+		paginationOpts: { numItems: 10, cursor: null },
+	});
+	expect(page.page).toHaveLength(1);
+	expect(page.page[0]).toMatchObject({
+		_id: result.saleId,
+		isHelper: true,
+		total: 5,
+		items: [
+			{
+				productsId: productId,
+				productName: 'Snack',
+				unitPrice: 2.5,
+				quantity: 2,
+				lineTotal: 5,
+			},
+		],
+	});
+});
+
 test('refuses checkout and revertSale when unauthenticated', async () => {
 	const t = convexTest(schema, modules);
 	const productId = await seedProduct(t, { amount: 5 });
