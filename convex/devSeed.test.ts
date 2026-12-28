@@ -234,6 +234,16 @@ test('insertDemoData preserves operator pricing and clearDemoData removes only d
 			operatorName: 'Operator One',
 			timestamp: 1,
 			total: 4.5,
+			isHelper: false,
+			itemsSnapshot: [
+				{
+					productsId: productId,
+					productName: 'Real Onigiri',
+					unitPrice: 4.5,
+					quantity: 1,
+					lineTotal: 4.5,
+				},
+			],
 		});
 		await ctx.db.insert('saleItems', {
 			saleId,

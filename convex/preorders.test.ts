@@ -47,7 +47,17 @@ const submitArgs = {
 test('preorder submit is idempotent per token and never touches stock or sales', async () => {
 	const t = convexTest(schema, modules);
 	const productId = await seedOnigiri(t);
-	const { slug } = await createOpenForm(t, productId);
+	const { formId, slug } = await createOpenForm(t, productId);
+	const initialTotals = await t.run((ctx) =>
+		ctx.db.query('preorderFormTotals').collect(),
+	);
+	expect(initialTotals).toHaveLength(1);
+	expect(initialTotals[0]?.quantity).toBe(0);
+	const initialStats = await t.run((ctx) =>
+		ctx.db.query('preorderFormStats').collect(),
+	);
+	expect(initialStats).toHaveLength(1);
+	expect(initialStats[0]?.submissionCount).toBe(0);
 	const args = {
 		...submitArgs,
 		slug,
@@ -80,9 +90,24 @@ test('preorder submit is idempotent per token and never touches stock or sales',
 		ctx.db.query('preorderSubmissions').collect(),
 	);
 	expect(submissions).toHaveLength(1);
-	expect(
-		await t.run((ctx) => ctx.db.query('preorderSubmissionItems').collect()),
-	).toHaveLength(1);
+	const submissionItems = await t.run((ctx) =>
+		ctx.db.query('preorderSubmissionItems').collect(),
+	);
+	expect(submissionItems).toHaveLength(1);
+	const listed = await t
+		.withIdentity(operator)
+		.query(api.preorders.listSubmissions, {
+			formId,
+			paginationOpts: { numItems: 10, cursor: null },
+		});
+	expect(listed.page).toHaveLength(1);
+	expect(listed.page[0]?.items).toEqual([
+		{
+			_id: submissionItems[0]?._id,
+			productName: 'Onigiri',
+			quantity: 2,
+		},
+	]);
 	const totals = await t.run((ctx) =>
 		ctx.db.query('preorderFormTotals').collect(),
 	);
@@ -441,4 +466,70 @@ test('refuses submissions once the per-form submission cap is reached', async ()
 		ctx.db.query('preorderFormStats').collect(),
 	);
 	expect(stats[0]?.submissionCount).toBe(2_000);
+});
+
+test('submit fails closed when preparation totals are missing', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const { slug } = await createOpenForm(t, productId);
+	await t.run(async (ctx) => {
+		const totals = await ctx.db.query('preorderFormTotals').collect();
+		for (const total of totals) {
+			await ctx.db.delete(total._id);
+		}
+	});
+
+	await expect(
+		t.mutation(api.preorders.submit, {
+			...submitArgs,
+			slug,
+			items: [{ productId, quantity: 2 }],
+		}),
+	).rejects.toThrow('Preparation totals for Onigiri are missing');
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderSubmissions').collect()),
+	).toHaveLength(0);
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderSubmissionItems').collect()),
+	).toHaveLength(0);
+	expect((await t.run((ctx) => ctx.db.get(productId)))?.amount).toBe(12);
+	const stats = await t.run((ctx) =>
+		ctx.db.query('preorderFormStats').collect(),
+	);
+	expect(stats[0]?.submissionCount).toBe(0);
+});
+
+test('removeSubmission fails closed when the submission counter drifted', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const { formId, slug } = await createOpenForm(t, productId);
+	const submission = await t.mutation(api.preorders.submit, {
+		...submitArgs,
+		slug,
+		items: [{ productId, quantity: 3 }],
+	});
+	await t.run(async (ctx) => {
+		const stats = await ctx.db
+			.query('preorderFormStats')
+			.withIndex('by_formId', (q) => q.eq('formId', formId))
+			.unique();
+		if (!stats) throw new Error('Seeded form stats are missing');
+		await ctx.db.patch(stats._id, { submissionCount: 0 });
+	});
+
+	await expect(
+		t.withIdentity(operator).mutation(api.preorders.removeSubmission, {
+			submissionId: submission.submissionId,
+		}),
+	).rejects.toThrow('Submission counter is inconsistent');
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderSubmissions').collect()),
+	).toHaveLength(1);
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderSubmissionItems').collect()),
+	).toHaveLength(1);
+	const totals = await t.run((ctx) =>
+		ctx.db.query('preorderFormTotals').collect(),
+	);
+	expect(totals[0]?.quantity).toBe(3);
 });
