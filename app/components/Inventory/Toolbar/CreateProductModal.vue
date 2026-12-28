@@ -3,7 +3,8 @@
 		v-model:open="createProductOpen"
 		title="Create Product"
 		:ui="{ footer: 'justify-end' }"
-		@update:open="(isOpen: boolean) => isOpen && resetFormState()"
+		:dismissible="!isPending"
+		@update:open="handleModalOpenChange"
 	>
 		<UButton
 			id="createProductButton"
@@ -27,9 +28,14 @@
 					:onigiri-pricing="onigiriPricing"
 					form-validation
 					show-supply-cost
+					:disabled="Boolean(unconfirmedMessage)"
 				/>
 				<UButton
-					label="Create product"
+					:label="
+						unconfirmedMessage
+							? 'Retry create product'
+							: 'Create product'
+					"
 					color="primary"
 					type="submit"
 					:loading="isPending"
@@ -38,14 +44,14 @@
 				/>
 				<UAlert
 					v-if="creationError"
-					:title="
-						validationError
-							? 'Check the product details'
-							: 'Could not create product'
-					"
+					:title="alertTitle"
 					:description="creationError"
-					color="error"
-					icon="i-lucide-circle-alert"
+					:color="unconfirmedMessage ? 'warning' : 'error'"
+					:icon="
+						unconfirmedMessage
+							? 'i-lucide-triangle-alert'
+							: 'i-lucide-circle-alert'
+					"
 				/>
 			</UForm>
 		</template>
@@ -62,6 +68,11 @@ import {
 import type { Table } from '@tanstack/vue-table';
 import type { FormSubmitEvent } from '@nuxt/ui';
 import { api } from '#convex/api';
+import {
+	describeMutationOutcome,
+	sentencePrefix,
+} from '~/utils/mutationOutcome';
+import { createRequestId } from '~/utils/requestId';
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
 	useAppConvexAuth();
@@ -92,6 +103,12 @@ const state = reactive<InsertProductSchema>({
 	supplyCost: '',
 });
 
+const toast = useToast();
+const createToken = ref(createRequestId());
+const validationError = ref<string | null>(null);
+const rejectedError = ref<string | null>(null);
+const unconfirmedMessage = ref<string | null>(null);
+
 function resetFormState() {
 	state.productname = '';
 	state.price = '';
@@ -102,19 +119,46 @@ function resetFormState() {
 	state.helperPrice = '';
 	state.supplyCost = '';
 	validationError.value = null;
+	rejectedError.value = null;
+	unconfirmedMessage.value = null;
+	createToken.value = createRequestId();
 }
 
-const toast = useToast();
-const { mutate, isPending, error } = useConvexMutation(api.products.create);
-const validationError = ref<string | null>(null);
+function handleModalOpenChange(isOpen: boolean) {
+	if (isOpen) {
+		resetFormState();
+		return;
+	}
+	if (unconfirmedMessage.value) {
+		toast.add({
+			title: 'Product save was unconfirmed',
+			description:
+				'Check Inventory for the product before creating it again.',
+			color: 'warning',
+		});
+	}
+}
+
+const { mutate, isPending } = useConvexMutation(api.products.create);
 const creationError = computed(
-	() => validationError.value ?? error.value?.message ?? null,
+	() =>
+		validationError.value ??
+		unconfirmedMessage.value ??
+		rejectedError.value ??
+		null,
 );
+const alertTitle = computed(() => {
+	if (validationError.value) return 'Check the product details';
+	if (unconfirmedMessage.value)
+		return 'Save unconfirmed — the product may or may not be created';
+	return 'Could not create product';
+});
 
 async function createProduct(
 	formSubmitEvent: FormSubmitEvent<InsertProductSchema>,
 ) {
 	validationError.value = null;
+	rejectedError.value = null;
 	const price = parseProductMoney(formSubmitEvent.data.price);
 	if (price === undefined) {
 		validationError.value =
@@ -150,31 +194,35 @@ async function createProduct(
 	}
 
 	try {
-		await toast.promise(
-			mutate({
-				productname: formSubmitEvent.data.productname,
-				price,
-				category: formSubmitEvent.data.category,
-				...(helperPrice === undefined ? {} : { helperPrice }),
-				supplier: formSubmitEvent.data.supplier,
-				amount: formSubmitEvent.data.amount,
-				...(supplyCost === undefined ? {} : { supplyCost }),
-				picture: formSubmitEvent.data.picture,
-			}),
-			{
-				loading: { title: 'Creating product…' },
-				success: {
-					title: `${formSubmitEvent.data.productname} created`,
-					color: 'success',
-				},
-			},
-		);
+		const result = await mutate({
+			createToken: createToken.value,
+			productname: formSubmitEvent.data.productname,
+			price,
+			category: formSubmitEvent.data.category,
+			...(helperPrice === undefined ? {} : { helperPrice }),
+			supplier: formSubmitEvent.data.supplier,
+			amount: formSubmitEvent.data.amount,
+			...(supplyCost === undefined ? {} : { supplyCost }),
+			picture: formSubmitEvent.data.picture,
+		});
+		unconfirmedMessage.value = null;
+		toast.add({
+			title: result.duplicate
+				? `${formSubmitEvent.data.productname} was already created — no duplicate`
+				: `${formSubmitEvent.data.productname} created`,
+			color: 'success',
+		});
 		table.value?.tableApi.toggleAllRowsSelected(false);
 		createProductOpen.value = false;
-	} catch {
-		// Keep the form open so the operator can correct or retry.
-		// The mutation error is shown inline; the loading toast closes itself
-		// because no error state is passed to toast.promise.
+	} catch (error) {
+		// Keep the form open so the operator can retry safely.
+		const outcome = describeMutationOutcome(error);
+		if (outcome.kind === 'unconfirmed') {
+			unconfirmedMessage.value = `${sentencePrefix(outcome.message)}The product may or may not have been created. Retry create with the same details: if it was already created, it will not be duplicated. Check Inventory before changing details.`;
+		} else {
+			unconfirmedMessage.value = null;
+			rejectedError.value = outcome.message;
+		}
 	}
 }
 </script>

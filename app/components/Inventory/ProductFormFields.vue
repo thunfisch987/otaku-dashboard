@@ -12,6 +12,7 @@
 					class="w-full"
 					placeholder="Product name"
 					autocomplete="off"
+					:disabled="disabled"
 				/>
 			</UFormField>
 			<UFormField
@@ -23,6 +24,7 @@
 					v-model="state.category"
 					:items="productCategories"
 					class="w-full"
+					:disabled="disabled"
 				/>
 			</UFormField>
 			<UFormField
@@ -36,7 +38,7 @@
 					inputmode="decimal"
 					placeholder="0,00"
 					trailing-icon="i-lucide-euro"
-					:disabled="sharedOnigiriPriceAvailable"
+					:disabled="disabled || sharedOnigiriPriceAvailable"
 				/>
 			</UFormField>
 			<UFormField
@@ -48,6 +50,7 @@
 					v-model="state.supplier"
 					:items="supplierOptions"
 					class="w-full"
+					:disabled="disabled"
 				/>
 			</UFormField>
 			<UFormField
@@ -60,6 +63,7 @@
 					v-model="state.amount"
 					:min="0"
 					:step="1"
+					:disabled="disabled"
 				/>
 			</UFormField>
 		</div>
@@ -82,7 +86,7 @@
 					inputmode="decimal"
 					placeholder="Use regular price"
 					trailing-icon="i-lucide-euro"
-					:disabled="sharedOnigiriPriceAvailable"
+					:disabled="disabled || sharedOnigiriPriceAvailable"
 				/>
 			</UFormField>
 			<UFormField
@@ -97,6 +101,7 @@
 					inputmode="decimal"
 					placeholder="0,00"
 					trailing-icon="i-lucide-euro"
+					:disabled="disabled"
 				/>
 			</UFormField>
 			<p
@@ -128,12 +133,14 @@ const props = withDefaults(
 		compact?: boolean;
 		formValidation?: boolean;
 		showSupplyCost?: boolean;
+		disabled?: boolean;
 	}>(),
 	{
 		onigiriPricing: undefined,
 		compact: false,
 		formValidation: false,
 		showSupplyCost: false,
+		disabled: false,
 	},
 );
 

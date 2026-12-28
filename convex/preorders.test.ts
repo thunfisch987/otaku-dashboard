@@ -13,6 +13,8 @@ type Test = TestConvex<typeof schema>;
 async function seedOnigiri(t: Test): Promise<Id<'products'>> {
 	return await t.run((ctx) =>
 		ctx.db.insert('products', {
+			createToken: 'seed-onigiri-token-0001',
+			createFingerprint: 'seed-onigiri-fingerprint-0001',
 			productname: 'Onigiri',
 			category: 'onigiri',
 			supplier: 'Otaku',
@@ -24,8 +26,12 @@ async function seedOnigiri(t: Test): Promise<Id<'products'>> {
 	);
 }
 
+let formTokenCounter = 0;
+
 async function createOpenForm(t: Test, productId: Id<'products'>) {
+	formTokenCounter += 1;
 	return await t.withIdentity(operator).mutation(api.preorders.createForm, {
+		createToken: `create-form-token-${String(formTokenCounter).padStart(6, '0')}`,
 		name: 'Event',
 		eventDate: 1,
 		closeAt: null,
@@ -133,6 +139,69 @@ test('preorder submit is idempotent per token and never touches stock or sales',
 	).toEqual(totals);
 });
 
+test('createForm is idempotent per createToken and rejects changed details', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedOnigiri(t);
+	const args = {
+		createToken: 'form-create-token-1234567890',
+		name: 'Event',
+		eventDate: 1,
+		closeAt: null,
+		isActive: true,
+		includeFood: false,
+		includeSnacks: false,
+		items: [{ productId, section: 'onigiri' as const }],
+	};
+
+	const first = await t
+		.withIdentity(operator)
+		.mutation(api.preorders.createForm, args);
+	expect(first.duplicate).toBe(false);
+
+	const replay = await t
+		.withIdentity(operator)
+		.mutation(api.preorders.createForm, args);
+	expect(replay).toEqual({
+		formId: first.formId,
+		slug: first.slug,
+		duplicate: true,
+	});
+	await t.withIdentity(operator).mutation(api.preorders.setActive, {
+		formId: first.formId,
+		isActive: false,
+	});
+	const replayAfterStatusChange = await t
+		.withIdentity(operator)
+		.mutation(api.preorders.createForm, args);
+	expect(replayAfterStatusChange).toEqual({
+		formId: first.formId,
+		slug: first.slug,
+		duplicate: true,
+	});
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderForms').collect()),
+	).toHaveLength(1);
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderFormItems').collect()),
+	).toHaveLength(1);
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderFormTotals').collect()),
+	).toHaveLength(1);
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderFormStats').collect()),
+	).toHaveLength(1);
+
+	await expect(
+		t.withIdentity(operator).mutation(api.preorders.createForm, {
+			...args,
+			name: 'Changed event',
+		}),
+	).rejects.toThrow('different form details');
+	expect(
+		await t.run((ctx) => ctx.db.query('preorderForms').collect()),
+	).toHaveLength(1);
+});
+
 test('form-item supply cost can be corrected for this form only', async () => {
 	const t = convexTest(schema, modules);
 	const productId = await seedOnigiri(t);
@@ -207,6 +276,8 @@ test('form-item supply cost can be corrected for this form only', async () => {
 	// A product missing a cost at creation can be given one on this form.
 	const uncostedId = await t.run((ctx) =>
 		ctx.db.insert('products', {
+			createToken: 'uncosted-onigiri-token-0001',
+			createFingerprint: 'uncosted-onigiri-fingerprint-0001',
 			productname: 'Uncosted Onigiri',
 			category: 'onigiri',
 			supplier: 'Otaku',
@@ -254,6 +325,7 @@ test('refuses submissions and hides items for an inactive form', async () => {
 	const { slug } = await t
 		.withIdentity(operator)
 		.mutation(api.preorders.createForm, {
+			createToken: 'inactive-form-token-0001',
 			name: 'Event',
 			eventDate: 1,
 			closeAt: null,
@@ -307,6 +379,7 @@ test('publicForm evaluates open state against the supplied timestamp', async () 
 	const { slug } = await t
 		.withIdentity(operator)
 		.mutation(api.preorders.createForm, {
+			createToken: 'public-form-token-1234567890',
 			name: 'Event',
 			eventDate: 1,
 			closeAt,

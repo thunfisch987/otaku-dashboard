@@ -772,6 +772,7 @@ impl ConvexClient {
     #[allow(clippy::too_many_arguments)]
     pub fn create_form(
         &self,
+        create_token: &str,
         name: &str,
         event_date_ms: i64,
         close_at_ms: Option<i64>,
@@ -780,9 +781,16 @@ impl ConvexClient {
         is_active: bool,
         items: &[CreateFormItem],
     ) -> CoreResult<CreateFormResult> {
+        let create_token = create_token.trim();
+        if create_token.is_empty() {
+            return Err(CoreError::rejected(
+                "Create request identifier is required.",
+            ));
+        }
         self.mutate(
             "preorders:createForm",
             json!({
+                "createToken": create_token,
                 "name": name,
                 "eventDate": event_date_ms,
                 "closeAt": close_at_ms,

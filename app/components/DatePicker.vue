@@ -5,6 +5,7 @@
 			variant="subtle"
 			icon="i-lucide-calendar"
 			class="min-h-11"
+			:disabled="disabled"
 		>
 			{{
 				calendarModel
@@ -27,6 +28,7 @@
 
 <script setup lang="ts">
 import { DateFormatter, today, type DateValue } from '@internationalized/date';
+defineProps<{ disabled?: boolean }>();
 const calendarModel = defineModel<DateValue>('calendarModel');
 
 const df = new DateFormatter('en', {
