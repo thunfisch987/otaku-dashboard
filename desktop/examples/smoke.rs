@@ -32,6 +32,12 @@ fn main() {
         config.dev_login_available(),
         config.dev_email().unwrap_or("no dev email")
     );
+    if !config.dev_login_available() {
+        eprintln!(
+            "dev operator login is unavailable; refusing to run the smoke test. Set ENABLE_DEV_TOOLS=true with DEV_AUTH_EMAIL/DEV_AUTH_PASSWORD on a non-production origin (see desktop/README.md)."
+        );
+        std::process::exit(1);
+    }
     let client = ConvexClient::new(config).expect("client");
 
     // Restore first (no saved session should exist on a clean profile).

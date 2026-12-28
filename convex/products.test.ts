@@ -10,9 +10,18 @@ const operator = { subject: 'operator-1', name: 'Operator One' };
 
 type Test = TestConvex<typeof schema>;
 
+const pageArgs = { paginationOpts: { numItems: 20, cursor: null } };
+
 async function seedProduct(
 	t: Test,
-	fields: { productname?: string } = {},
+	fields: {
+		productname?: string;
+		category?: 'onigiri' | 'food' | 'snacks' | 'other';
+		price?: number;
+		helperPrice?: number;
+		supplyCost?: number;
+		amount?: number;
+	} = {},
 ): Promise<Id<'products'>> {
 	return await t.run((ctx) =>
 		ctx.db.insert('products', {
@@ -26,6 +35,477 @@ async function seedProduct(
 		}),
 	);
 }
+
+async function seedPricing(
+	t: Test,
+	fields: { price?: number; helperPrice?: number } = {},
+): Promise<Id<'productCategoryPricing'>> {
+	return await t.run((ctx) =>
+		ctx.db.insert('productCategoryPricing', {
+			category: 'onigiri',
+			price: fields.price ?? 3,
+			...(fields.helperPrice === undefined
+				? {}
+				: { helperPrice: fields.helperPrice }),
+			updatedAt: 0,
+		}),
+	);
+}
+
+test('product queries and mutations require an operator identity', async () => {
+	const t = convexTest(schema, modules);
+	await seedPricing(t);
+	const productId = await seedProduct(t);
+
+	await expect(t.query(api.products.list, pageArgs)).rejects.toThrow(
+		'Not authenticated',
+	);
+	await expect(t.query(api.products.listForPos, pageArgs)).rejects.toThrow(
+		'Not authenticated',
+	);
+	await expect(
+		t.query(api.products.byIds, { ids: [productId] }),
+	).rejects.toThrow('Not authenticated');
+	await expect(
+		t.query(api.products.getById, { id: productId }),
+	).rejects.toThrow('Not authenticated');
+	await expect(t.query(api.products.getOnigiriPricing, {})).rejects.toThrow(
+		'Not authenticated',
+	);
+	await expect(
+		t.query(api.products.getOnigiriPricingImpact, { now: 0 }),
+	).rejects.toThrow('Not authenticated');
+	await expect(
+		t.mutation(api.products.create, {
+			productname: 'New',
+			category: 'other',
+			price: 1,
+			supplier: 'HDJ',
+			amount: 1,
+		}),
+	).rejects.toThrow('Not authenticated!');
+	await expect(
+		t.mutation(api.products.update, { id: productId, price: 4 }),
+	).rejects.toThrow('Not authenticated!');
+	await expect(
+		t.mutation(api.products.remove, { id: productId }),
+	).rejects.toThrow('Not authenticated!');
+	await expect(
+		t.mutation(api.products.removeMany, { ids: [productId] }),
+	).rejects.toThrow('Not authenticated!');
+});
+
+test('updateOnigiriPricing validates prices, removes duplicates, and can clear the helper price', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+	await seedPricing(t, { price: 2.5, helperPrice: 2 });
+	await seedPricing(t, { price: 2, helperPrice: 1.5 });
+
+	await expect(
+		asOperator.mutation(api.products.updateOnigiriPricing, {
+			price: 0,
+			helperPrice: null,
+		}),
+	).rejects.toThrow('Onigiri regular price must be a number above 0');
+	await expect(
+		asOperator.mutation(api.products.updateOnigiriPricing, {
+			price: Number.NaN,
+			helperPrice: null,
+		}),
+	).rejects.toThrow('Onigiri regular price must be a number above 0');
+	await expect(
+		asOperator.mutation(api.products.updateOnigiriPricing, {
+			price: 4,
+			helperPrice: -1,
+		}),
+	).rejects.toThrow('Helper price must be a finite non-negative number');
+	await expect(
+		asOperator.mutation(api.products.updateOnigiriPricing, {
+			price: 4,
+			helperPrice: 4.5,
+		}),
+	).rejects.toThrow('Helper price cannot be higher than the regular price');
+
+	const unchanged = await t.run((ctx) =>
+		ctx.db.query('productCategoryPricing').collect(),
+	);
+	expect(unchanged).toHaveLength(2);
+
+	await asOperator.mutation(api.products.updateOnigiriPricing, {
+		price: 4.5,
+		helperPrice: 3,
+	});
+	const rows = await t.run((ctx) =>
+		ctx.db.query('productCategoryPricing').collect(),
+	);
+	expect(rows).toHaveLength(1);
+	expect(rows[0]).toMatchObject({
+		category: 'onigiri',
+		price: 4.5,
+		helperPrice: 3,
+	});
+
+	await asOperator.mutation(api.products.updateOnigiriPricing, {
+		price: 4,
+		helperPrice: null,
+	});
+	const cleared = await asOperator.query(api.products.getOnigiriPricing, {});
+	expect(cleared).toMatchObject({ price: 4 });
+	expect(cleared?.helperPrice).toBeUndefined();
+
+	await t.run((ctx) => ctx.db.delete(cleared!._id));
+	await asOperator.mutation(api.products.updateOnigiriPricing, {
+		price: 3.25,
+		helperPrice: 2.5,
+	});
+	const recreated = await asOperator.query(
+		api.products.getOnigiriPricing,
+		{},
+	);
+	expect(recreated).toMatchObject({
+		category: 'onigiri',
+		price: 3.25,
+		helperPrice: 2.5,
+	});
+});
+
+test('create seeds shared Onigiri pricing and rejects conflicting helper prices', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+
+	await expect(
+		asOperator.mutation(api.products.create, {
+			productname: 'Zero Onigiri',
+			category: 'onigiri',
+			price: 0,
+			helperPrice: 0,
+			supplier: 'HDJ',
+			amount: 4,
+		}),
+	).rejects.toThrow('Onigiri regular price must be a number above 0');
+	expect(
+		await t.run((ctx) => ctx.db.query('products').collect()),
+	).toHaveLength(0);
+	expect(
+		await t.run((ctx) => ctx.db.query('productCategoryPricing').collect()),
+	).toHaveLength(0);
+
+	const firstId = await asOperator.mutation(api.products.create, {
+		productname: 'First Onigiri',
+		category: 'onigiri',
+		price: 3.5,
+		helperPrice: 2.5,
+		supplyCost: 1.2,
+		supplier: 'HDJ',
+		amount: 12,
+	});
+	const first = await t.run((ctx) => ctx.db.get(firstId));
+	expect(first).toMatchObject({
+		productname: 'First Onigiri',
+		price: 3.5,
+		helperPrice: 2.5,
+		supplyCost: 1.2,
+		amount: 12,
+	});
+	const pricing = await asOperator.query(api.products.getOnigiriPricing, {});
+	expect(pricing).toMatchObject({ price: 3.5, helperPrice: 2.5 });
+
+	await expect(
+		asOperator.mutation(api.products.create, {
+			productname: 'Conflicting Onigiri',
+			category: 'onigiri',
+			price: 9,
+			helperPrice: 1,
+			supplier: 'Otaku',
+			amount: 5,
+		}),
+	).rejects.toThrow('Onigiri prices are shared by every Onigiri product');
+	const products = await t.run((ctx) => ctx.db.query('products').collect());
+	expect(products).toHaveLength(1);
+	expect(await asOperator.query(api.products.getOnigiriPricing, {})).toEqual(
+		pricing,
+	);
+
+	const sharedId = await asOperator.mutation(api.products.create, {
+		productname: 'Shared Price Onigiri',
+		category: 'onigiri',
+		price: 99,
+		helperPrice: 2.5,
+		supplier: 'Otaku',
+		amount: 3,
+	});
+	const shared = await t.run((ctx) => ctx.db.get(sharedId));
+	expect(shared).toMatchObject({ price: 3.5, helperPrice: 2.5 });
+});
+
+test('reads apply shared Onigiri pricing to Onigiri products only', async () => {
+	const t = convexTest(schema, modules);
+	await seedPricing(t, { price: 3, helperPrice: 2.5 });
+	const onigiriId = await seedProduct(t, {
+		productname: 'Onigiri',
+		category: 'onigiri',
+		price: 9,
+		helperPrice: 8,
+	});
+	const snackId = await seedProduct(t, {
+		productname: 'Snack',
+		category: 'snacks',
+		price: 2.25,
+		helperPrice: 1.75,
+	});
+	const asOperator = t.withIdentity(operator);
+
+	expect(
+		await asOperator.query(api.products.getById, { id: onigiriId }),
+	).toMatchObject({
+		productname: 'Onigiri',
+		price: 3,
+		helperPrice: 2.5,
+	});
+	expect(
+		await asOperator.query(api.products.getById, { id: snackId }),
+	).toMatchObject({
+		price: 2.25,
+		helperPrice: 1.75,
+	});
+	expect(
+		await asOperator.query(api.products.byIds, {
+			ids: [onigiriId, snackId],
+		}),
+	).toMatchObject([
+		{ productname: 'Onigiri', price: 3, helperPrice: 2.5 },
+		{ productname: 'Snack', price: 2.25, helperPrice: 1.75 },
+	]);
+
+	const list = await asOperator.query(api.products.list, pageArgs);
+	expect(list.page).toHaveLength(2);
+	expect(
+		list.page.find((product) => product._id === onigiriId),
+	).toMatchObject({
+		price: 3,
+		helperPrice: 2.5,
+	});
+	const snacks = await asOperator.query(api.products.listForPos, {
+		...pageArgs,
+		category: 'snacks',
+	});
+	expect(snacks.page).toHaveLength(1);
+	expect(snacks.page[0]).toMatchObject({
+		productname: 'Snack',
+		price: 2.25,
+	});
+
+	await expect(
+		asOperator.query(api.products.byIds, {
+			ids: Array.from({ length: 201 }, () => onigiriId),
+		}),
+	).rejects.toThrow('Too many products requested at once');
+	expect(
+		await asOperator.query(api.products.getById, { id: onigiriId }),
+	).not.toBeNull();
+});
+
+test('update handles category changes and Onigiri shared pricing conflicts', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+	const snackId = await seedProduct(t, {
+		productname: 'Snack',
+		category: 'snacks',
+		price: 4,
+		helperPrice: 2.5,
+	});
+
+	await asOperator.mutation(api.products.update, {
+		id: snackId,
+		category: 'onigiri',
+	});
+	const moved = await t.run((ctx) => ctx.db.get(snackId));
+	expect(moved).toMatchObject({
+		category: 'onigiri',
+		price: 4,
+		helperPrice: 2.5,
+	});
+	expect(
+		await asOperator.query(api.products.getOnigiriPricing, {}),
+	).toMatchObject({
+		price: 4,
+		helperPrice: 2.5,
+	});
+
+	const updatedId = await seedProduct(t, {
+		productname: 'Second Onigiri',
+		category: 'onigiri',
+		price: 9,
+		helperPrice: 8,
+	});
+	await expect(
+		asOperator.mutation(api.products.update, {
+			id: updatedId,
+			helperPrice: 1,
+		}),
+	).rejects.toThrow('Onigiri prices are shared by every Onigiri product');
+	expect(await t.run((ctx) => ctx.db.get(updatedId))).toMatchObject({
+		price: 9,
+		helperPrice: 8,
+	});
+
+	const foodId = await seedProduct(t, {
+		productname: 'Food',
+		category: 'food',
+		price: 5,
+		helperPrice: 4,
+	});
+	await asOperator.mutation(api.products.update, {
+		id: foodId,
+		price: 6,
+		helperPrice: null,
+		supplyCost: null,
+		amount: 2,
+		expectedAmount: 10,
+	});
+	const food = await t.run((ctx) => ctx.db.get(foodId));
+	expect(food).toMatchObject({ price: 6, amount: 2 });
+	expect(food?.helperPrice).toBeUndefined();
+	expect(food?.supplyCost).toBeUndefined();
+
+	await expect(
+		asOperator.mutation(api.products.update, {
+			id: foodId,
+			price: -1,
+		}),
+	).rejects.toThrow('Price must be non-negative');
+	await expect(
+		asOperator.mutation(api.products.update, {
+			id: foodId,
+			amount: 1.5,
+		}),
+	).rejects.toThrow('Amount must be a non-negative integer');
+	await expect(
+		asOperator.mutation(api.products.update, {
+			id: foodId,
+			helperPrice: 7,
+		}),
+	).rejects.toThrow('Helper price cannot be higher than the regular price');
+});
+
+test('remove and removeMany refuse products with sale history and delete only safe rows', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+	const freeOne = await seedProduct(t, {
+		productname: 'Free One',
+		category: 'other',
+		price: 1,
+	});
+	const freeTwo = await seedProduct(t, {
+		productname: 'Free Two',
+		category: 'other',
+		price: 2,
+	});
+	const soldOne = await seedProduct(t, {
+		productname: 'Sold One',
+		category: 'other',
+		price: 3,
+	});
+	const soldTwo = await seedProduct(t, {
+		productname: 'Sold Two',
+		category: 'other',
+		price: 4,
+	});
+	await t.run(async (ctx) => {
+		const saleId = await ctx.db.insert('sales', {
+			checkoutId: 'seed-sale',
+			operatorName: 'Operator One',
+			timestamp: 1,
+			total: 7,
+		});
+		await ctx.db.insert('saleItems', {
+			saleId,
+			productsId: soldOne,
+			productName: 'Sold One',
+			unitPrice: 3,
+			quantity: 1,
+			lineTotal: 3,
+		});
+		await ctx.db.insert('saleItems', {
+			saleId,
+			productsId: soldTwo,
+			productName: 'Sold Two',
+			unitPrice: 4,
+			quantity: 1,
+			lineTotal: 4,
+		});
+	});
+
+	await expect(
+		asOperator.mutation(api.products.remove, { id: soldOne }),
+	).rejects.toThrow('has sale history and cannot be deleted');
+	expect(await t.run((ctx) => ctx.db.get(soldOne))).not.toBeNull();
+
+	await expect(
+		asOperator.mutation(api.products.removeMany, {
+			ids: [freeOne, soldTwo],
+		}),
+	).rejects.toThrow('No selected products were deleted');
+	expect(await t.run((ctx) => ctx.db.get(freeOne))).not.toBeNull();
+	expect(await t.run((ctx) => ctx.db.get(soldTwo))).not.toBeNull();
+
+	await asOperator.mutation(api.products.removeMany, {
+		ids: [freeOne, freeTwo],
+	});
+	expect(await t.run((ctx) => ctx.db.get(freeOne))).toBeNull();
+	expect(await t.run((ctx) => ctx.db.get(freeTwo))).toBeNull();
+	expect(await t.run((ctx) => ctx.db.get(soldOne))).not.toBeNull();
+	expect(await t.run((ctx) => ctx.db.get(soldTwo))).not.toBeNull();
+
+	await expect(
+		asOperator.mutation(api.products.remove, { id: freeOne }),
+	).rejects.toThrow('Product no longer exists');
+});
+
+test('getOnigiriPricingImpact counts onigiri products and currently open forms', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+	const now = 1_000_000;
+	await seedProduct(t, { productname: 'Onigiri A', category: 'onigiri' });
+	await seedProduct(t, { productname: 'Onigiri B', category: 'onigiri' });
+	await seedProduct(t, { productname: 'Snack', category: 'snacks' });
+
+	await t.run(async (ctx) => {
+		const insertForm = (fields: {
+			isActive: boolean;
+			closeAt: number | null;
+		}) =>
+			ctx.db.insert('preorderForms', {
+				name: 'Form',
+				eventDate: now + 1000,
+				closeAt: fields.closeAt,
+				isActive: fields.isActive,
+				slug: `form-${Math.random()}`,
+				includeFood: false,
+				includeSnacks: false,
+				updatedAt: now,
+			});
+		await insertForm({ isActive: true, closeAt: null });
+		await insertForm({ isActive: true, closeAt: now + 1 });
+		await insertForm({ isActive: true, closeAt: now });
+		await insertForm({ isActive: true, closeAt: now - 1 });
+		await insertForm({ isActive: false, closeAt: now + 10_000 });
+	});
+
+	expect(
+		await asOperator.query(api.products.getOnigiriPricingImpact, { now }),
+	).toEqual({
+		onigiriProductCount: 2,
+		activeFormCount: 2,
+		countsTruncated: false,
+	});
+
+	await expect(
+		asOperator.query(api.products.getOnigiriPricingImpact, {
+			now: Number.POSITIVE_INFINITY,
+		}),
+	).rejects.toThrow('Current time must be a finite number');
+});
 
 async function createFormWithProduct(
 	t: Test,
@@ -42,6 +522,75 @@ async function createFormWithProduct(
 		items: [{ productId, section: 'onigiri' }],
 	});
 }
+
+test('refuses a stale stock overwrite and leaves the product unchanged', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedProduct(t, {
+		productname: 'Yakisoba',
+		category: 'food',
+	});
+
+	await expect(
+		t.withIdentity(operator).mutation(api.products.update, {
+			id: productId,
+			productname: 'Renamed after stale stock',
+			amount: 4,
+			expectedAmount: 8,
+		}),
+	).rejects.toThrow(/stock changed from 8 to 10/);
+
+	expect(await t.run((ctx) => ctx.db.get(productId))).toMatchObject({
+		productname: 'Yakisoba',
+		amount: 10,
+		updatedAt: 0,
+	});
+});
+
+test('rejects an unguarded or invalid stock update without changing the product', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedProduct(t, {
+		productname: 'Yakisoba',
+		category: 'food',
+	});
+	const asOperator = t.withIdentity(operator);
+
+	await expect(
+		asOperator.mutation(api.products.update, {
+			id: productId,
+			amount: 4,
+		}),
+	).rejects.toThrow(/require the current stock quantity/);
+	await expect(
+		asOperator.mutation(api.products.update, {
+			id: productId,
+			amount: 4,
+			expectedAmount: -1,
+		}),
+	).rejects.toThrow(/non-negative integer/);
+
+	expect(await t.run((ctx) => ctx.db.get(productId))).toMatchObject({
+		amount: 10,
+		updatedAt: 0,
+	});
+});
+
+test('applies a confirmed stock change when the expected amount matches', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedProduct(t, {
+		productname: 'Yakisoba',
+		category: 'food',
+	});
+
+	await t.withIdentity(operator).mutation(api.products.update, {
+		id: productId,
+		amount: 6,
+		expectedAmount: 10,
+	});
+
+	const product = await t.run((ctx) => ctx.db.get(productId));
+	expect(product?.amount).toBe(6);
+	expect(product?.updatedAt).toBeGreaterThan(0);
+});
 
 test('remove refuses a product used on a preorder form and keeps it intact', async () => {
 	const t = convexTest(schema, modules);
