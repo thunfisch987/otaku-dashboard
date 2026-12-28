@@ -72,7 +72,9 @@ Operator-only scope: no customer-facing public preorder page in the native app.
    Fixed: field layout in modals, POS helper-price text wrapping, sales header overflow
    at narrow widths, revert-modal text wrapping, modal height for the product form.
 6. Theming pass (optional follow-up), README/docs, cleanup old web files, tests/clippy,
-   commit — done (fmt, clippy -D warnings, 14 unit tests, live smoke example).
+   commit — done (fmt, clippy -D warnings, 24 unit tests covering cart, config, auth
+   callbacks, session storage, formatting/CSV escaping, and theme tokens, live smoke
+   example; CSV file export and UI/page state are not unit-tested).
 7. Council review (Luna + Haiku) of the native app — done; fixes applied for loopback-only
    Google callback binding + random `state`, HTTPS for remote URLs, config Debug redaction,
    async sign-out + sign-out blocked mid-checkout, sales/forms stale-response races,
@@ -85,13 +87,15 @@ Operator-only scope: no customer-facing public preorder page in the native app.
    notifications to Kit components. Ledger cards/tickets, stat cards, empty states,
    banners, and modal overlays remain custom-drawn; Kit Dialog/AlertDialog/Select/
    DataTable/date pickers remain follow-ups.
-9. Packaging/installers: Arch AppImage + Windows MSI scripts, CI workflow, runtime env
+9. Packaging/installers: Arch AppImage + Windows MSI scripts, CI workflow (Linux
+   fmt/clippy/test checks gate packaging on PRs, tags, and manual dispatch), runtime env
    loading from the user config dir, embedded logo/icon; local checks pass, the AppImage
    was built/verified locally, and both installers have built successfully in CI.
 
 ## Verification
 
-- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`; the
+  `Desktop installers` workflow runs the same Linux checks before packaging.
 - Launch native app on the local Wayland session, screenshot, verify login/dashboard/
   inventory/POS/sales/forms and key interactions against the dev Convex deployment.
 - The read-only smoke example signs in as the dev operator, reads data, and signs
@@ -112,3 +116,5 @@ Operator-only scope: no customer-facing public preorder page in the native app.
 - Council follow-ups left for later: polling cost/caching (products/pricing-impact every
   5 s), sales CSV repeats the sale total on each item row, startup retry after a network
   failure restoring a saved session, and making revert idempotent after a timeout.
+- Unit-test follow-ups: CSV file export (`core/export.rs`) and UI/page state (GPUI app
+  and pages) currently have no unit tests.

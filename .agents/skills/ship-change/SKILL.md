@@ -6,10 +6,11 @@ description: Deliver a finished change as a merged pull request — branch/workt
 # Ship change
 
 This repository lands work through short-lived branches and squash-merged pull
-requests, with a local council review before push and Vercel checks for the
-web/backend on every PR. `origin` has two push URLs (GitHub and Tangled), so one
-push updates both. Native desktop installers are built by the `Desktop installers`
-GitHub Actions workflow (draft GitHub releases on `desktop-v*` tags); auto-update
+requests, with a local council review before push, the `Web checks` GitHub
+Actions workflow, and Vercel checks for the web/backend on every PR. `origin`
+has two push URLs (GitHub and Tangled), so one push updates both. Native
+desktop installers are built by the `Desktop installers` GitHub Actions
+workflow (draft GitHub releases on `desktop-v*` tags); auto-update
 and code signing are not set up yet. Follow project `AGENTS.md` and `README.md`
 for branch rules, checks, worktree setup, and cleanup constraints.
 
@@ -27,7 +28,8 @@ never copy `node_modules`). For desktop work, also build `desktop/.env` with
 ## 2. Checks
 
 For changes outside `desktop/`, run `bun run lint`, `bun run typecheck`,
-`bun run format:check`, and `bun run test`; report actual results. For changes
+`bun run format:check`, `bun run test`, `bun run test:edge`, and
+`bun run test:nuxt`; report actual results. For changes
 under `desktop/` (or touching both surfaces), also run from `desktop/`:
 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
 `cargo test`; Bun checks do not cover Rust. A failure in untouched pre-existing
