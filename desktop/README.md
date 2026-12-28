@@ -192,6 +192,9 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 
+# Fast inner-loop Clippy check (app binary only; use --all-targets before finishing):
+cargo clippy-fast
+
 # Live read-only core smoke test against the configured deployment:
 cargo run --example smoke
 ```
@@ -318,8 +321,11 @@ until signing keys/hosting are available:
   serializes builds that share the cache. Note that `cargo clean` removes only
   the symlink; delete the shared cache contents manually for a full clean, then
   rerun the script.
-- `cargo check` and `cargo clippy` are faster than full test/app builds for
-  quick edit loops.
+- `cargo clippy` is faster than full test/app builds for quick edit loops,
+  and it already type-checks, so a separate `cargo check` pass is redundant.
+  Use `cargo clippy-fast` while iterating to skip the duplicate test-harness and
+  example checks; run `cargo clippy --all-targets -- -D warnings` before
+  finishing.
 
 ## Known limits / follow-ups
 

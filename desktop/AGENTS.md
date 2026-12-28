@@ -100,11 +100,14 @@ uncommitted-file details.
 - Use Cargo for builds, tests, and dependency management; keep `Cargo.lock`
   updated and committed. Rust 1.100 or newer is required.
 - Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
-  `cargo test` before finishing. Live verification against the configured dev
-  deployment uses the read-only `cargo run --example smoke` and the local app
-  launch described in README/PLAN. If a check fails in untouched pre-existing
-  code, report it as pre-existing and do not fix unrelated files as part of
-  this change. Bun format/lint/test commands do not cover `desktop/`.
+  `cargo test` before finishing. For faster inner-loop checks, run
+  `cargo clippy-fast` (checks the app binary only); Clippy already type-checks,
+  so avoid a separate `cargo check` pass. Live verification against the
+  configured dev deployment uses the read-only `cargo run --example smoke` and
+  the local app launch described in README/PLAN. If a check fails in untouched
+  pre-existing code, report it as pre-existing and do not fix unrelated files
+  as part of this change. Bun format/lint/test commands do not cover
+  `desktop/`.
 - Prove behavior directly (repro before/after, running the app, focused test);
   delete temporary repro tests unless they guard a realistic regression, and
   never weaken an assertion to make it pass.

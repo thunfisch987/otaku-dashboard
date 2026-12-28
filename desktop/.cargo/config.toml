@@ -2,6 +2,10 @@
 # Cap parallel rustc jobs at 4 to keep desktop build CPU near 50%.
 jobs = 4
 
+[alias]
+# Fast inner-loop Clippy check; use --all-targets before finishing.
+clippy-fast = "clippy --bin otaku-dashboard -- -D warnings"
+
 [target.x86_64-unknown-linux-gnu]
 linker = "clang"
 rustflags = ["-C", "link-arg=-fuse-ld=mold", "-C", "link-arg=-Wl,--threads=4"]
