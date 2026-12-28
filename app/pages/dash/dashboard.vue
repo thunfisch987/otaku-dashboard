@@ -124,8 +124,8 @@
 							<div>
 								<h3 class="font-semibold">Forms</h3>
 								<p class="text-sm text-muted">
-									Open the event form prototype. Submissions
-									are not saved yet.
+									Create preorder forms, share public links,
+									and review submissions.
 								</p>
 							</div>
 						</div>

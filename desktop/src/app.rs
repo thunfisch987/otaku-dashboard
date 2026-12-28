@@ -619,21 +619,21 @@ impl AppRoot {
                                 div()
                                     .font_family(mono())
                                     .text_size(px(12.))
-                                    .text_color(paper_2())
+                                    .text_color(on_primary())
                                     .child("ANITORIA TRIER · EVENT OPS"),
                             )
                             .child(
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .child(bold_text("OTAKU", 66., paper_2()))
-                                    .child(bold_text("DASHBOARD", 60., yellow())),
+                                    .child(bold_text("OTAKU", 66., on_primary()))
+                                    .child(bold_text("DASHBOARD", 60., yellow_soft())),
                             )
                             .child(
                                 div()
                                     .max_w(px(330.))
                                     .text_size(px(16.))
-                                    .text_color(paper_2())
+                                    .text_color(on_primary())
                                     .child("Stock, counter sales, and preorder prep for event day — one native app on the shared ledger."),
                             ),
                     )
@@ -656,7 +656,7 @@ impl AppRoot {
                                     .flex_row()
                                     .flex_wrap()
                                     .gap(px(8.))
-                                    .child(badge("SELL", yellow(), ink()))
+                                    .child(badge("SELL", yellow(), on_warning()))
                                     .child(badge("COUNT", ink(), paper_2()))
                                     .child(badge("PACK", paper_2(), ink()))
                                     .child(badge("REPEAT", blue(), on_info())),
@@ -841,7 +841,7 @@ impl AppRoot {
                                             .border_color(border())
                                             .font_family(mono())
                                             .text_size(px(10.))
-                                            .text_color(ink())
+                                            .text_color(on_warning())
                                             .child(initials),
                                     )
                                     .child(

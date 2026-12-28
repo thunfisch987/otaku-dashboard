@@ -79,6 +79,7 @@ pub enum InventoryModal {
     Edit {
         id: String,
         updated_at: i64,
+        expected_amount: i64,
         form: ProductFormInputs,
     },
     Delete {
@@ -307,6 +308,7 @@ impl AppRoot {
         self.inventory.modal = Some(InventoryModal::Edit {
             id: product.id.clone(),
             updated_at: product.updated_at.round() as i64,
+            expected_amount: product.amount,
             form,
         });
         cx.notify();
@@ -527,7 +529,11 @@ impl AppRoot {
     ) {
         enum Mode {
             Create { token: String },
-            Edit { id: String, updated_at: i64 },
+            Edit {
+                id: String,
+                updated_at: i64,
+                expected_amount: i64,
+            },
         }
         let Some(modal) = self.inventory.modal.as_ref() else {
             return;
@@ -562,11 +568,13 @@ impl AppRoot {
             InventoryModal::Edit {
                 id,
                 updated_at,
+                expected_amount,
                 form,
             } => (
                 Mode::Edit {
                     id: id.clone(),
                     updated_at: *updated_at,
+                    expected_amount: *expected_amount,
                 },
                 form.name.read(cx).value().trim().to_string(),
                 form.price.read(cx).value(),
@@ -691,8 +699,14 @@ impl AppRoot {
         if let Mode::Create { token } = &mode {
             args["createToken"] = json!(token);
         }
-        if let Mode::Edit { id, .. } = &mode {
+        if let Mode::Edit {
+            id,
+            expected_amount,
+            ..
+        } = &mode
+        {
             args["id"] = json!(id);
+            args["expectedAmount"] = json!(expected_amount);
         }
         if !shared_onigiri {
             if let Some(cents) = helper_cents {
@@ -721,12 +735,16 @@ impl AppRoot {
 
         let client = self.client.clone();
         let product_name = name.clone();
-        // The Rust HTTP layer has no products:update precondition parameter in the
-        // shared Convex function, so the edit handler itself checks updatedAt first.
+        // Check updatedAt first so an unrelated concurrent edit (for example a
+        // price change) is rejected with a clear message; expectedAmount also
+        // guards the stock update in the shared Convex mutation.
         self.spawn_session_task(
             cx,
             move || -> CoreResult<bool> {
-                if let Mode::Edit { id, updated_at } = &mode {
+                if let Mode::Edit {
+                    id, updated_at, ..
+                } = &mode
+                {
                     let current: Option<Product> =
                         client.query("products:getById", json!({ "id": id }))?;
                     match current {
@@ -2377,7 +2395,7 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                     div()
                         .text_size(px(13.))
                         .text_color(muted())
-                        .child("Products with sale history cannot be deleted — the server refuses and nothing is removed."),
+                        .child("Products with sale history or on a preorder form cannot be deleted — the server refuses and nothing is removed."),
                 )
                 .child(
                     div()
@@ -2471,7 +2489,7 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
                     div()
                         .text_size(px(13.))
                         .text_color(muted())
-                        .child("If any selected product has sale history, the server refuses the whole request and nothing is deleted."),
+                        .child("If any selected product has sale history or is used on a preorder form, the server refuses the whole request and nothing is deleted."),
                 )
                 .child(
                     div()

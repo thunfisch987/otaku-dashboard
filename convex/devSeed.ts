@@ -102,7 +102,7 @@ function requireDevTools() {
 			'Dev tools are disabled. Set ENABLE_DEV_TOOLS=true on this Convex ' +
 				'deployment with `bunx convex env set ENABLE_DEV_TOOLS true` for ' +
 				'a non-production site URL (see AGENTS.md, "Verifying signed-in ' +
-				'surfaces").',
+				'web surfaces in dev").',
 		);
 	}
 }

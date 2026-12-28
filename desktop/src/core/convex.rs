@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -300,7 +299,13 @@ impl ConvexClient {
     }
 
     /// Signs in with the seeded dev operator credentials from the environment.
+    /// Refuses before sending credentials unless the dev-login gate is open.
     pub fn dev_sign_in(&self) -> CoreResult<AuthUser> {
+        if !self.inner.config.dev_login_available() {
+            return Err(CoreError::rejected(
+                "Dev operator login is not available: it requires ENABLE_DEV_TOOLS, dev credentials, and a non-production origin.",
+            ));
+        }
         let (Some(email), Some(password)) = (
             self.inner.config.dev_auth_email.clone(),
             self.inner.config.dev_auth_password.clone(),
@@ -351,12 +356,7 @@ impl ConvexClient {
                 "Auth server did not return a Google sign-in URL.",
             ));
         };
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err(CoreError::rejected(
-                "Auth server returned an invalid sign-in URL.",
-            ));
-        }
-        Ok(url.to_string())
+        validate_google_sign_in_url(url)
     }
 
     fn verify_ott_login(&self, ott: &str) -> CoreResult<AuthUser> {
@@ -1006,22 +1006,24 @@ fn write_browser_response(
     stream.flush()
 }
 
+fn validate_google_sign_in_url(url: &str) -> CoreResult<String> {
+    let parsed = Url::parse(url)
+        .map_err(|_| CoreError::rejected("Auth server returned an invalid Google sign-in URL."))?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("accounts.google.com")
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err(CoreError::rejected(
+            "Auth server returned an invalid Google sign-in URL.",
+        ));
+    }
+    Ok(parsed.to_string())
+}
+
 fn open_in_browser(url: &str) -> std::io::Result<()> {
-    #[cfg(target_os = "windows")]
-    {
-        Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn()
-            .map(|_| ())
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open").arg(url).spawn().map(|_| ())
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        Command::new("xdg-open").arg(url).spawn().map(|_| ())
-    }
+    open::that_detached(url)
 }
 
 #[cfg(test)]
@@ -1071,6 +1073,40 @@ mod tests {
             inspect_callback_request(post, "/native/callback", "abc123"),
             CallbackRequest::BadRequest(_)
         ));
+    }
+
+    #[test]
+    fn google_sign_in_url_requires_https_google_host() {
+        let valid = "https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&scope=openid%20email&redirect_uri=http%3A%2F%2F127.0.0.1%3A3000%2Fnative%2Fcallback%3Fstate%3Dabc&response_type=code&state=xyz";
+        let accepted = validate_google_sign_in_url(valid).expect("valid Google URL");
+        assert_eq!(accepted, valid);
+        assert!(
+            accepted.contains("&scope=openid%20email&"),
+            "query separators must stay intact: {accepted}"
+        );
+
+        for rejected in [
+            "http://accounts.google.com/o/oauth2/v2/auth?test=1",
+            "https://evil.example/o/oauth2/v2/auth?test=1",
+            "https://accounts.google.com.evil.example/o/oauth2/v2/auth",
+            "https://accounts.google.com@evil.example/o/oauth2/v2/auth",
+            "https://user:pass@accounts.google.com/o/oauth2/v2/auth",
+            "https://accounts.google.com:8443/o/oauth2/v2/auth",
+            "https://localhost:3000/native/callback",
+            "javascript:alert(1)",
+            "not a url",
+        ] {
+            assert!(
+                validate_google_sign_in_url(rejected).is_err(),
+                "should reject {rejected:?}"
+            );
+        }
+
+        assert_eq!(
+            validate_google_sign_in_url("https://accounts.google.com:443/o/oauth2/v2/auth")
+                .expect("default HTTPS port"),
+            "https://accounts.google.com/o/oauth2/v2/auth"
+        );
     }
 
     #[test]
@@ -1330,6 +1366,172 @@ mod tests {
         assert_eq!(
             crate::core::session_store::load_cookie(&config.session_file()).as_deref(),
             Some("better-auth.session_token=test-session")
+        );
+    }
+
+    #[test]
+    fn dev_sign_in_refuses_when_gate_is_closed() {
+        let dir = TempDirGuard::new();
+        let cases = [
+            (
+                "dev tools disabled",
+                false,
+                Some("dev@example.test"),
+                Some("secret"),
+                "http://localhost:3001",
+            ),
+            (
+                "missing email",
+                true,
+                None,
+                Some("secret"),
+                "http://localhost:3001",
+            ),
+            (
+                "missing password",
+                true,
+                Some("dev@example.test"),
+                None,
+                "http://localhost:3001",
+            ),
+            (
+                "production origin",
+                true,
+                Some("dev@example.test"),
+                Some("secret"),
+                "https://www.lilbitgay.de",
+            ),
+        ];
+        for (label, dev_tools_enabled, email, password, auth_origin) in cases {
+            let config = Config {
+                convex_url: "http://127.0.0.1:1".to_string(),
+                convex_site_url: "http://127.0.0.1:1".to_string(),
+                auth_origin: auth_origin.to_string(),
+                native_auth_callback_url: "http://127.0.0.1:0/native/callback".to_string(),
+                preorder_public_url: "http://localhost:3001".to_string(),
+                dev_tools_enabled,
+                dev_auth_email: email.map(str::to_string),
+                dev_auth_password: password.map(str::to_string),
+                config_dir: dir.path().to_path_buf(),
+            };
+            assert!(!config.dev_login_available(), "{label}");
+            let client = ConvexClient::new(config).expect("client");
+            let error = client.dev_sign_in().expect_err(label);
+            assert!(error.is_rejected(), "{label}: {error:?}");
+            assert!(
+                error
+                    .message
+                    .contains("Dev operator login is not available"),
+                "{label}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn dev_sign_in_runs_when_gate_is_open() {
+        let mock = TcpListener::bind("127.0.0.1:0").expect("mock listener");
+        mock.set_nonblocking(true).expect("mock nonblocking");
+        let mock_url = format!("http://{}", mock.local_addr().expect("mock addr"));
+
+        let server = thread::spawn(move || -> Result<(), String> {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            for index in 0..3 {
+                let stream = loop {
+                    if Instant::now() >= deadline {
+                        return Err(format!("mock timed out after {index} requests"));
+                    }
+                    match mock.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => return Err(format!("mock accept failed: {error}")),
+                    }
+                };
+                let mut stream = stream;
+                let request = read_test_request(&mut stream)?;
+                match index {
+                    0 => {
+                        if request.method != "POST" || request.path != "/api/auth/sign-in/email" {
+                            return Err(format!("unexpected sign-in request: {request:?}"));
+                        }
+                        let body: Value = serde_json::from_str(&request.body)
+                            .map_err(|e| format!("bad sign-in body: {e}"))?;
+                        if body.get("email").and_then(Value::as_str) != Some("dev@example.test")
+                            || body.get("password").and_then(Value::as_str) != Some("secret")
+                        {
+                            return Err("sign-in request did not carry the dev credentials".into());
+                        }
+                        write_test_response(
+                            &mut stream,
+                            200,
+                            &[(
+                                "Set-Cookie",
+                                "better-auth.session_token=dev-session; Path=/; HttpOnly; SameSite=Lax",
+                            )],
+                            "{}",
+                        )?;
+                    }
+                    1 => {
+                        if request.method != "GET" || request.path != "/api/auth/convex/token" {
+                            return Err(format!("unexpected token request: {request:?}"));
+                        }
+                        if request.headers.get("cookie").map(String::as_str)
+                            != Some("better-auth.session_token=dev-session")
+                        {
+                            return Err(
+                                "token request did not carry the session cookie".to_string()
+                            );
+                        }
+                        write_test_response(&mut stream, 200, &[], r#"{"token":"dev-jwt"}"#)?;
+                    }
+                    2 => {
+                        if request.method != "POST" || request.path != "/api/query" {
+                            return Err(format!("unexpected query request: {request:?}"));
+                        }
+                        if request.headers.get("authorization").map(String::as_str)
+                            != Some("Bearer dev-jwt")
+                        {
+                            return Err("query request did not carry the JWT".to_string());
+                        }
+                        write_test_response(
+                            &mut stream,
+                            200,
+                            &[],
+                            r#"{"status":"success","value":{"name":"Dev Operator","email":"dev@example.test","banned":false}}"#,
+                        )?;
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            Ok(())
+        });
+
+        let dir = TempDirGuard::new();
+        let config = Config {
+            convex_url: mock_url.clone(),
+            convex_site_url: mock_url,
+            auth_origin: "http://localhost:3001".to_string(),
+            native_auth_callback_url: "http://127.0.0.1:0/native/callback".to_string(),
+            preorder_public_url: "http://localhost:3001".to_string(),
+            dev_tools_enabled: true,
+            dev_auth_email: Some("dev@example.test".to_string()),
+            dev_auth_password: Some("secret".to_string()),
+            config_dir: dir.path().to_path_buf(),
+        };
+        assert!(config.dev_login_available());
+        let client = ConvexClient::new(config.clone()).expect("client");
+        let sign_in = client.dev_sign_in();
+        server
+            .join()
+            .expect("mock thread panicked")
+            .expect("mock server failed");
+        let user = sign_in.expect("dev sign-in");
+        assert_eq!(user.display_name(), "Dev Operator");
+        assert_eq!(user.email, "dev@example.test");
+        assert_eq!(
+            crate::core::session_store::load_cookie(&config.session_file()).as_deref(),
+            Some("better-auth.session_token=dev-session")
         );
     }
 
