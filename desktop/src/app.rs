@@ -237,8 +237,12 @@ impl AppRoot {
         self.sales.reverting = false;
         self.sales.revert_error = None;
         self.sales.request_seq = sales_seq;
+        let exporting_totals = self.forms.exporting_totals;
+        let exporting_orders = self.forms.exporting_orders;
         self.forms = FormsState::default();
         self.forms.review_seq = review_seq;
+        self.forms.exporting_totals = exporting_totals;
+        self.forms.exporting_orders = exporting_orders;
         self._modal_subs.clear();
         self.theme_picker_open = false;
     }
@@ -301,6 +305,7 @@ impl AppRoot {
         self.login_error = None;
         self.reset_session_state();
         self.page = Page::Dashboard;
+        self.reset_session_state();
         self.load_dashboard(cx, false);
     }
 

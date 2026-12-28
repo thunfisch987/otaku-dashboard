@@ -182,7 +182,8 @@ Dev operator login works independently of Google and is the recommended local pa
 - CSV exports are written with UTF-8 BOM to the user’s Downloads folder (falling back to
   home): `stock-YYYY-MM-DD.csv`, `sales-YYYY-MM-DD.csv`,
   `preorder-<form>-YYYY-MM-DD-totals.csv`, `preorder-<form>-YYYY-MM-DD-orders.csv`.
-  A toast shows the saved path.
+  Existing files are not overwritten; a numeric suffix (`-2`, `-3`, …) is inserted
+  before `.csv` when the filename is already taken. A toast shows the saved path.
 
 ## Checks
 
