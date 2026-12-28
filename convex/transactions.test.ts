@@ -308,11 +308,21 @@ test('revertSale restores stock and deletes the sale with its line items', async
 		await t.run((ctx) => ctx.db.query('saleItems').collect()),
 	).toHaveLength(0);
 
+	// Retrying after a lost response must succeed without restoring stock
+	// again or recreating records.
 	await expect(
 		asOperator.mutation(api.transactions.revertSale, {
 			saleId: sale.saleId,
 		}),
-	).rejects.toThrow('Sale no longer exists');
+	).resolves.toBeNull();
+	expect((await t.run((ctx) => ctx.db.get(firstId)))?.amount).toBe(5);
+	expect((await t.run((ctx) => ctx.db.get(secondId)))?.amount).toBe(4);
+	expect(await t.run((ctx) => ctx.db.query('sales').collect())).toHaveLength(
+		0,
+	);
+	expect(
+		await t.run((ctx) => ctx.db.query('saleItems').collect()),
+	).toHaveLength(0);
 });
 
 test('rejects invalid quantities and empty carts without recording anything', async () => {

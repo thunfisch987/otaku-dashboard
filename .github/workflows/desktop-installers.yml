@@ -9,6 +9,8 @@ on:
         paths:
             - 'desktop/src/**'
             - 'desktop/assets/**'
+            - 'desktop/examples/**'
+            - 'desktop/docs/**'
             - 'desktop/packaging/**'
             - 'desktop/scripts/**'
             - 'desktop/.cargo/**'
@@ -17,6 +19,10 @@ on:
             - 'desktop/build.rs'
             - 'desktop/.env.example'
             - 'desktop/README.md'
+            - 'desktop/AGENTS.md'
+            - 'desktop/CLAUDE.md'
+            - 'design/tokens.json'
+            - 'design/generate.ts'
             - '.github/workflows/desktop-installers.yml'
 
 permissions:
@@ -27,8 +33,47 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    linux-checks:
+        name: Linux checks (fmt, clippy, test)
+        runs-on: ubuntu-latest
+        container:
+            image: archlinux:base-devel-20261220.0.641360
+        steps:
+            - name: Bootstrap Arch container tools
+              run: pacman -Syu --noconfirm --needed git ca-certificates curl
+
+            - name: Check out repository
+              uses: actions/checkout@v4
+
+            - name: Install Arch build dependencies and Rust 1.100.1
+              run: |
+                  pacman -Syu --noconfirm --needed \
+                    clang mold pkgconf \
+                    fontconfig freetype2 \
+                    wayland wayland-protocols libxkbcommon libxkbcommon-x11 \
+                    libx11 libxcb xcb-util-cursor xcb-util-wm xcb-util-renderutil \
+                    libxcursor libxi libxrandr libglvnd mesa vulkan-icd-loader vulkan-headers
+                  curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh
+                  sh /tmp/rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.100.1
+                  "$HOME/.cargo/bin/rustup" component add clippy rustfmt
+                  echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+            # desktop/.cargo/config.toml caps Cargo at 4 jobs and clang/mold at 4 linker threads.
+            - name: Check formatting
+              working-directory: desktop
+              run: cargo fmt --check
+
+            - name: Run Clippy
+              working-directory: desktop
+              run: cargo clippy --all-targets -- -D warnings
+
+            - name: Run tests
+              working-directory: desktop
+              run: cargo test
+
     linux-appimage:
         name: Linux AppImage (Arch x86_64)
+        needs: [linux-checks]
         runs-on: ubuntu-latest
         container:
             image: archlinux:base-devel-20261220.0.641360
@@ -64,6 +109,7 @@ jobs:
 
     windows-msi:
         name: Windows MSI (x86_64)
+        needs: [linux-checks]
         runs-on: windows-latest
         steps:
             - name: Check out repository
