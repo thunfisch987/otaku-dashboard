@@ -27,14 +27,16 @@ const MAX_FORM_TOTALS = 400;
 // reads the same values from ./sharedConstants so the two cannot drift.
 const MAX_SUBMISSIONS_PER_FORM = 2_000;
 
-// Coarse per-client throttling on top of the per-form submission cap. A client
-// identifier is browser-supplied and spoofable, so this only protects against
-// accidental request loops and casual cap burning, not a determined attacker.
+// Coarse per-network throttling on top of the per-form submission cap. The
+// throttle key is hashed from Convex's trusted request metadata (the client
+// IP), never accepted from caller arguments, so a submitter cannot switch
+// buckets by choosing a client identifier. Callers behind one shared venue
+// network or NAT therefore share a bucket; the per-form cap stays separate.
 // Window documents are bounded per form by accepted submissions; explicit
 // cleanup of expired rows is deliberately deferred until it is worth a cron.
 const SUBMISSION_WINDOW_MS = 10 * 60 * 1000;
-const MAX_SUBMISSIONS_PER_CLIENT_WINDOW = 8;
-const MAX_CLIENT_ID_LENGTH = 64;
+const MAX_SUBMISSIONS_PER_NETWORK_WINDOW = 8;
+const UNKNOWN_CLIENT_KEY = 'unknown-request-ip';
 // Consolidation bound for accidental duplicate window documents (see
 // claimSubmissionWindow); production duplicates are far below this.
 const MAX_WINDOW_DOCS = 8;
@@ -115,16 +117,27 @@ function requireFiniteNumber(value: number, label: string): number {
 	return value;
 }
 
-function requireClientId(value: string): string {
-	const clientId = value.trim();
-	if (!clientId || clientId.length > MAX_CLIENT_ID_LENGTH) {
-		throw new Error('This submission attempt is not valid');
-	}
-	return clientId;
+/**
+ * Derive the throttle bucket from trusted request metadata. The IP is hashed
+ * before storage, and callers cannot supply or override this value. When
+ * request metadata has no IP (for example a scheduled call), all such calls
+ * share one bucket rather than bypassing the limit.
+ */
+async function requestClientKey(ctx: MutationCtx): Promise<string> {
+	const { ip } = await ctx.meta.getRequestMetadata();
+	const source = ip?.trim();
+	if (!source) return UNKNOWN_CLIENT_KEY;
+	const digest = await crypto.subtle.digest(
+		'SHA-256',
+		new TextEncoder().encode(source),
+	);
+	return Array.from(new Uint8Array(digest), (byte) =>
+		byte.toString(16).padStart(2, '0'),
+	).join('');
 }
 
 /**
- * Validate and advance the per-client submission window. Runs inside the
+ * Validate and advance the per-network submission window. Runs inside the
  * submit transaction so the window increment rolls back together with the
  * submission when the mutation fails; a validated retry with a used token
  * never reaches this helper and does not consume the window.
@@ -137,19 +150,19 @@ function requireClientId(value: string): string {
 async function claimSubmissionWindow(
 	ctx: MutationCtx,
 	formId: Id<'preorderForms'>,
-	clientId: string,
 	now: number,
 ): Promise<void> {
+	const clientKey = await requestClientKey(ctx);
 	const windowDocs = await ctx.db
 		.query('preorderFormSubmissionWindows')
 		.withIndex('by_formId_and_clientId', (q) =>
-			q.eq('formId', formId).eq('clientId', clientId),
+			q.eq('formId', formId).eq('clientId', clientKey),
 		)
 		.take(MAX_WINDOW_DOCS);
 	if (windowDocs.length === 0) {
 		await ctx.db.insert('preorderFormSubmissionWindows', {
 			formId,
-			clientId,
+			clientId: clientKey,
 			windowStart: now,
 			submissionCount: 1,
 		});
@@ -163,9 +176,9 @@ async function claimSubmissionWindow(
 		(total, doc) => total + doc.submissionCount,
 		0,
 	);
-	if (windowCount >= MAX_SUBMISSIONS_PER_CLIENT_WINDOW) {
+	if (windowCount >= MAX_SUBMISSIONS_PER_NETWORK_WINDOW) {
 		throw new Error(
-			'Too many orders were placed from this device recently. Please try again in about 10 minutes.',
+			'Too many orders were placed from this network recently. Please try again in about 10 minutes.',
 		);
 	}
 	// Keep the earliest fresh window boundary; expired documents start a new
@@ -467,13 +480,12 @@ export const setActive = mutation({
 export const publicForm = query({
 	args: {
 		slug: v.string(),
-		// Supplied by the client so open/closed state is evaluated against a
-		// fresh timestamp instead of a cached wall-clock read. A caller can
-		// lie about `now` (e.g. pass a timestamp before the close time) to
-		// read the item data of an active form whose window has passed; that
-		// is accepted because item names and prices are not secrets, and
-		// `submit` always re-validates with the server clock.
-		now: v.optional(v.number()),
+		// Required so the query stays deterministic. A caller can lie about
+		// `now` (e.g. pass a timestamp before the close time) to read item
+		// data of an active form whose window has passed; that is accepted
+		// because item names and prices are not secrets, and `submit` always
+		// re-validates with the server clock.
+		now: v.number(),
 	},
 	returns: v.union(v.null(), publicFormValidator),
 	handler: async (ctx, args) => {
@@ -482,7 +494,7 @@ export const publicForm = query({
 			return null;
 		}
 
-		const now = args.now ?? Date.now();
+		const now = args.now;
 		requireFiniteNumber(now, 'Current time');
 
 		const form = await ctx.db
@@ -566,13 +578,13 @@ export const publicForm = query({
 /**
  * Unauthenticated preorder submission. Records the request only; it NEVER
  * reserves or deducts stock and never creates a sale. Rate limiting is coarse:
- * per (form, client identifier) window counters on top of the per-form cap.
+ * a per-network window keyed on trusted request metadata on top of the
+ * per-form submission cap.
  */
 export const submit = mutation({
 	args: {
 		slug: v.string(),
 		submissionToken: v.string(),
-		clientId: v.string(),
 		firstName: v.string(),
 		lastName: v.string(),
 		isHelper: v.boolean(),
@@ -603,7 +615,6 @@ export const submit = mutation({
 		if (submissionToken.length < 16 || submissionToken.length > 120) {
 			throw new Error('This submission attempt is not valid');
 		}
-		const clientId = requireClientId(args.clientId);
 
 		const firstName = requirePersonName(args.firstName, 'First name');
 		const lastName = requirePersonName(args.lastName, 'Last name');
@@ -742,7 +753,7 @@ export const submit = mutation({
 		const now = Date.now();
 		// Coarse abuse throttle: counted only on accepted submissions, inside
 		// the same transaction as their writes.
-		await claimSubmissionWindow(ctx, form._id, clientId, now);
+		await claimSubmissionWindow(ctx, form._id, now);
 		const submissionId = await ctx.db.insert('preorderSubmissions', {
 			formId: form._id,
 			submissionToken,
@@ -943,7 +954,11 @@ export const removeSubmission = mutation({
 
 /** Preparation quantity per configured product for one form. */
 export const preparationTotals = query({
-	args: { formId: v.id('preorderForms') },
+	args: {
+		formId: v.id('preorderForms'),
+		// Cache-buster for explicit client retries; not read by the handler.
+		retryNonce: v.optional(v.number()),
+	},
 	returns: v.array(preparationTotalValidator),
 	handler: async (ctx, args) => {
 		const identity = await ctx.auth.getUserIdentity();

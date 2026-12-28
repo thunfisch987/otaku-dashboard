@@ -8,7 +8,7 @@
 			<NuxtImg
 				src="pwa-192x192.png"
 				class="h-16 w-16"
-				alt="Logo der Anitoria Trier"
+				alt="Anitoria Trier logo"
 			/>
 		</template>
 
@@ -128,12 +128,12 @@ const route = useRoute();
 
 const items = computed<MaguroNavLink[]>(() => [
 	{
-		label: 'Overview',
+		label: 'Dashboard',
 		to: '/dash/dashboard',
 		active: route.path === '/dash/dashboard',
 	},
 	{
-		label: 'Forms',
+		label: 'Preorder forms',
 		to: '/dash/forms',
 		active: route.path === '/dash/forms',
 	},
@@ -148,7 +148,7 @@ const items = computed<MaguroNavLink[]>(() => [
 		active: route.path === '/dash/pointofsale',
 	},
 	{
-		label: 'Transaktionen',
+		label: 'Sales records',
 		to: '/dash/transactions',
 		active: route.path === '/dash/transactions',
 	},
