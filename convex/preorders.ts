@@ -487,14 +487,12 @@ export const publicForm = query({
 			let price = product.price;
 			if (product.category === 'onigiri') {
 				if (!onigiriPricingLoaded) {
-					// .first() instead of .unique(): a stray duplicate pricing row
-					// (import/repair) must not break the public form.
 					onigiriPricing = await ctx.db
 						.query('productCategoryPricing')
 						.withIndex('by_category', (q) =>
 							q.eq('category', 'onigiri'),
 						)
-						.first();
+						.unique();
 					onigiriPricingLoaded = true;
 				}
 				if (onigiriPricing) price = onigiriPricing.price;
@@ -660,7 +658,12 @@ export const submit = mutation({
 			.query('preorderFormStats')
 			.withIndex('by_formId', (q) => q.eq('formId', form._id))
 			.unique();
-		if ((formStats?.submissionCount ?? 0) >= MAX_SUBMISSIONS_PER_FORM) {
+		if (!formStats) {
+			throw new Error(
+				'This preorder form is missing its submission counter.',
+			);
+		}
+		if (formStats.submissionCount >= MAX_SUBMISSIONS_PER_FORM) {
 			throw new Error(
 				'This preorder form has reached its order limit. Please contact the event organizers.',
 			);
@@ -711,6 +714,7 @@ export const submit = mutation({
 			lastName,
 			isHelper: args.isHelper,
 			confirmed: true,
+			itemsSnapshot: [],
 		});
 
 		const itemsSnapshot: {
@@ -739,33 +743,21 @@ export const submit = mutation({
 				.withIndex('by_formId_and_productId', (q) =>
 					q.eq('formId', form._id).eq('productId', productId),
 				)
-				.first();
-			if (totals) {
-				await ctx.db.patch(totals._id, {
-					quantity: totals.quantity + quantity,
-					updatedAt: now,
-				});
-			} else {
-				// Only possible for forms created before totals were initialized.
-				await ctx.db.insert('preorderFormTotals', {
-					formId: form._id,
-					productId,
-					quantity,
-					updatedAt: now,
-				});
+				.unique();
+			if (!totals) {
+				throw new Error(
+					`Preparation totals for ${item.productName} are missing. The submission was not recorded.`,
+				);
 			}
+			await ctx.db.patch(totals._id, {
+				quantity: totals.quantity + quantity,
+				updatedAt: now,
+			});
 		}
 		await ctx.db.patch(submissionId, { itemsSnapshot });
-		if (formStats) {
-			await ctx.db.patch(formStats._id, {
-				submissionCount: formStats.submissionCount + 1,
-			});
-		} else {
-			await ctx.db.insert('preorderFormStats', {
-				formId: form._id,
-				submissionCount: 1,
-			});
-		}
+		await ctx.db.patch(formStats._id, {
+			submissionCount: formStats.submissionCount + 1,
+		});
 
 		return {
 			submissionId,
@@ -797,26 +789,10 @@ export const listSubmissions = query({
 
 		return {
 			...results,
-			page: await Promise.all(
-				results.page.map(async (submission) => {
-					const { itemsSnapshot, ...submissionFields } = submission;
-					const items =
-						itemsSnapshot ??
-						(
-							await ctx.db
-								.query('preorderSubmissionItems')
-								.withIndex('by_submissionId', (q) =>
-									q.eq('submissionId', submission._id),
-								)
-								.take(MAX_FORM_ITEMS)
-						).map(({ _id, productName, quantity }) => ({
-							_id,
-							productName,
-							quantity,
-						}));
-					return { ...submissionFields, items };
-				}),
-			),
+			page: results.page.map((submission) => {
+				const { itemsSnapshot, ...submissionFields } = submission;
+				return { ...submissionFields, items: itemsSnapshot };
+			}),
 		};
 	},
 });
@@ -856,34 +832,26 @@ export const removeSubmission = mutation({
 
 		const now = Date.now();
 		for (const item of items) {
-			// Subtract across every totals document for the product: totals
-			// documents are summed on the read paths, so stopping at the first
-			// match could leave the preparation total overstated.
-			let remaining = item.quantity;
-			const totalsDocs = await ctx.db
+			const totals = await ctx.db
 				.query('preorderFormTotals')
 				.withIndex('by_formId_and_productId', (q) =>
 					q.eq('formId', item.formId).eq('productId', item.productId),
 				)
-				.take(MAX_FORM_TOTALS);
-			for (const totals of totalsDocs) {
-				if (remaining === 0) break;
-				const subtracted = Math.min(totals.quantity, remaining);
-				await ctx.db.patch(totals._id, {
-					quantity: totals.quantity - subtracted,
-					updatedAt: now,
-				});
-				remaining -= subtracted;
-			}
+				.unique();
 			// Totals should never fall below the recorded submissions. Reaching
 			// this point means the bookkeeping has drifted; surface it to the
 			// operator instead of silently normalizing it away (the transaction
 			// rolls back, so nothing is half-removed).
-			if (remaining > 0) {
+			if (!totals || totals.quantity < item.quantity) {
+				const missing = item.quantity - (totals?.quantity ?? 0);
 				throw new Error(
-					`Preparation totals for ${item.productName} are inconsistent (missing ${remaining} items). The removal was aborted; nothing was changed.`,
+					`Preparation totals for ${item.productName} are inconsistent (missing ${missing} items). The removal was aborted; nothing was changed.`,
 				);
 			}
+			await ctx.db.patch(totals._id, {
+				quantity: totals.quantity - item.quantity,
+				updatedAt: now,
+			});
 			await ctx.db.delete(item._id);
 		}
 
@@ -891,11 +859,14 @@ export const removeSubmission = mutation({
 			.query('preorderFormStats')
 			.withIndex('by_formId', (q) => q.eq('formId', submission.formId))
 			.unique();
-		if (stats && stats.submissionCount > 0) {
-			await ctx.db.patch(stats._id, {
-				submissionCount: stats.submissionCount - 1,
-			});
+		if (!stats || stats.submissionCount <= 0) {
+			throw new Error(
+				'Submission counter is inconsistent. The removal was aborted; nothing was changed.',
+			);
 		}
+		await ctx.db.patch(stats._id, {
+			submissionCount: stats.submissionCount - 1,
+		});
 
 		await ctx.db.delete(args.submissionId);
 		return null;
@@ -934,23 +905,32 @@ export const preparationTotals = query({
 
 		const totalByProduct = new Map<Id<'products'>, number>();
 		for (const total of totals) {
-			totalByProduct.set(
-				total.productId,
-				(totalByProduct.get(total.productId) ?? 0) + total.quantity,
-			);
+			if (totalByProduct.has(total.productId)) {
+				throw new Error(
+					'Preparation totals are inconsistent: duplicate product rows.',
+				);
+			}
+			totalByProduct.set(total.productId, total.quantity);
 		}
 
-		return items.map((item) => ({
-			productId: item.productId,
-			productName: item.productName,
-			section: item.section,
-			totalQuantity: totalByProduct.get(item.productId) ?? 0,
-			unitSupplyCost: item.supplyCost ?? null,
-			totalSupplyCost:
-				item.supplyCost === undefined
-					? null
-					: (totalByProduct.get(item.productId) ?? 0) *
-						item.supplyCost,
-		}));
+		return items.map((item) => {
+			const totalQuantity = totalByProduct.get(item.productId);
+			if (totalQuantity === undefined) {
+				throw new Error(
+					`Preparation totals for ${item.productName} are missing.`,
+				);
+			}
+			return {
+				productId: item.productId,
+				productName: item.productName,
+				section: item.section,
+				totalQuantity,
+				unitSupplyCost: item.supplyCost ?? null,
+				totalSupplyCost:
+					item.supplyCost === undefined
+						? null
+						: totalQuantity * item.supplyCost,
+			};
+		});
 	},
 });
