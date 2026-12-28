@@ -17,6 +17,13 @@ export const productCategoryValidator = v.union(
 
 const applicationTables = {
 	products: defineTable({
+		// Client-generated idempotency token for the create session; a retried
+		// create with the same token returns the committed product instead of
+		// inserting a duplicate.
+		createToken: v.string(),
+		// Normalized create inputs captured at commit time, so later edits and
+		// sales do not make an unchanged retry look like a different request.
+		createFingerprint: v.string(),
 		productname: v.string(),
 		picture: v.optional(v.string()),
 		price: v.number(),
@@ -30,6 +37,7 @@ const applicationTables = {
 		amount: v.number(),
 		updatedAt: v.number(),
 	})
+		.index('by_createToken', ['createToken'])
 		.index('by_productname', ['productname'])
 		.index('by_category', ['category', 'productname'])
 		.index('by_supplier', ['supplier']),
@@ -83,6 +91,14 @@ const applicationTables = {
 		.index('by_productsId', ['productsId']),
 
 	preorderForms: defineTable({
+		// Client-generated idempotency token for the create session; a retried
+		// create with the same token returns the committed form instead of
+		// inserting a duplicate.
+		createToken: v.string(),
+		// Normalized create inputs captured at commit time, so later edits and
+		// status changes do not make an unchanged retry look like a different
+		// request.
+		createFingerprint: v.string(),
 		name: v.string(),
 		eventDate: v.number(),
 		closeAt: v.union(v.number(), v.null()),
@@ -91,7 +107,9 @@ const applicationTables = {
 		includeFood: v.boolean(),
 		includeSnacks: v.boolean(),
 		updatedAt: v.number(),
-	}).index('by_slug', ['slug']),
+	})
+		.index('by_createToken', ['createToken'])
+		.index('by_slug', ['slug']),
 
 	preorderFormItems: defineTable({
 		formId: v.id('preorderForms'),

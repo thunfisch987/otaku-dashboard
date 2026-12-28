@@ -7,6 +7,7 @@ import schema from './schema';
 import { modules } from './test.setup';
 
 const operator = { subject: 'operator-1', name: 'Operator One' };
+let seedTokenCounter = 0;
 
 type Test = TestConvex<typeof schema>;
 
@@ -23,8 +24,11 @@ async function seedProduct(
 		amount?: number;
 	} = {},
 ): Promise<Id<'products'>> {
+	seedTokenCounter += 1;
 	return await t.run((ctx) =>
 		ctx.db.insert('products', {
+			createToken: `seed-product-token-${String(seedTokenCounter).padStart(6, '0')}`,
+			createFingerprint: `seed-product-fingerprint-${String(seedTokenCounter).padStart(6, '0')}`,
 			productname: 'Onigiri',
 			category: 'onigiri',
 			supplier: 'Otaku',
@@ -77,6 +81,7 @@ test('product queries and mutations require an operator identity', async () => {
 	).rejects.toThrow('Not authenticated');
 	await expect(
 		t.mutation(api.products.create, {
+			createToken: 'anonymous-create-token-0001',
 			productname: 'New',
 			category: 'other',
 			price: 1,
@@ -174,6 +179,7 @@ test('create seeds shared Onigiri pricing and rejects conflicting helper prices'
 
 	await expect(
 		asOperator.mutation(api.products.create, {
+			createToken: 'zero-onigiri-token-0001',
 			productname: 'Zero Onigiri',
 			category: 'onigiri',
 			price: 0,
@@ -189,7 +195,8 @@ test('create seeds shared Onigiri pricing and rejects conflicting helper prices'
 		await t.run((ctx) => ctx.db.query('productCategoryPricing').collect()),
 	).toHaveLength(0);
 
-	const firstId = await asOperator.mutation(api.products.create, {
+	const firstCreated = await asOperator.mutation(api.products.create, {
+		createToken: 'first-onigiri-token-0001',
 		productname: 'First Onigiri',
 		category: 'onigiri',
 		price: 3.5,
@@ -198,7 +205,7 @@ test('create seeds shared Onigiri pricing and rejects conflicting helper prices'
 		supplier: 'HDJ',
 		amount: 12,
 	});
-	const first = await t.run((ctx) => ctx.db.get(firstId));
+	const first = await t.run((ctx) => ctx.db.get(firstCreated.productId));
 	expect(first).toMatchObject({
 		productname: 'First Onigiri',
 		price: 3.5,
@@ -211,6 +218,7 @@ test('create seeds shared Onigiri pricing and rejects conflicting helper prices'
 
 	await expect(
 		asOperator.mutation(api.products.create, {
+			createToken: 'conflicting-onigiri-token-0001',
 			productname: 'Conflicting Onigiri',
 			category: 'onigiri',
 			price: 9,
@@ -225,7 +233,8 @@ test('create seeds shared Onigiri pricing and rejects conflicting helper prices'
 		pricing,
 	);
 
-	const sharedId = await asOperator.mutation(api.products.create, {
+	const sharedCreated = await asOperator.mutation(api.products.create, {
+		createToken: 'shared-price-onigiri-token-0001',
 		productname: 'Shared Price Onigiri',
 		category: 'onigiri',
 		price: 99,
@@ -233,7 +242,7 @@ test('create seeds shared Onigiri pricing and rejects conflicting helper prices'
 		supplier: 'Otaku',
 		amount: 3,
 	});
-	const shared = await t.run((ctx) => ctx.db.get(sharedId));
+	const shared = await t.run((ctx) => ctx.db.get(sharedCreated.productId));
 	expect(shared).toMatchObject({ price: 3.5, helperPrice: 2.5 });
 });
 
@@ -492,6 +501,8 @@ test('getOnigiriPricingImpact counts onigiri products and currently open forms',
 			closeAt: number | null;
 		}) =>
 			ctx.db.insert('preorderForms', {
+				createToken: `form-token-${Math.random()}`,
+				createFingerprint: `form-fingerprint-${Math.random()}`,
 				name: 'Form',
 				eventDate: now + 1000,
 				closeAt: fields.closeAt,
@@ -529,6 +540,7 @@ async function createFormWithProduct(
 	name: string,
 ) {
 	return await t.withIdentity(operator).mutation(api.preorders.createForm, {
+		createToken: `create-form-token-${name}-1234567890`,
 		name,
 		eventDate: 1,
 		closeAt: null,
@@ -659,12 +671,126 @@ test('remove and removeMany still delete products with no sales or preorder form
 	expect(await t.run((ctx) => ctx.db.get(firstBatchId))).toBeNull();
 	expect(await t.run((ctx) => ctx.db.get(secondBatchId))).toBeNull();
 });
+const productArgs = {
+	createToken: 'product-create-token-1234567890',
+	productname: 'Yakisoba',
+	category: 'food' as const,
+	supplier: 'HDJ' as const,
+	price: 5,
+	helperPrice: 4,
+	supplyCost: 2,
+	amount: 12,
+};
+
+test('create is idempotent per createToken and rejects changed details', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+
+	const first = await asOperator.mutation(api.products.create, productArgs);
+	expect(first.duplicate).toBe(false);
+
+	const replay = await asOperator.mutation(api.products.create, productArgs);
+	expect(replay).toEqual({ productId: first.productId, duplicate: true });
+
+	// A later sale or edit changes the live product row; an unchanged retry
+	// still matches the committed create inputs.
+	await t.run((ctx) => ctx.db.patch(first.productId, { amount: 3 }));
+	const replayAfterSale = await asOperator.mutation(
+		api.products.create,
+		productArgs,
+	);
+	expect(replayAfterSale).toEqual({
+		productId: first.productId,
+		duplicate: true,
+	});
+
+	const products = await t.run((ctx) => ctx.db.query('products').collect());
+	expect(products).toHaveLength(1);
+	expect(products[0]).toMatchObject({
+		_id: first.productId,
+		productname: 'Yakisoba',
+		price: 5,
+		helperPrice: 4,
+		supplyCost: 2,
+		amount: 3,
+		createToken: productArgs.createToken,
+	});
+
+	await expect(
+		asOperator.mutation(api.products.create, {
+			...productArgs,
+			productname: 'Changed name',
+		}),
+	).rejects.toThrow('different product details');
+	await expect(
+		asOperator.mutation(api.products.create, {
+			...productArgs,
+			price: 6,
+			helperPrice: 5,
+		}),
+	).rejects.toThrow('different product details');
+	expect(
+		await t.run((ctx) => ctx.db.query('products').collect()),
+	).toHaveLength(1);
+
+	await expect(
+		t.mutation(api.products.create, {
+			...productArgs,
+			createToken: 'anonymous-product-token-0001',
+		}),
+	).rejects.toThrow('Not authenticated');
+});
+
+test('replaying a first onigiri create does not duplicate shared pricing', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+	const args = {
+		createToken: 'onigiri-create-token-1234567890',
+		productname: 'Onigiri Tuna',
+		category: 'onigiri' as const,
+		supplier: 'Otaku' as const,
+		price: 3,
+		helperPrice: 2.5,
+		amount: 20,
+	};
+
+	const first = await asOperator.mutation(api.products.create, args);
+	const replay = await asOperator.mutation(api.products.create, args);
+	expect(replay).toEqual({ productId: first.productId, duplicate: true });
+
+	expect(
+		await t.run((ctx) => ctx.db.query('products').collect()),
+	).toHaveLength(1);
+	const pricingRows = await t.run((ctx) =>
+		ctx.db.query('productCategoryPricing').collect(),
+	);
+	expect(pricingRows).toHaveLength(1);
+	expect(pricingRows[0]).toMatchObject({ price: 3, helperPrice: 2.5 });
+
+	// Shared pricing changes do not make an unchanged retry look like a
+	// different create request.
+	await t.run(async (ctx) => {
+		await ctx.db.patch(pricingRows[0]!._id, {
+			price: 3.5,
+			helperPrice: 2.75,
+		});
+	});
+	const afterPricingChange = await asOperator.mutation(
+		api.products.create,
+		args,
+	);
+	expect(afterPricingChange).toEqual({
+		productId: first.productId,
+		duplicate: true,
+	});
+});
 
 test('shared Onigiri pricing stays canonical and rejects a zero regular price', async () => {
 	const t = convexTest(schema, modules);
 	const asOperator = t.withIdentity(operator);
 
-	const firstId = await asOperator.mutation(api.products.create, {
+	const firstCreated = await asOperator.mutation(api.products.create, {
+		createToken: 'shared-pricing-onigiri-a-token-0001',
 		productname: 'Onigiri A',
 		category: 'onigiri',
 		price: 3,
@@ -672,18 +798,21 @@ test('shared Onigiri pricing stays canonical and rejects a zero regular price', 
 		supplier: 'HDJ',
 		amount: 10,
 	});
+	const firstId = firstCreated.productId;
 	expect(
 		await asOperator.query(api.products.getOnigiriPricing, {}),
 	).toMatchObject({ price: 3, helperPrice: 2.5 });
 
 	// Later Onigiri products take the shared regular and helper prices.
-	const secondId = await asOperator.mutation(api.products.create, {
+	const secondCreated = await asOperator.mutation(api.products.create, {
+		createToken: 'shared-pricing-onigiri-b-token-0001',
 		productname: 'Onigiri B',
 		category: 'onigiri',
 		price: 9,
 		supplier: 'Otaku',
 		amount: 5,
 	});
+	const secondId = secondCreated.productId;
 	expect(
 		(await asOperator.query(api.products.getById, { id: secondId }))?.price,
 	).toBe(3);
@@ -694,6 +823,7 @@ test('shared Onigiri pricing stays canonical and rejects a zero regular price', 
 
 	await expect(
 		asOperator.mutation(api.products.create, {
+			createToken: 'shared-pricing-onigiri-c-token-0001',
 			productname: 'Onigiri C',
 			category: 'onigiri',
 			price: 3,
