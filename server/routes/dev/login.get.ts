@@ -2,7 +2,7 @@
  * Dev-only convenience login for automated browser checks.
  *
  * Only exists while running `nuxt dev` and only when ENABLE_DEV_TOOLS is set
- * for a non-production site URL. It signs in as the seeded operator account
+ * for a loopback dev site URL. It signs in as the seeded operator account
  * through the normal same-origin /api/auth proxy, so the session cookie stays
  * first-party and nuxt-convex's cookie→JWT exchange keeps working exactly like
  * a human login.

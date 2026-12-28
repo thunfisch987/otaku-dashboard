@@ -42,6 +42,18 @@ export function isProductionDevLoginSite(siteUrl: string | undefined): boolean {
 	}
 }
 
+const DEV_LOGIN_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+function isLoopbackDevLoginSite(siteUrl: string): boolean {
+	try {
+		const url = new URL(siteUrl);
+		if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+		return DEV_LOGIN_HOSTNAMES.has(url.hostname.toLowerCase());
+	} catch {
+		return false;
+	}
+}
+
 export function isDevLoginRouteEnabled(options: {
 	isDev: boolean;
 	enableDevTools: string | undefined;
@@ -51,7 +63,8 @@ export function isDevLoginRouteEnabled(options: {
 		options.isDev &&
 		options.enableDevTools === 'true' &&
 		Boolean(options.siteUrl) &&
-		!isProductionDevLoginSite(options.siteUrl)
+		!isProductionDevLoginSite(options.siteUrl) &&
+		isLoopbackDevLoginSite(options.siteUrl ?? '')
 	);
 }
 
