@@ -24,38 +24,38 @@ serves four modes described below.
 
 ## Roster
 
-| Member          | Provider instance | Model ID                       | Options                 | Route                    |
-| --------------- | ----------------- | ------------------------------ | ----------------------- | ------------------------ |
-| Luna (primary)  | `codex`           | `gpt-6-luna`                   | `reasoningEffort: high` | Codex usage allowance    |
-| Luna (fallback) | `opencode`        | `openrouter/openai/gpt-6-luna` | `variant: high`         | Paid OpenRouter fallback |
-| Haiku           | `opencode`        | `opencode-go/claude-haiku-5-5` | `variant: high`         | OpenCode Go              |
+| Member          | Provider instance | Model ID                       | Options                 | Route                 |
+| --------------- | ----------------- | ------------------------------ | ----------------------- | --------------------- |
+| Luna (primary)  | `codex`           | `gpt-6-luna`                   | `reasoningEffort: high` | Codex usage allowance |
+| Luna (fallback) | `opencode`        | `opencode-go/gpt-6-luna`       | `variant: high`         | OpenCode Go           |
+| Haiku           | `opencode`        | `opencode-go/claude-haiku-5-5` | `variant: high`         | OpenCode Go           |
 
 Luna must be used through Codex first. Only after Codex usage is exhausted (the
 harness shows no Codex usage left, or the Codex launch is refused for
-usage/quota) should Luna run through OpenRouter. Do not route Luna to OpenRouter
-preemptively. OpenRouter is a fallback route for the same Luna member, not a
-third panel member; `opencode-go/gpt-6-luna` is not a Luna route. Haiku stays
-on OpenCode Go. Keep review material focused on important hunks rather than
-whole generated diffs.
+usage/quota) should Luna run through OpenCode Go. Do not route Luna to OpenCode
+Go preemptively. OpenCode Go is a fallback route for the same Luna member, not
+a third panel member; OpenRouter is not a Luna route. Haiku stays on OpenCode
+Go. Keep review material focused on important hunks rather than whole
+generated diffs.
 
 The table is a snapshot, not a contract; model IDs, options, and billing drift.
 Call `orchestrator_capabilities` once per thread before the first
 `delegate_task` (with `search` when a model is missing) to confirm provider
 instance, IDs, and options. Treat a model as available only when this harness
 can route to it. Luna primary uses the Codex `gpt-6-luna` route above; for
-Haiku and the Luna fallback use the paid `opencode-go/*` and `openrouter/*` IDs,
-not free variants. Single-reviewer mode follows the exact model the user names.
+Haiku and the Luna fallback use the paid `opencode-go/*` IDs, not free
+variants. Single-reviewer mode follows the exact model the user names.
 
 If a pre-launch roster check finds a member missing or unroutable, tell the
 user before launching and ask via the harness question tool whether to proceed
 with fewer members or edit the roster. Do not silently substitute or fall back
 to a free variant. For Luna, a Codex refusal because Codex usage/quota is
-exhausted is the planned exception: launch the OpenRouter fallback in the same
+exhausted is the planned exception: launch the OpenCode Go fallback in the same
 round as the same Luna member with the same prompt/material, without waiting
 for Haiku's result; it counts as one Luna member and never runs alongside the
 Codex route in the same round. If Codex fails for any other reason, or the
-OpenRouter fallback is unavailable or fails, report that member as unavailable;
-do not substitute `opencode-go/gpt-6-luna` or retry repeatedly. If a launch
+OpenCode Go fallback is unavailable or fails, report that member as
+unavailable; do not substitute another model or retry repeatedly. If a launch
 fails after the round starts, record that member as unavailable and continue
 with the other launched reviewers.
 
@@ -112,7 +112,7 @@ with the other launched reviewers.
     - Haiku: `{ providerInstanceId: "opencode", model: "opencode-go/claude-haiku-5-5", options: { variant: "high" } }`
     - Luna primary: `{ providerInstanceId: "codex", model: "gpt-6-luna", options: { reasoningEffort: "high" } }`
     - Luna fallback, only once Codex usage is exhausted:
-      `{ providerInstanceId: "opencode", model: "openrouter/openai/gpt-6-luna", options: { variant: "high" } }`
+      `{ providerInstanceId: "opencode", model: "opencode-go/gpt-6-luna", options: { variant: "high" } }`
 
     Keep reviewers read-only: tell them not to edit files or raise runtime mode.
     Use asynchronous launches; collect results through the harness completion/wait
@@ -137,7 +137,7 @@ with the other launched reviewers.
   columns for rounds 1–3; mark missing scores as `no score`, never infer one.
   Keep any non-blocking notes (pre-existing, out-of-scope, nitpicks) separate
   from the issue count and score. Name the reviewers and which
-  route Luna used (Codex or OpenRouter). This workflow is local; do not add
+  route Luna used (Codex or OpenCode Go). This workflow is local; do not add
   council results to PR descriptions unless the user asks.
 
 ## Modes
