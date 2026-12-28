@@ -225,7 +225,7 @@ export const insertDemoData = internalMutation({
 		const onigiriPricing = await ctx.db
 			.query('productCategoryPricing')
 			.withIndex('by_category', (q) => q.eq('category', 'onigiri'))
-			.first();
+			.unique();
 		if (!onigiriPricing) {
 			await ctx.db.insert('productCategoryPricing', {
 				category: 'onigiri',
@@ -457,6 +457,10 @@ export const insertDemoData = internalMutation({
 				includeSnacks: true,
 				updatedAt: now,
 			});
+			await ctx.db.insert('preorderFormStats', {
+				formId,
+				submissionCount: 0,
+			});
 		}
 
 		const formItems = await ctx.db
@@ -545,6 +549,7 @@ export const insertDemoData = internalMutation({
 				lastName: seed.lastName,
 				isHelper: seed.isHelper,
 				confirmed: true,
+				itemsSnapshot: [],
 			});
 
 			const itemsSnapshot: {
@@ -575,20 +580,16 @@ export const insertDemoData = internalMutation({
 					.withIndex('by_formId_and_productId', (q) =>
 						q.eq('formId', formId).eq('productId', product._id),
 					)
-					.first();
-				if (totals) {
-					await ctx.db.patch(totals._id, {
-						quantity: totals.quantity + quantity,
-						updatedAt: now,
-					});
-				} else {
-					await ctx.db.insert('preorderFormTotals', {
-						formId,
-						productId: product._id,
-						quantity,
-						updatedAt: now,
-					});
+					.unique();
+				if (!totals) {
+					throw new Error(
+						`Demo form totals are missing for ${product.productname}. Run bun run seed:dev:reset.`,
+					);
 				}
+				await ctx.db.patch(totals._id, {
+					quantity: totals.quantity + quantity,
+					updatedAt: now,
+				});
 			}
 			await ctx.db.patch(submissionId, { itemsSnapshot });
 
@@ -596,16 +597,14 @@ export const insertDemoData = internalMutation({
 				.query('preorderFormStats')
 				.withIndex('by_formId', (q) => q.eq('formId', formId))
 				.unique();
-			if (stats) {
-				await ctx.db.patch(stats._id, {
-					submissionCount: stats.submissionCount + 1,
-				});
-			} else {
-				await ctx.db.insert('preorderFormStats', {
-					formId,
-					submissionCount: 1,
-				});
+			if (!stats) {
+				throw new Error(
+					'Demo form stats are missing. Run bun run seed:dev:reset.',
+				);
 			}
+			await ctx.db.patch(stats._id, {
+				submissionCount: stats.submissionCount + 1,
+			});
 			submissionCount += 1;
 		}
 

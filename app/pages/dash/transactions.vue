@@ -202,14 +202,7 @@ const saleRows = computed<SaleRow[]>(() =>
 			Time: time,
 			'Sale ID': sale._id,
 			Operator: sale.operatorName,
-			Helper:
-				itemIndex === 0
-					? sale.isHelper === undefined
-						? ''
-						: sale.isHelper
-							? 'Yes'
-							: 'No'
-					: '',
+			Helper: itemIndex === 0 ? (sale.isHelper ? 'Yes' : 'No') : '',
 			Product: item.productName,
 			Quantity: item.quantity,
 			'Unit price': formatCurrency(item.unitPrice),
