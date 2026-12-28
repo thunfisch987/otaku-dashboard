@@ -28,8 +28,38 @@ opt-level = 1
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
-opt-level = 2
+opt-level = 0
 debug = false
+
+# Keep the GPUI/render stack optimized for runtime performance in dev.
+[profile.dev.package.gpui]
+opt-level = 2
+[profile.dev.package.gpui-base]
+opt-level = 2
+[profile.dev.package.gpui-component]
+opt-level = 2
+[profile.dev.package.gpui-kit]
+opt-level = 2
+[profile.dev.package.gpui-kit-assets]
+opt-level = 2
+[profile.dev.package.gpui_platform]
+opt-level = 2
+[profile.dev.package.gpui_platform_linux]
+opt-level = 2
+[profile.dev.package.gpui_renderer_wgpu]
+opt-level = 2
+[profile.dev.package.taffy]
+opt-level = 2
+[profile.dev.package.ttf-parser]
+opt-level = 2
+[profile.dev.package.swash]
+opt-level = 2
+[profile.dev.package.cosmic-text]
+opt-level = 2
+[profile.dev.package.resvg]
+opt-level = 2
+[profile.dev.package.usvg]
+opt-level = 2
 
 [profile.release]
 strip = "symbols"
