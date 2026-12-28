@@ -1,3 +1,4 @@
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Entity, IntoElement, ParentElement, Styled, Window, div, px};
@@ -22,6 +23,7 @@ pub struct SalesState {
     pub loading: bool,
     pub loaded_once: bool,
     pub error: Option<String>,
+    pub exporting: bool,
     pub pending_revert: Option<Sale>,
     pub reverting: bool,
     pub revert_error: Option<String>,
@@ -39,6 +41,7 @@ impl SalesState {
             loading: false,
             loaded_once: false,
             error: None,
+            exporting: false,
             pending_revert: None,
             reverting: false,
             revert_error: None,
@@ -225,7 +228,26 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.sales.sales.is_empty() {
+        if self.sales.exporting {
+            return;
+        }
+        if self.sales.loading {
+            self.notify(
+                "Sales are still loading. Try exporting again once they finish.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
+        if self.sales.error.is_some() {
+            self.notify(
+                "Sales could not be loaded. Refresh before exporting.",
+                NoticeKind::Error,
+                cx,
+            );
+            return;
+        }
+        if !self.sales.loaded_once || self.sales.sales.is_empty() {
             self.notify(
                 "No sales recorded for that day to export.",
                 NoticeKind::Warning,
@@ -235,16 +257,21 @@ impl AppRoot {
         }
         let csv = sales_csv(&self.sales.sales);
         let filename = format!("sales-{}.csv", self.sales.day);
+        self.sales.exporting = true;
+        cx.notify();
         Self::spawn_task(
             cx,
             move || write_csv(&filename, &csv),
-            |this, result, cx| match result {
-                Ok(path) => this.notify(
-                    format!("Sales CSV saved to {}", path.display()),
-                    NoticeKind::Success,
-                    cx,
-                ),
-                Err(error) => this.notify(error.message, NoticeKind::Error, cx),
+            |this, result, cx| {
+                this.sales.exporting = false;
+                match result {
+                    Ok(path) => this.notify(
+                        format!("Sales CSV saved to {}", path.display()),
+                        NoticeKind::Success,
+                        cx,
+                    ),
+                    Err(error) => this.notify(error.message, NoticeKind::Error, cx),
+                }
             },
         );
     }
@@ -358,6 +385,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
     let loading = this.sales.loading;
     let loaded = this.sales.loaded_once;
     let error = this.sales.error.clone();
+    let exporting = this.sales.exporting;
     let day = this.sales.day.clone();
     let day_label = parse_day(&day)
         .map(fmt_short_day)
@@ -408,9 +436,20 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
             yellow_button("sales-today", "Today", BtnSize::Md, cx)
                 .on_click(cx.listener(AppRoot::sales_today)),
         );
-    let mut export_btn = primary_button("sales-export", "Download CSV", BtnSize::Md, cx)
-        .on_click(cx.listener(AppRoot::sales_export));
-    if sales.is_empty() {
+    let can_export = loaded && !loading && error.is_none() && !sales.is_empty() && !exporting;
+    let mut export_btn = primary_button(
+        "sales-export",
+        if exporting {
+            "Generating CSV…"
+        } else {
+            "Download CSV"
+        },
+        BtnSize::Md,
+        cx,
+    )
+    .disabled(!can_export)
+    .on_click(cx.listener(AppRoot::sales_export));
+    if !can_export {
         export_btn = export_btn.opacity(0.45);
     }
     day_controls = day_controls.child(export_btn).child(

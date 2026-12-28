@@ -815,17 +815,24 @@ impl ConvexClient {
     ) -> CoreResult<CheckoutResult> {
         let checkout_id = checkout_id.trim();
         if checkout_id.is_empty() || checkout_id.len() > 120 {
-            return Err(CoreError::rejected("Checkout identifier is required."));
+            return Err(CoreError::precondition("Checkout identifier is required."));
         }
-        if expected_total_cents < 0 {
-            return Err(CoreError::rejected("Expected total must be non-negative."));
-        }
-        let merged = merge_cart(items)?;
+        let expected_total_cents = match expected_total_cents {
+            Some(total) if total >= 0 => total,
+            Some(_) => {
+                return Err(CoreError::rejected("Expected total must be non-negative."));
+            }
+            None => return Err(CoreError::rejected("Expected total is required.")),
+        };
+        let merged = merge_cart(items).map_err(CoreError::into_precondition)?;
         let ids: Vec<String> = merged.iter().map(|(id, _)| id.clone()).collect();
-        let products = self.fetch_products_by_ids(&ids)?;
-        let quote = price_cart(&products, &merged, is_helper)?;
+        let products = self
+            .fetch_products_by_ids(&ids)
+            .map_err(CoreError::into_precondition)?;
+        let quote =
+            price_cart(&products, &merged, is_helper).map_err(CoreError::into_precondition)?;
         if quote.total_cents != expected_total_cents {
-            return Err(CoreError::rejected(format!(
+            return Err(CoreError::precondition(format!(
                 "Prices changed while you were confirming (confirmed {} but the current total is {}). Nothing was recorded — review the updated cart and confirm again.",
                 eur(expected_total_cents),
                 eur(quote.total_cents)
@@ -1278,7 +1285,7 @@ mod tests {
             quantity: 2,
         }];
         let error = client
-            .checkout_sale("checkout-1", false, &items, 500)
+            .checkout_sale("checkout-1", false, &items, Some(500))
             .expect_err("server rejection");
         assert!(error.is_rejected(), "{error:?}");
         assert!(
