@@ -528,7 +528,9 @@ impl AppRoot {
         cx: &mut Context<Self>,
     ) {
         enum Mode {
-            Create { token: String },
+            Create {
+                token: String,
+            },
             Edit {
                 id: String,
                 updated_at: i64,
