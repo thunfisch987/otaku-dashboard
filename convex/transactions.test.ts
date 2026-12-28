@@ -356,6 +356,7 @@ test('lists a day of sales from the stored items snapshot', async () => {
 	const before = Date.now();
 	const result = await asOperator.mutation(api.transactions.checkout, {
 		checkoutId: 'day-sale',
+		expectedTotal: 5,
 		isHelper: true,
 		items: [{ productId, quantity: 2 }],
 	});
