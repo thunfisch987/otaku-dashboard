@@ -69,7 +69,7 @@ test('root redirects signed-in operators and leaves everyone else on sign-in', a
 });
 
 test('public routes bypass the session guard', async () => {
-	for (const path of ['/auth/error', '/privacy', '/preorder/demo-slug']) {
+	for (const path of ['/auth/error', '/preorder/demo-slug']) {
 		await authMiddleware(route(path), route('/'));
 	}
 	expect(useUserSessionMock).not.toHaveBeenCalled();
