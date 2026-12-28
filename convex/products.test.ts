@@ -816,6 +816,7 @@ test('rejects a stale edit after a checkout changed stock and keeps the sale sto
 
 	await asOperator.mutation(api.transactions.checkout, {
 		checkoutId: 'edit-race',
+		expectedTotal: 5,
 		items: [{ productId, quantity: 2 }],
 	});
 	const afterCheckout = await t.run((ctx) => ctx.db.get(productId));
@@ -853,6 +854,7 @@ test('always advances updatedAt across checkout and edit writes for precondition
 
 	await asOperator.mutation(api.transactions.checkout, {
 		checkoutId: 'monotonic-checkout',
+		expectedTotal: 5,
 		items: [{ productId, quantity: 2 }],
 	});
 	const afterCheckout = await t.run((ctx) => ctx.db.get(productId));
