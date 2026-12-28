@@ -22,11 +22,15 @@ environment variables, and the full dev-login walkthrough live in
   for all, filtered, or selected rows. Export both as UTF-8 with BOM, disable
   the button while generating, and use `sales-YYYY-MM-DD.csv` and
   `stock-YYYY-MM-DD.csv`.
-- Prices stay stable while a preorder form is live, so submissions do not need
-  price snapshots. Shared Onigiri pricing comes from the
-  `productCategoryPricing` row; seed data uses €3. Supply costs are tracked per
-  product and per form item and totalled in the preparation view. Expected
-  revenue per submission is not tracked.
+- Live preorder forms read current product prices, so submissions do not need
+  price snapshots. Shared Onigiri price changes in the web dashboard always
+  show the product and active preorder-form impact before saving and require
+  explicit confirmation when an active preorder form exists or the impact count
+  is truncated or unavailable, because saving reprices live forms; require an
+  explicit regular price and never silently default an empty field. Shared
+  Onigiri pricing comes from the `productCategoryPricing` row; seed data uses
+  €3. Supply costs are tracked per product and per form item and totalled in
+  the preparation view. Expected revenue per submission is not tracked.
 
 ## Data maturity
 
@@ -93,14 +97,17 @@ These rules apply to the Nuxt web surfaces; native desktop UI rules live in
 - Use Bun for package management and scripts for the Nuxt app and Convex
   backend. After dependency changes, run `bun install`.
 - For changes outside `desktop/`, run `bun run lint`, `bun run typecheck`,
-  `bun run format:check`, and `bun run test` before finishing. `lint` runs
+  `bun run format:check`, `bun run test`, `bun run test:edge`, and
+  `bun run test:nuxt` before finishing. `lint` runs
   Bun's native linter and Nuxt ESLint (covering Vue SFCs), `typecheck` runs
   `nuxt typecheck` for the Nuxt app/Vue SFCs and `bun check` for the Convex
   TypeScript project, `test` runs the fast `bun test` suite for Convex and pure
-  TS tests, and `lint:eslint` runs the full ESLint pass. `test:edge` reruns the
-  Convex suite under Vitest's edge runtime as a fidelity check; Nuxt/Vue tests
-  (`*.nuxt.test.ts`) belong to Vitest. For changes under `desktop/`, run the
-  Cargo checks in [desktop/AGENTS.md](./desktop/AGENTS.md#tooling); desktop is
+  TS tests, `lint:eslint` runs the full ESLint pass, `test:edge` reruns the
+  Convex suite under Vitest's edge runtime, and `test:nuxt` runs Nuxt/Vue tests
+  (`*.nuxt.test.ts`) with Vue transforms and happy-dom. The `Web checks`
+  workflow runs the same checks on pull requests and pushes to `main`. For
+  changes under `desktop/`, run the Cargo checks in
+  [desktop/AGENTS.md](./desktop/AGENTS.md#tooling); desktop is
   excluded from the Bun format/lint/ESLint configs, so those commands do not
   cover Rust. When a change touches both surfaces, run both check sets.
   The pre-commit hook runs `bun fmt --staged`. If a check fails in untouched
@@ -178,7 +185,7 @@ These steps cover the Nuxt web surfaces; native desktop verification lives in
 
 Operator pages need a real Better Auth session; bypassing the route guard
 renders a page that cannot load or write data. Sign in through the dev login in
-[README.md](./README.md#verifying-signed-in-web-surfaces), including its
+[README.md](./README.md#verifying-signed-in-web-surfaces-in-dev), including its
 `ENABLE_DEV_TOOLS` and `DEV_AUTH_*` setup and restart. Convex functions read the
 deployment environment, not `.env.local`: set those variables on the deployment
 with `bunx convex env set` (see README, "Convex deployment environment") and

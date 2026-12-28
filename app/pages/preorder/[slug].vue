@@ -62,7 +62,7 @@
 			>
 				<span class="font-semibold">Total (payable in cash)</span>
 				<span class="font-semibold tabular-nums">
-					{{ formatCurrency(reviewTotal) }}
+					{{ formatCurrency(submitted.total) }}
 				</span>
 			</div>
 
@@ -493,11 +493,11 @@
 //     'snacks', productname, price, picture? }] } — items use ordinary product
 //     names/prices; helper prices never reach this page. Once the form is
 //     closed or inactive the server withholds all item data.
-// - `api.preorders.submit({ slug, submissionToken, clientId, firstName,
-//   lastName, isHelper, confirmed, items: [{ productId, quantity }] })` throws
+// - `api.preorders.submit({ slug, submissionToken, firstName, lastName,
+//   isHelper, confirmed, items: [{ productId, quantity }] })` throws
 //   when the form is closed or the submission is invalid. Repeating the same
-//   token with the same submission is idempotent. `clientId` is an
-//   unauthenticated browser identifier used for coarse rate limiting only.
+//   token with the same submission is idempotent. Submission throttling is
+//   keyed on trusted request metadata on the server, never a browser value.
 // The optional close date is evaluated against a timestamp fixed at page
 // load (Convex queries cannot read the wall clock); the locally ticking clock
 // only flips the UI state in this component. Submit re-validates the open
@@ -788,6 +788,7 @@ const submitted = ref<{
 	firstName: string;
 	lastName: string;
 	items: OrderLine[];
+	total: number;
 } | null>(null);
 const submissionAttempt = ref<{ signature: string; token: string } | null>(
 	null,
@@ -819,32 +820,6 @@ const currentOrderSignature = computed(() =>
 			),
 	}),
 );
-
-// Per-device identifier for the public rate limit on submit. Storage is used
-// when available; in private-mode browsers where storage is consistently
-// blocked, one identifier is kept in memory for the whole page visit instead
-// of regenerating per submission. Never treated as an identity.
-const CLIENT_ID_STORAGE_KEY = 'otaku-preorder-client-id';
-let memoizedClientId: string | null = null;
-function readClientId(): string {
-	if (memoizedClientId) return memoizedClientId;
-	let clientId: string | null = null;
-	try {
-		clientId = window.localStorage.getItem(CLIENT_ID_STORAGE_KEY);
-	} catch {
-		// Storage unavailable; fall through to generating an identifier.
-	}
-	if (!clientId) {
-		clientId = createRequestId();
-		try {
-			window.localStorage.setItem(CLIENT_ID_STORAGE_KEY, clientId);
-		} catch {
-			// Storage unavailable; the identifier stays in memory only.
-		}
-	}
-	memoizedClientId = clientId;
-	return clientId;
-}
 
 const canSubmit = computed(
 	() =>
@@ -884,7 +859,17 @@ async function submitPreorder() {
 	try {
 		const firstNameValue = firstName.value.trim();
 		const lastNameValue = lastName.value.trim();
-		const orderItems = selectedLines.value.map((line) => ({
+		// Snapshot the order before awaiting the mutation: live form data or
+		// prices may change while it is in flight, and the success card must
+		// still show the order that was actually submitted.
+		const itemsSnapshot = selectedLines.value.map((line) => ({
+			...line,
+		}));
+		const totalSnapshot = itemsSnapshot.reduce(
+			(total, line) => total + line.lineTotal,
+			0,
+		);
+		const orderItems = itemsSnapshot.map((line) => ({
 			// Product ids come from the server-provided form doc, so they are
 			// valid Convex ids; the submit mutation re-validates them.
 			productId: line.productId as Id<'products'>,
@@ -893,7 +878,6 @@ async function submitPreorder() {
 		await submitOrder({
 			slug: slug.value,
 			submissionToken: submissionAttempt.value.token,
-			clientId: readClientId(),
 			firstName: firstNameValue,
 			lastName: lastNameValue,
 			isHelper: isHelper.value,
@@ -903,7 +887,8 @@ async function submitPreorder() {
 		submitted.value = {
 			firstName: firstNameValue,
 			lastName: lastNameValue,
-			items: [...selectedLines.value],
+			items: itemsSnapshot,
+			total: totalSnapshot,
 		};
 		nextTick(() => stateHeading.value?.focus());
 	} catch (error) {

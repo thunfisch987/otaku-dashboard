@@ -126,8 +126,10 @@ an embedded webview) and captures the first-party session cookie itself:
     `NATIVE_AUTH_CALLBACK_URL` to a free trusted loopback origin if needed).
 - **Sign out** clears local state and the saved cookie immediately, then sends
   `/api/auth/sign-out` on the background executor (best-effort) and returns to the
-  sign-in screen. Sign-out is blocked while a checkout request is in flight so the retry
-  token is not lost.
+  sign-in screen. Sign-out is blocked while any mutation (checkout, product/pricing
+  save or delete, sale revert, preorder form save/toggle/removal) is in flight, and
+  session-scoped callbacks discard late responses after sign-out or auth expiry so an
+  old request cannot touch a newer session.
 - **Session expiry:** Convex “not authenticated” responses trigger one token refresh; if
   the cookie is also rejected, the app returns to sign-in with a clear message.
 - **No passkey button in the native app:** WebAuthn platform prompts are a browser API;
@@ -197,10 +199,13 @@ cargo run --example smoke
 ## Packaging and installers
 
 Packaging scripts live in `scripts/` and write artifacts to `desktop/dist/` (gitignored).
-`.github/workflows/desktop-installers.yml` runs the same scripts on pull requests touching
-the desktop app, on manual dispatch, and on `desktop-v*` tags, uploading the AppImage and
-MSI as workflow artifacts; tag pushes also create or update a draft GitHub release with both
-artifacts.
+`.github/workflows/desktop-installers.yml` first runs `cargo fmt --check`,
+`cargo clippy --all-targets -- -D warnings`, and `cargo test` in a Linux checks job, then
+runs the same packaging scripts on pull requests touching the desktop app (including
+`examples/`, `docs/`, `AGENTS.md`/`CLAUDE.md`, and shared `design/tokens.json`/
+`design/generate.ts`), on manual dispatch, and on `desktop-v*` tags. Packaging waits for
+the checks job, uploads the AppImage and MSI as workflow artifacts; tag pushes also create
+or update a draft GitHub release with both artifacts.
 
 Installers never bundle `.env` or credentials. Release builds load env files from the
 per-user config directory, then the executable directory and up to two parent directories;
@@ -335,10 +340,11 @@ until signing keys/hosting are available:
 - **Checkout retry recovery is in-session:** the idempotency token is kept in memory for
   the same cart across unconfirmed attempts, rejected attempts, and connection drops.
   Losing the process (or restarting) discards it; check Sales records before rebuilding an
-  unconfirmed cart in a new session. Sign-out is blocked while a checkout request is in
-  flight.
-- **Inventory edit race:** the `updatedAt` guard is checked just before `products:update`;
-  an optimistic precondition in Convex would close the last few milliseconds.
+  unconfirmed cart in a new session. Sign-out is blocked while checkout or any other
+  mutation is in flight.
+- **Inventory edit race:** the `updatedAt` guard is checked just before `products:update`,
+  and stock changes also send `expectedAmount` so Convex rejects a concurrent stock change
+  atomically; non-stock fields still rely on the client-side `updatedAt` check.
 - **Preorder forms:** the native app manages forms and copies public links; it does not
   serve the public customer page itself. Preorder quick-create-product convenience from
   the web builder is not duplicated—create menu products in Inventory first.
@@ -346,8 +352,8 @@ until signing keys/hosting are available:
   Windows MSI installers are scripted and built in CI; see
   [Packaging and installers](#packaging-and-installers). macOS packaging and Ubuntu/deb
   packaging are not provided.
-- **Privacy page** is not included in the native app; legal pages remain on the web
-  surface.
+- **Legal pages** are not included in the native app; any legal pages remain on the
+  web surface (none are currently published).
 
 ## Project layout
 
