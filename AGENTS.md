@@ -181,7 +181,7 @@ These steps cover the Nuxt web surfaces; native desktop verification lives in
 
 Operator pages need a real Better Auth session; bypassing the route guard
 renders a page that cannot load or write data. Sign in through the dev login in
-[README.md](./README.md#verifying-signed-in-web-surfaces), including its
+[README.md](./README.md#verifying-signed-in-web-surfaces-in-dev), including its
 `ENABLE_DEV_TOOLS` and `DEV_AUTH_*` setup and restart. Convex functions read the
 deployment environment, not `.env.local`: set those variables on the deployment
 with `bunx convex env set` (see README, "Convex deployment environment") and
