@@ -17,9 +17,7 @@
 					</p>
 					<p class="text-sm text-muted">
 						{{ sale.operatorName }}
-						<template v-if="sale.isHelper !== undefined">
-							· Helper: {{ sale.isHelper ? 'Yes' : 'No' }}
-						</template>
+						· Helper: {{ sale.isHelper ? 'Yes' : 'No' }}
 					</p>
 				</div>
 				<div class="flex shrink-0 items-center gap-2">
