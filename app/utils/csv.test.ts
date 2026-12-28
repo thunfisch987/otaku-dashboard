@@ -71,6 +71,7 @@ test('buildStockCsv keeps fixed column order, optional columns, and money format
 			category: 'onigiri',
 			supplier: 'HDJ',
 			amount: 4,
+			updatedAt: 0,
 		},
 	]);
 	expect(minimal.split('\r\n')[0]).toBe(

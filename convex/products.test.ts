@@ -22,6 +22,7 @@ async function seedProduct(
 		helperPrice?: number;
 		supplyCost?: number;
 		amount?: number;
+		updatedAt?: number;
 	} = {},
 ): Promise<Id<'products'>> {
 	seedTokenCounter += 1;
@@ -90,7 +91,11 @@ test('product queries and mutations require an operator identity', async () => {
 		}),
 	).rejects.toThrow('Not authenticated!');
 	await expect(
-		t.mutation(api.products.update, { id: productId, price: 4 }),
+		t.mutation(api.products.update, {
+			id: productId,
+			expectedUpdatedAt: 0,
+			price: 4,
+		}),
 	).rejects.toThrow('Not authenticated!');
 	await expect(
 		t.mutation(api.products.remove, { id: productId }),
@@ -325,6 +330,7 @@ test('update handles category changes and Onigiri shared pricing conflicts', asy
 
 	await asOperator.mutation(api.products.update, {
 		id: snackId,
+		expectedUpdatedAt: 0,
 		category: 'onigiri',
 	});
 	const moved = await t.run((ctx) => ctx.db.get(snackId));
@@ -349,6 +355,7 @@ test('update handles category changes and Onigiri shared pricing conflicts', asy
 	await expect(
 		asOperator.mutation(api.products.update, {
 			id: updatedId,
+			expectedUpdatedAt: 0,
 			helperPrice: 1,
 		}),
 	).rejects.toThrow('Onigiri prices are shared by every Onigiri product');
@@ -365,6 +372,7 @@ test('update handles category changes and Onigiri shared pricing conflicts', asy
 	});
 	await asOperator.mutation(api.products.update, {
 		id: foodId,
+		expectedUpdatedAt: 0,
 		price: 6,
 		helperPrice: null,
 		supplyCost: null,
@@ -379,18 +387,24 @@ test('update handles category changes and Onigiri shared pricing conflicts', asy
 	await expect(
 		asOperator.mutation(api.products.update, {
 			id: foodId,
+			expectedUpdatedAt: (await t.run((ctx) => ctx.db.get(foodId)))!
+				.updatedAt,
 			price: -1,
 		}),
 	).rejects.toThrow('Price must be non-negative');
 	await expect(
 		asOperator.mutation(api.products.update, {
 			id: foodId,
+			expectedUpdatedAt: (await t.run((ctx) => ctx.db.get(foodId)))!
+				.updatedAt,
 			amount: 1.5,
 		}),
 	).rejects.toThrow('Amount must be a non-negative integer');
 	await expect(
 		asOperator.mutation(api.products.update, {
 			id: foodId,
+			expectedUpdatedAt: (await t.run((ctx) => ctx.db.get(foodId)))!
+				.updatedAt,
 			helperPrice: 7,
 		}),
 	).rejects.toThrow('Helper price cannot be higher than the regular price');
@@ -561,6 +575,7 @@ test('refuses a stale stock overwrite and leaves the product unchanged', async (
 	await expect(
 		t.withIdentity(operator).mutation(api.products.update, {
 			id: productId,
+			expectedUpdatedAt: 0,
 			productname: 'Renamed after stale stock',
 			amount: 4,
 			expectedAmount: 8,
@@ -585,12 +600,14 @@ test('rejects an unguarded or invalid stock update without changing the product'
 	await expect(
 		asOperator.mutation(api.products.update, {
 			id: productId,
+			expectedUpdatedAt: 0,
 			amount: 4,
 		}),
 	).rejects.toThrow(/require the current stock quantity/);
 	await expect(
 		asOperator.mutation(api.products.update, {
 			id: productId,
+			expectedUpdatedAt: 0,
 			amount: 4,
 			expectedAmount: -1,
 		}),
@@ -611,6 +628,7 @@ test('applies a confirmed stock change when the expected amount matches', async 
 
 	await t.withIdentity(operator).mutation(api.products.update, {
 		id: productId,
+		expectedUpdatedAt: 0,
 		amount: 6,
 		expectedAmount: 10,
 	});
@@ -785,6 +803,120 @@ test('replaying a first onigiri create does not duplicate shared pricing', async
 	});
 });
 
+test('rejects a stale edit after a checkout changed stock and keeps the sale stock', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedProduct(t, {
+		productname: 'Yakisoba',
+		category: 'food',
+		price: 2.5,
+		amount: 5,
+		updatedAt: 100,
+	});
+	const asOperator = t.withIdentity(operator);
+
+	await asOperator.mutation(api.transactions.checkout, {
+		checkoutId: 'edit-race',
+		items: [{ productId, quantity: 2 }],
+	});
+	const afterCheckout = await t.run((ctx) => ctx.db.get(productId));
+	expect(afterCheckout?.amount).toBe(3);
+
+	await expect(
+		asOperator.mutation(api.products.update, {
+			id: productId,
+			expectedUpdatedAt: 100,
+			productname: 'Yakisoba',
+			category: 'food',
+			supplier: 'Otaku',
+			price: 4,
+			amount: 5,
+		}),
+	).rejects.toThrow('changed while you were editing');
+
+	const afterRejectedEdit = await t.run((ctx) => ctx.db.get(productId));
+	expect(afterRejectedEdit?.amount).toBe(3);
+	expect(afterRejectedEdit?.price).toBe(2.5);
+	expect(afterRejectedEdit?.updatedAt).toBe(afterCheckout?.updatedAt);
+});
+
+test('always advances updatedAt across checkout and edit writes for precondition checks', async () => {
+	const t = convexTest(schema, modules);
+	const previous = Date.now() + 60_000;
+	const productId = await seedProduct(t, {
+		productname: 'Yakisoba',
+		category: 'food',
+		price: 2.5,
+		amount: 5,
+		updatedAt: previous,
+	});
+	const asOperator = t.withIdentity(operator);
+
+	await asOperator.mutation(api.transactions.checkout, {
+		checkoutId: 'monotonic-checkout',
+		items: [{ productId, quantity: 2 }],
+	});
+	const afterCheckout = await t.run((ctx) => ctx.db.get(productId));
+	if (!afterCheckout) throw new Error('product missing after checkout');
+	expect(afterCheckout.amount).toBe(3);
+	expect(afterCheckout.updatedAt).toBe(previous + 1);
+
+	await expect(
+		asOperator.mutation(api.products.update, {
+			id: productId,
+			expectedUpdatedAt: previous,
+			productname: 'Yakisoba',
+			category: 'food',
+			supplier: 'Otaku',
+			price: 4,
+			amount: 5,
+		}),
+	).rejects.toThrow('changed while you were editing');
+
+	await asOperator.mutation(api.products.update, {
+		id: productId,
+		expectedUpdatedAt: afterCheckout.updatedAt,
+		expectedAmount: 3,
+		productname: 'Yakisoba',
+		category: 'food',
+		supplier: 'Otaku',
+		price: 4,
+		amount: 7,
+	});
+	const afterEdit = await t.run((ctx) => ctx.db.get(productId));
+	expect(afterEdit?.updatedAt).toBe(previous + 2);
+});
+
+test('accepts an edit whose expectedUpdatedAt matches the current product', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedProduct(t, {
+		productname: 'Yakisoba',
+		category: 'food',
+		price: 2.5,
+		amount: 5,
+		updatedAt: 100,
+	});
+	const before = await t.run((ctx) => ctx.db.get(productId));
+	if (!before) throw new Error('seeded product missing');
+
+	await t.withIdentity(operator).mutation(api.products.update, {
+		id: productId,
+		expectedUpdatedAt: before.updatedAt,
+		expectedAmount: before.amount,
+		productname: 'Renamed Yakisoba',
+		category: 'food',
+		supplier: 'Otaku',
+		price: 4,
+		amount: 7,
+	});
+
+	const after = await t.run((ctx) => ctx.db.get(productId));
+	expect(after).toMatchObject({
+		productname: 'Renamed Yakisoba',
+		price: 4,
+		amount: 7,
+	});
+	expect(after?.updatedAt).toBeGreaterThan(before.updatedAt);
+});
 test('shared Onigiri pricing stays canonical and rejects a zero regular price', async () => {
 	const t = convexTest(schema, modules);
 	const asOperator = t.withIdentity(operator);

@@ -60,7 +60,10 @@ const STOCK_CSV_COLUMN_ORDER = [
 	'supplyCost',
 	'_id',
 ] as const;
-const STOCK_CSV_COLUMN_KEYS = new Set<string>(STOCK_CSV_COLUMN_ORDER);
+const STOCK_CSV_COLUMN_KEYS = new Set<string>([
+	...STOCK_CSV_COLUMN_ORDER,
+	'updatedAt',
+]);
 
 export function buildStockCsv(rows: readonly ProductSchema[]): string {
 	const rowKeys = [...new Set(rows.flatMap((row) => Object.keys(row)))];

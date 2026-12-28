@@ -467,6 +467,7 @@ export const create = mutation({
 export const update = mutation({
 	args: {
 		id: v.id('products'),
+		expectedUpdatedAt: v.number(),
 		productname: v.optional(v.string()),
 		picture: v.optional(v.string()),
 		price: v.optional(v.number()),
@@ -486,10 +487,18 @@ export const update = mutation({
 			throw new Error('Not authenticated!');
 		}
 
-		const { id, expectedAmount, ...updates } = args;
+		const { id, expectedUpdatedAt, expectedAmount, ...updates } = args;
 		const existingProduct = await ctx.db.get(id);
 		if (!existingProduct) {
 			throw new Error('Product not found');
+		}
+		if (existingProduct.updatedAt !== expectedUpdatedAt) {
+			throw new Error(
+				'This product changed while you were editing (for example, a ' +
+					'sale or another operator changed its stock). Nothing was ' +
+					'saved. Refresh the product, review the latest values, and ' +
+					'try again.',
+			);
 		}
 
 		if (updates.price !== undefined && updates.price < 0) {
@@ -642,7 +651,9 @@ export const update = mutation({
 			category,
 			price,
 			helperPrice,
-			updatedAt: Date.now(),
+			// Always advance the precondition value, even if this write lands in
+			// the same millisecond as the previous product change.
+			updatedAt: Math.max(Date.now(), existingProduct.updatedAt + 1),
 		});
 		return null;
 	},

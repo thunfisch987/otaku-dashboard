@@ -240,6 +240,7 @@ const DEFAULT_STATE = {
 	picture: '',
 	_id: '',
 	category: 'other',
+	updatedAt: 0,
 } as const;
 const editProductOpen = useState('editProductOpen', () => false);
 const editProductOriginalAmount = useState<number>(
@@ -253,6 +254,7 @@ const editProductState = useState<PatchProductSchema>(
 
 type ProductUpdateArgs = {
 	id: Id<'products'>;
+	expectedUpdatedAt: number;
 	productname: string;
 	supplier: PatchProductSchema['supplier'];
 	price: number;
@@ -386,6 +388,7 @@ async function editProduct(
 	const stockChanged = data.amount !== originalAmount;
 	const args: ProductUpdateArgs = {
 		id: data._id as Id<'products'>,
+		expectedUpdatedAt: data.updatedAt,
 		productname: data.productname,
 		supplier: data.supplier,
 		price,

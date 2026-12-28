@@ -343,9 +343,9 @@ until signing keys/hosting are available:
   resolved safely even after another sale. Losing the process (or restarting) discards the
   tokens; check Sales records before rebuilding an unconfirmed cart in a new session.
   Sign-out is blocked while checkout or any other mutation is in flight.
-- **Inventory edit race:** the `updatedAt` guard is checked just before `products:update`,
-  and stock changes also send `expectedAmount` so Convex rejects a concurrent stock change
-  atomically; non-stock fields still rely on the client-side `updatedAt` check.
+- **Inventory edit race:** the `updatedAt` guard and stock changes are enforced atomically
+  in `products:update` (expected `updatedAt` and `expectedAmount` preconditions), so a
+  concurrent sale or edit is rejected instead of silently overwritten.
 - **Preorder forms:** the native app manages forms and copies public links; it does not
   serve the public customer page itself. Preorder quick-create-product convenience from
   the web builder is not duplicated—create menu products in Inventory first.

@@ -140,7 +140,9 @@ export const checkout = mutation({
 			const updatedAmount = product.amount - quantity;
 			await ctx.db.patch(product._id, {
 				amount: updatedAmount,
-				updatedAt: timestamp,
+				// Advance monotonically so an edit started before this sale cannot
+				// pass its updatedAt precondition in the same millisecond.
+				updatedAt: Math.max(timestamp, product.updatedAt + 1),
 			});
 			await ctx.db.insert('saleItems', {
 				saleId,
@@ -191,7 +193,7 @@ export const revertSale = mutation({
 			}
 			await ctx.db.patch(product._id, {
 				amount: product.amount + item.quantity,
-				updatedAt: Date.now(),
+				updatedAt: Math.max(Date.now(), product.updatedAt + 1),
 			});
 		}
 

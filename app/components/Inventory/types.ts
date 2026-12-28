@@ -57,10 +57,12 @@ export const productSchema = z.extend(insertProductSchema, {
 	category: productCategorySchema,
 	helperPrice: z.optional(z.number()),
 	supplyCost: z.optional(z.number()),
+	updatedAt: z.number(),
 });
 
 export const patchProductSchema = z.extend(insertProductSchema, {
 	_id: z.string(),
+	updatedAt: z.number(),
 });
 
 export type ProductSchema = z.infer<typeof productSchema>;
