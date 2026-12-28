@@ -403,6 +403,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
     let error = this.sales.error.clone();
     let view = load_view(loaded, error.is_some());
     let exporting = this.sales.exporting;
+    let loading = this.sales.loading;
     let day = this.sales.day.clone();
     let day_label = parse_day(&day)
         .map(fmt_short_day)
