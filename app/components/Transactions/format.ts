@@ -1,12 +1,8 @@
+import { formatBusinessTime } from '~/utils/businessTime';
 import type { SaleItem } from './types';
 
-const timeFormatter = new Intl.DateTimeFormat('en', {
-	hour: '2-digit',
-	minute: '2-digit',
-});
-
 export function formatSaleTime(timestamp: number) {
-	return timeFormatter.format(timestamp);
+	return formatBusinessTime(timestamp);
 }
 
 /** Short product summary for one sale, e.g. "Onigiri × 2, Tea × 1 +2 more". */
