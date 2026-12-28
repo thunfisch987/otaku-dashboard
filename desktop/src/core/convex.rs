@@ -811,7 +811,7 @@ impl ConvexClient {
         checkout_id: &str,
         is_helper: bool,
         items: &[CheckoutLine],
-        expected_total_cents: i64,
+        expected_total_cents: Option<i64>,
     ) -> CoreResult<CheckoutResult> {
         let checkout_id = checkout_id.trim();
         if checkout_id.is_empty() || checkout_id.len() > 120 {
