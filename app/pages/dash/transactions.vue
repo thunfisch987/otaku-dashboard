@@ -30,6 +30,8 @@
 					:disabled="
 						exporting ||
 						isLoading ||
+						!convexAuthenticated ||
+						!!salesError ||
 						!dayRange ||
 						!isDone ||
 						saleRows.length === 0
@@ -41,77 +43,142 @@
 			</div>
 		</div>
 
-		<UAlert
-			v-if="salesError"
-			title="Sales records could not be loaded"
-			description="Please try again."
-			color="error"
-			icon="i-lucide-circle-alert"
-		/>
 		<div
-			v-else-if="isLoading"
+			v-if="isLoading"
 			class="rounded-lg border p-6 text-center"
 		>
 			Loading sales records…
 		</div>
+		<UAlert
+			v-else-if="!convexAuthenticated"
+			title="You are not connected to sales records"
+			description="Sign in again to load daily sales records."
+			color="error"
+			icon="i-lucide-circle-alert"
+		/>
+		<UAlert
+			v-else-if="!dayRange"
+			title="Choose a valid day"
+			description="Enter a complete date to load sales records for that day."
+			color="warning"
+			icon="i-lucide-calendar-x"
+		/>
 		<div
-			v-else-if="saleRows.length === 0 && isDone"
+			v-else-if="salesError && sales.length === 0"
+			class="space-y-2"
+		>
+			<UAlert
+				title="Sales records could not be loaded"
+				description="Check your connection and retry loading the day."
+				color="error"
+				icon="i-lucide-circle-alert"
+			/>
+			<UButton
+				variant="outline"
+				icon="i-lucide-refresh-cw"
+				:disabled="salesPending"
+				@click="resetSalesQuery"
+				>Retry loading sales</UButton
+			>
+		</div>
+		<div
+			v-else-if="sales.length === 0 && isDone"
 			class="rounded-lg border p-6 text-center text-muted"
 		>
 			No sales recorded for {{ selectedDay }}.
 		</div>
-		<div
-			v-if="!salesError && !isLoading && !isDone"
-			class="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"
-			role="status"
-		>
-			<p>
-				{{ sales.length }} sales loaded. Load all records before
-				downloading.
-			</p>
-			<UButton
-				class="min-h-11"
-				:loading="isLoadingMore"
-				:disabled="isLoadingMore"
-				@click="loadMore(100)"
+		<template v-else>
+			<div
+				v-if="salesError"
+				class="space-y-2"
 			>
-				Load more sales
-			</UButton>
-		</div>
-		<div
-			v-else-if="saleRows.length > 0"
-			class="space-y-4"
-		>
-			<div class="flex flex-wrap gap-x-8 gap-y-2 rounded-lg border p-4">
-				<p>
-					<span class="font-medium">Sales:</span>
-					{{ salesData?.length ?? 0 }}
-				</p>
-				<p>
-					<span class="font-medium">Items sold:</span>
-					{{ totalQuantity }}
-				</p>
-				<p>
-					<span class="font-medium">Total:</span>
-					{{ formatCurrency(totalSales) }}
-				</p>
+				<UAlert
+					title="Additional sales could not be loaded"
+					description="Sales already loaded are kept, but the totals are incomplete. Retry to reload the day."
+					color="error"
+					icon="i-lucide-circle-alert"
+				/>
+				<UButton
+					variant="outline"
+					icon="i-lucide-refresh-cw"
+					:disabled="salesPending"
+					@click="resetSalesQuery"
+					>Retry loading sales</UButton
+				>
 			</div>
 			<div
-				class="max-w-full overflow-x-auto rounded-lg border max-md:hidden"
+				v-if="!isDone && !salesError"
+				class="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"
+				role="status"
 			>
-				<UTable
-					:data="saleRows"
-					:columns="saleColumns"
-					class="min-w-[60rem]"
+				<p>
+					{{ sales.length }} sales loaded so far. Totals are partial;
+					load all records before downloading.
+				</p>
+				<UButton
+					class="min-h-11"
+					:loading="isLoadingMore"
+					:disabled="isLoadingMore"
+					@click="loadMore(100)"
+				>
+					Load more sales
+				</UButton>
+			</div>
+			<div
+				v-if="sales.length > 0"
+				class="space-y-4"
+			>
+				<div
+					class="flex flex-wrap gap-x-8 gap-y-2 rounded-lg border p-4"
+				>
+					<p>
+						<span class="font-medium">
+							{{
+								salesComplete
+									? 'Sales:'
+									: 'Sales loaded so far:'
+							}}
+						</span>
+						{{ sales.length }}
+					</p>
+					<p>
+						<span class="font-medium">
+							{{
+								salesComplete
+									? 'Items sold:'
+									: 'Items sold loaded so far:'
+							}}
+						</span>
+						{{ totalQuantity }}
+					</p>
+					<p>
+						<span class="font-medium">
+							{{
+								salesComplete
+									? 'Total:'
+									: 'Total loaded so far:'
+							}}
+						</span>
+						{{ formatCurrency(totalSales) }}
+					</p>
+				</div>
+				<div
+					class="max-w-full overflow-x-auto rounded-lg border max-md:hidden"
+				>
+					<UTable
+						:data="saleRows"
+						:columns="saleColumns"
+						class="min-w-[60rem]"
+					/>
+				</div>
+				<TransactionsSaleList
+					:sales="sales"
+					:is-reverting="isReverting"
+					class="md:hidden"
+					@revert="askRevertSale"
 				/>
 			</div>
-			<TransactionsSaleList
-				:sales="sales"
-				:is-reverting="isReverting"
-				class="md:hidden"
-				@revert="askRevertSale"
-			/>
-		</div>
+		</template>
 
 		<UModal
 			v-model:open="revertOpen"
@@ -186,11 +253,13 @@ const {
 	isDone,
 	isLoadingMore,
 	loadMore,
+	reset: resetSalesQuery,
 } = useConvexPaginatedQuery(api.transactions.listSalesForDay, salesQueryArgs, {
 	numItems: 100,
 });
 const isLoading = computed(() => convexAuthLoading.value || salesPending.value);
 const sales = computed(() => (salesData.value ?? []) as SaleWithItems[]);
+const salesComplete = computed(() => isDone.value && !salesError.value);
 type SaleRow = SalesCsvRow & {
 	_saleId: Id<'sales'>;
 	_isFirstRow: boolean;
@@ -337,7 +406,15 @@ async function downloadCsv() {
 	const exportDay = selectedDay.value;
 	// The query is skipped for an empty or invalid date. Guard here as well as
 	// in the button so retained rows from the previous query cannot be exported.
-	if (!dayRange.value || isLoading.value || !isDone.value) return;
+	if (
+		!convexAuthenticated.value ||
+		!dayRange.value ||
+		isLoading.value ||
+		salesError.value ||
+		!isDone.value
+	) {
+		return;
+	}
 	if (exporting.value) return;
 	exporting.value = true;
 	try {
@@ -355,6 +432,7 @@ async function downloadCsv() {
 		// The day input stays editable during the yield; never label another
 		// day's rows, or an incomplete query, as this export.
 		if (
+			!convexAuthenticated.value ||
 			selectedDay.value !== exportDay ||
 			!dayRange.value ||
 			isLoading.value ||
