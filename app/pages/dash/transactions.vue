@@ -26,7 +26,9 @@
 				<UButton
 					class="min-h-12 justify-center"
 					icon="i-lucide-download"
+					:loading="exporting"
 					:disabled="
+						exporting ||
 						isLoading ||
 						!dayRange ||
 						!isDone ||
@@ -349,13 +351,56 @@ const totalSales = computed(() =>
 	sales.value.reduce((total, sale) => total + sale.total, 0),
 );
 
-function downloadCsv() {
+const exporting = ref(false);
+const toast = useToast();
+
+async function downloadCsv() {
+	const exportDay = selectedDay.value;
 	// The query is skipped for an empty or invalid date. Guard here as well as
 	// in the button so retained rows from the previous query cannot be exported.
 	if (!dayRange.value || isLoading.value || !isDone.value) return;
-	saveCsvFile(
-		buildSalesCsv(saleRows.value),
-		salesCsvFilename(selectedDay.value),
-	);
+	if (exporting.value) return;
+	exporting.value = true;
+	try {
+		// Let the loading state render before building the CSV synchronously.
+		await nextTick();
+		await new Promise<void>((resolve) => {
+			const timeout = setTimeout(resolve, 100);
+			requestAnimationFrame(() =>
+				requestAnimationFrame(() => {
+					clearTimeout(timeout);
+					resolve();
+				}),
+			);
+		});
+		// The day input stays editable during the yield; never label another
+		// day's rows, or an incomplete query, as this export.
+		if (
+			selectedDay.value !== exportDay ||
+			!dayRange.value ||
+			isLoading.value ||
+			!isDone.value
+		) {
+			toast.add({
+				title: 'Sales export cancelled',
+				description:
+					selectedDay.value !== exportDay
+						? 'The selected day changed before the export finished. Start the export again for the current day.'
+						: 'Sales records changed while the export was preparing. Try again.',
+				color: 'warning',
+			});
+			return;
+		}
+		saveCsvFile(buildSalesCsv(saleRows.value), salesCsvFilename(exportDay));
+	} catch (error) {
+		toast.add({
+			title: 'Could not export sales',
+			description:
+				error instanceof Error ? error.message : 'Please try again.',
+			color: 'error',
+		});
+	} finally {
+		exporting.value = false;
+	}
 }
 </script>
