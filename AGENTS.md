@@ -22,11 +22,15 @@ environment variables, and the full dev-login walkthrough live in
   for all, filtered, or selected rows. Export both as UTF-8 with BOM, disable
   the button while generating, and use `sales-YYYY-MM-DD.csv` and
   `stock-YYYY-MM-DD.csv`.
-- Prices stay stable while a preorder form is live, so submissions do not need
-  price snapshots. Shared Onigiri pricing comes from the
-  `productCategoryPricing` row; seed data uses €3. Supply costs are tracked per
-  product and per form item and totalled in the preparation view. Expected
-  revenue per submission is not tracked.
+- Live preorder forms read current product prices, so submissions do not need
+  price snapshots. Shared Onigiri price changes in the web dashboard always
+  show the product and active preorder-form impact before saving and require
+  explicit confirmation when an active preorder form exists or the impact count
+  is truncated or unavailable, because saving reprices live forms; require an
+  explicit regular price and never silently default an empty field. Shared
+  Onigiri pricing comes from the `productCategoryPricing` row; seed data uses
+  €3. Supply costs are tracked per product and per form item and totalled in
+  the preparation view. Expected revenue per submission is not tracked.
 
 ## Data maturity
 
