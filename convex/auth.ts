@@ -206,6 +206,9 @@ export function createAuthOptions(ctx: GenericCtx<DataModel>) {
 					},
 				}
 			: {}),
+		// New users are banned until approved. Additional operators are unbanned
+		// from the Better Auth Infrastructure dashboard via the dash() plugin when
+		// BETTER_AUTH_API_KEY is set (see README, "Operator approval").
 		databaseHooks: {
 			user: {
 				create: {

@@ -33,7 +33,6 @@ app/
   pages/dash/*.vue              dashboard, inventory, POS, transactions, forms
   pages/preorder/[slug].vue     public preorder form (phone-first)
   pages/auth/error.vue          auth failure page
-  pages/privacy.vue             privacy policy
   components/Inventory/         inventory table, modals, forms, toolbar
   components/Preorder/          preorder review UI
   composables/useAppConvexAuth.ts  session + Convex identity
@@ -81,6 +80,10 @@ signs in, or seeds. The variables it needs, grouped by purpose:
 - **Dev only**: `ENABLE_DEV_TOOLS`, `DEV_AUTH_EMAIL`, `DEV_AUTH_PASSWORD`.
   Never set these on a production deployment.
 - Optional: `NUXT_DEV_ALLOWED_HOSTS` for `dev:tail`.
+- Deployment only: `BETTER_AUTH_INITIAL_ADMIN_EMAIL` auto-approves one initial
+  admin at account creation; `BETTER_AUTH_API_KEY` enables the Better Auth
+  Infrastructure dashboard used to approve additional operators (see
+  [Operator approval](#operator-approval)).
 
 `.env.local` may also carry unused `DOPPLER_CONFIG`, `DOPPLER_ENVIRONMENT`, and
 `DOPPLER_PROJECT`; nothing reads them.
@@ -174,8 +177,9 @@ Windows MSI installers are built with the desktop packaging scripts and the
 | `bun run format:check`   | Check formatting without writing                       |
 | `bun run typecheck`      | Type-check the Nuxt app and Convex functions           |
 | `bun run test`           | Fast Bun test suite for Convex and pure TS tests       |
-| `bun run tokens`         | Regenerate CSS, theme catalog, and Rust tokens         |
 | `bun run test:edge`      | Convex suite under Vitest's edge runtime               |
+| `bun run test:nuxt`      | Nuxt/Vue tests under Vitest with Vue and happy-dom     |
+| `bun run tokens`         | Regenerate CSS, theme catalog, and Rust tokens         |
 | `bun run seed:dev`       | Create/refresh the dev operator and demo data          |
 | `bun run seed:dev:reset` | Wipe demo rows first, then seed                        |
 
@@ -184,6 +188,10 @@ Windows MSI installers are built with the desktop packaging scripts and the
 `typecheck` runs `nuxt typecheck` (vue-tsc) for the Nuxt app and Vue SFCs, then
 `bun check -p convex/tsconfig.json` for the Convex functions. Bun's native
 checker skips `.vue` files, so both steps are required.
+
+The `Web checks` GitHub Actions workflow (`.github/workflows/web-checks.yml`)
+runs `lint`, `typecheck`, `format:check`, `test`, `test:edge`, and `test:nuxt` on
+pull requests and pushes to `main`.
 
 ## Themes
 
@@ -211,7 +219,7 @@ for the Phantom themes live in `app/utils/themeUi.ts` and reach Nuxt UI through
 `<UTheme>`; document-level rules stay in `app/assets/css/themes.css`, and
 desktop roles are mapped in `desktop/src/ui/theme.rs`.
 
-## Verifying signed-in web surfaces
+## Verifying signed-in web surfaces in dev
 
 These steps cover the Nuxt web surfaces; for the native desktop app see
 [desktop/README.md](./desktop/README.md#quick-start).
@@ -245,6 +253,9 @@ The auth server runs inside Convex, not in Nitro:
 
 - `convex/auth.ts` holds the Better Auth instance and users; `convex/http.ts`
   mounts its HTTP routes; `convex/convex.config.ts` installs the component.
+  It also installs the Better Auth admin plugin and, when
+  `BETTER_AUTH_API_KEY` is set on the deployment, the `dash()` plugin from
+  `@better-auth/infra`.
 - `app/auth.config.ts` is the browser client, pointed at the same-origin
   `/api/auth` proxy. `crossDomainClient` is deliberately not used — it would
   move the session into `localStorage` and break both the SSR cookie→JWT
@@ -255,6 +266,47 @@ The auth server runs inside Convex, not in Nitro:
   regenerate it.
 - Both `convex/auth.config.ts` and the client config must agree on the provider;
   changing one alone silently breaks sign-in.
+
+## Operator approval
+
+Roles do not restrict app features: every approved, signed-in operator can use
+every web and desktop feature. New accounts are instead banned at creation with
+the reason `Waiting for operator approval` in `convex/auth.ts`, so an
+unexpected Google sign-in cannot read or write event data. A banned account
+cannot sign in or create a session, and passkey registration therefore has to
+wait until after approval.
+
+- **Initial admin:** set `BETTER_AUTH_INITIAL_ADMIN_EMAIL` on the Convex
+  deployment to the verified email address that should be approved as the first
+  admin. At account creation, matching that email leaves the account unbanned
+  and gives it the Better Auth `admin` role. This check runs only at account
+  creation; changing the variable later does not unban an existing account.
+
+To approve an additional operator, use the [Better Auth Infrastructure
+dashboard](https://dash.better-auth.com):
+
+1. Create or select the project for this deployment in the [Better Auth
+   Infrastructure dashboard](https://dash.better-auth.com), copy its API key,
+   and set `BETTER_AUTH_API_KEY` on the Convex deployment so `convex/auth.ts`
+   registers the `dash()` plugin, using the same `bunx convex env set`
+   procedure described in [Convex deployment environment](#convex-deployment-environment).
+   Make sure the dashboard project points at this deployment's Better Auth
+   endpoint.
+2. Have the new operator sign in with Google once. The verified Google email
+   creates the Better Auth user row with `banned: true`, and sign-in is refused
+   with “Your account is waiting for operator approval.” Google is normally the
+   only first-time sign-in method because passkey sign-in needs an existing
+   registered passkey; dev deployments with `ENABLE_DEV_TOOLS=true` also allow
+   email/password accounts, which follow the same ban and approval rule.
+3. In the Better Auth Infrastructure dashboard, open the project's Users list,
+   find the pending operator's email, and unban the user. The dashboard calls
+   the plugin's `/dash/unban-user` endpoint, clearing `banned`, `banReason`, and
+   `banExpires`.
+4. The operator signs in again (web or desktop). On the web, they can then
+   create a passkey under **Passkeys → Create passkey** in the user menu. To
+   revoke an operator, ban them in the same dashboard; its ban action also
+   deletes their active sessions, though already-issued Convex tokens remain
+   valid until they expire.
 
 ## Data model
 

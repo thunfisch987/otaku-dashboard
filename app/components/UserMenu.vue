@@ -6,7 +6,7 @@
 		>
 			<template #leading>
 				<UAvatar
-					:src="cachedAvatarUrl ?? user?.image ?? undefined"
+					:src="cachedAvatarUrl ?? undefined"
 					:text="user?.name?.slice(0, 2).toUpperCase()"
 					size="xl"
 					crossorigin="anonymous"

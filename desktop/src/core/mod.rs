@@ -4,6 +4,7 @@ pub mod convex;
 pub mod export;
 pub mod format;
 pub mod models;
+pub mod pricing;
 pub mod session_store;
 
 use std::fmt;

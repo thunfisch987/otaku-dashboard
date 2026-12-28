@@ -19,40 +19,26 @@ import {
 	getQuery,
 	getRequestURL,
 } from 'nuxt/server';
-import { isDevToolsEnabled } from '~~/convex/env';
-
-const DEFAULT_NEXT = '/dash/dashboard';
-
-function safeNextPath(value: unknown): string {
-	const raw = Array.isArray(value) ? value[0] : value;
-	if (typeof raw !== 'string') return DEFAULT_NEXT;
-	// Only same-origin paths. Reject absolute/protocol-relative URLs and
-	// backslashes, which browsers normalize to "/" in a Location header.
-	// Control characters such as tabs are stripped while browsers parse a
-	// URL, so "/<TAB>/host" would resolve to the external "//host".
-	if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) {
-		return DEFAULT_NEXT;
-	}
-	if ([...raw].some((char) => isControlCharacter(char))) {
-		return DEFAULT_NEXT;
-	}
-	if (raw.split('?')[0] === '/dev/login') return DEFAULT_NEXT;
-	return raw;
-}
-
-function isControlCharacter(char: string): boolean {
-	const code = char.charCodeAt(0);
-	return code <= 0x1f || code === 0x7f;
-}
+import {
+	isDevLoginRouteEnabled,
+	readDevLoginCredentials,
+	safeDevLoginNextPath,
+} from '../../utils/devLogin';
 
 export default defineHandler(async (event) => {
-	if (!import.meta.dev || !isDevToolsEnabled()) {
+	const siteUrl = process.env.NUXT_PUBLIC_SITE_URL ?? process.env.SITE_URL;
+	if (
+		!isDevLoginRouteEnabled({
+			isDev: import.meta.dev,
+			enableDevTools: process.env.ENABLE_DEV_TOOLS,
+			siteUrl,
+		})
+	) {
 		throw createError({ status: 404, statusText: 'Not Found' });
 	}
 
-	const email = process.env.DEV_AUTH_EMAIL?.trim();
-	const password = process.env.DEV_AUTH_PASSWORD;
-	if (!email || !password) {
+	const credentials = readDevLoginCredentials(process.env);
+	if (!credentials) {
 		throw createError({
 			status: 500,
 			statusText: 'Dev login is not configured',
@@ -61,8 +47,9 @@ export default defineHandler(async (event) => {
 				'restart Nuxt. See AGENTS.md, "Verifying signed-in web surfaces in dev".',
 		});
 	}
+	const { email, password } = credentials;
 
-	const next = safeNextPath(getQuery(event).next);
+	const next = safeDevLoginNextPath(getQuery(event).next);
 	// h3 v1 read `x-forwarded-proto` unconditionally; h3 v2 needs the opt-in.
 	// `bun run dev:tail` forwards HTTPS from Tailscale to the plaintext dev
 	// server, so without this the origin would claim `http://…:8443` and the
