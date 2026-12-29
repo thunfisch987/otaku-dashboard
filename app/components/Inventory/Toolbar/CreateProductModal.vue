@@ -12,6 +12,8 @@
 			icon="i-lucide-package-plus"
 			color="neutral"
 			variant="subtle"
+			:disabled="!authReady"
+			:title="authReady ? undefined : authDisabledTitle"
 			class="min-h-11"
 		/>
 
@@ -39,7 +41,11 @@
 					color="primary"
 					type="submit"
 					:loading="isPending"
-					:disabled="isPending || (form?.getErrors().length ?? 0) > 0"
+					:disabled="
+						isPending ||
+						!authReady ||
+						(form?.getErrors().length ?? 0) > 0
+					"
 					class="min-h-11"
 				/>
 				<UAlert
@@ -76,9 +82,15 @@ import { createRequestId } from '~/utils/requestId';
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
 	useAppConvexAuth();
-const onigiriPricingArgs = computed(() =>
-	convexAuthLoading.value || !convexAuthenticated.value ? 'skip' : {},
+const authReady = computed(
+	() => convexAuthenticated.value && !convexAuthLoading.value,
 );
+const authDisabledTitle = computed(() =>
+	convexAuthLoading.value
+		? 'Waiting for sign-in'
+		: 'Sign in to create products',
+);
+const onigiriPricingArgs = computed(() => (authReady.value ? {} : 'skip'));
 const { data: onigiriPricing } = useConvexQuery(
 	api.products.getOnigiriPricing,
 	onigiriPricingArgs,
@@ -157,6 +169,7 @@ const alertTitle = computed(() => {
 async function createProduct(
 	formSubmitEvent: FormSubmitEvent<InsertProductSchema>,
 ) {
+	if (!authReady.value || isPending.value) return;
 	validationError.value = null;
 	rejectedError.value = null;
 	const productname = formSubmitEvent.data.productname.trim();
