@@ -75,7 +75,7 @@ pub struct OnigiriPricing {
     pub helper_price: Option<f64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct OnigiriImpact {
     #[serde(rename = "onigiriProductCount", deserialize_with = "de_i64")]
     pub onigiri_product_count: i64,

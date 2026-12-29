@@ -179,6 +179,9 @@ Dev operator login works independently of Google and is the recommended local pa
   sends the confirmed expected total; Convex rejects a mismatch atomically before writing.
 - Shared Onigiri pricing: an empty regular price is rejected (never silently defaulted),
   and saving an Onigiri product is blocked if shared pricing could not be loaded.
+  Shared price changes show the product and active preorder-form impact, refresh it
+  before saving, and require explicit confirmation when an active preorder form exists
+  or the impact count is truncated or unavailable, because saving reprices live forms.
 - CSV exports are written with UTF-8 BOM to the user’s Downloads folder (falling back to
   home): `stock-YYYY-MM-DD.csv`, `sales-YYYY-MM-DD.csv`,
   `preorder-<form>-YYYY-MM-DD-totals.csv`, `preorder-<form>-YYYY-MM-DD-orders.csv`.
