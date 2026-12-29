@@ -733,7 +733,12 @@ export const removeMany = mutation({
 				preorderUsageError(product.productname, preorderUsage, true),
 			);
 		}
-		await Promise.all(args.ids.map((id) => ctx.db.delete(id)));
+		const idsToDelete = [
+			...new Set(
+				products.flatMap((product) => (product ? [product._id] : [])),
+			),
+		];
+		await Promise.all(idsToDelete.map((id) => ctx.db.delete(id)));
 		return null;
 	},
 });
