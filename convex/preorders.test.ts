@@ -552,6 +552,23 @@ test('rate-limits submissions per network window without consuming slots on reje
 	expect(stateAfterRejects.stats[0]?.submissionCount).toBe(8);
 	expect(stateAfterRejects.totals[0]?.quantity).toBe(8);
 
+	// Operator removal frees form capacity but not the blocked network's
+	// rate-limit window, so the same network stays blocked until it expires.
+	const removed = await t
+		.withIdentity(operator)
+		.mutation(api.preorders.removeSubmission, {
+			submissionId: replay.submissionId,
+		});
+	expect(removed).toBeNull();
+	await expect(submitFrom(ip, 8)).rejects.toThrow(
+		'Too many orders were placed from this network recently',
+	);
+	const windowsAfterRemoval = await t.run((ctx) =>
+		ctx.db.query('preorderFormSubmissionWindows').collect(),
+	);
+	expect(windowsAfterRemoval).toHaveLength(1);
+	expect(windowsAfterRemoval[0]?.submissionCount).toBe(8);
+
 	const otherNetwork = await submitFrom(otherIp, 9);
 	expect(otherNetwork.duplicate).toBe(false);
 	const windowsAfterOtherNetwork = await t.run((ctx) =>

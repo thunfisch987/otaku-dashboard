@@ -1,7 +1,7 @@
 # Otaku Dashboard — Native Desktop (Rust + GPUI)
 
 A native desktop operator app for Anitoria Trier event operations, built in Rust with
-**GPUI 0.3** and **GPUI Kit 1.0**. It lives in `desktop/` alongside the Nuxt
+**GPUI 0.3** and **GPUI Kit 1.2**. It lives in `desktop/` alongside the Nuxt
 dashboard at the repository root and shares the **same Convex deployment, data, and
 Better Auth accounts**, so both surfaces work from one ledger.
 
@@ -23,10 +23,10 @@ Operator-only desktop app:
 - Sales: day navigation, receipts, totals, revert with confirmation and stock restore,
   CSV export to Downloads.
 - Preorder forms: create forms with a menu builder, enable/disable, copy public link,
-  prep totals, supply cost summary, submitted orders, order removal, totals/orders CSV
-  exports. The customer-facing `/preorder/<slug>` page itself is **not** part of the native
-  app; the app copies links for the existing web surface (configured by
-  `PREORDER_PUBLIC_URL`).
+  prep totals, supply cost summary with per-form item supply-cost editing (including
+  clear-to-unknown), submitted orders, order removal, totals/orders CSV exports. The
+  customer-facing `/preorder/<slug>` page itself is **not** part of the native app; the
+  app copies links for the existing web surface (configured by `PREORDER_PUBLIC_URL`).
 - Appearance: header **Theme** picker offering Ticket / print, Phantom · Bold,
   Phantom · Calm, and Nuxt UI default, with System / Light / Dark appearance.
   Preferences persist in `appearance.conf` under the per-user config directory;
@@ -34,7 +34,7 @@ Operator-only desktop app:
 
 ## Stack
 
-- **GPUI 0.3.0 + GPUI Kit 1.0.0** (pins GPUI 0.3.0), native Windows/Linux/macOS
+- **GPUI 0.3.0 + GPUI Kit 1.2.0** (pins GPUI 0.3.0), native Windows/Linux/macOS
   rendering. Targets Windows/Linux; developed and verified on Linux.
 - **GPUI Kit** provides app initialization, bundled assets/theme, `open_window` (which
   wraps the view in Kit’s `Root`), text inputs (`Input`/`InputState`), buttons,
@@ -171,6 +171,9 @@ Dev operator login works independently of Google and is the recommended local pa
 
 - All reads fetch complete datasets by walking pagination until `isDone`; if a walk hits
   its page cap without finishing, the page shows an error instead of partial totals.
+  Multi-page product walks deduplicate by `_id` and retry unless a clean follow-up walk
+  returns the same ID set, so concurrent renames or category edits that shift page
+  boundaries are detected and retried.
 - Active page data refreshes every 5 seconds while signed in (dashboard, inventory when no
   modal is open, POS when no confirmation is open, sales when no revert is open, forms
   when no builder/removal is open).
@@ -179,6 +182,9 @@ Dev operator login works independently of Google and is the recommended local pa
   sends the confirmed expected total; Convex rejects a mismatch atomically before writing.
 - Shared Onigiri pricing: an empty regular price is rejected (never silently defaulted),
   and saving an Onigiri product is blocked if shared pricing could not be loaded.
+  Shared price changes show the product and active preorder-form impact, refresh it
+  before saving, and require explicit confirmation when an active preorder form exists
+  or the impact count is truncated or unavailable, because saving reprices live forms.
 - CSV exports are written with UTF-8 BOM to the user’s Downloads folder (falling back to
   home): `stock-YYYY-MM-DD.csv`, `sales-YYYY-MM-DD.csv`,
   `preorder-<form>-YYYY-MM-DD-totals.csv`, `preorder-<form>-YYYY-MM-DD-orders.csv`.
@@ -203,10 +209,11 @@ cargo run --example smoke
 
 Packaging scripts live in `scripts/` and write artifacts to `desktop/dist/` (gitignored).
 `.github/workflows/desktop-installers.yml` first runs `cargo fmt --check`,
-`cargo clippy --all-targets -- -D warnings`, and `cargo test` in a Linux checks job, then
-runs the same packaging scripts on pull requests touching the desktop app (including
-`examples/`, `docs/`, `AGENTS.md`/`CLAUDE.md`, and shared `design/tokens.json`/
-`design/generate.ts`), on manual dispatch, and on `desktop-v*` tags. Packaging waits for
+`cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` in a Linux
+checks job, then runs the same packaging scripts on pull requests touching the desktop app
+(including `tests/`, `examples/`, `docs/`, `AGENTS.md`/`CLAUDE.md`, and shared
+`design/tokens.json`/`design/generate.ts` or the shared `convex/` backend), on manual
+dispatch, and on `desktop-v*` tags. Packaging waits for
 the checks job, uploads the AppImage and MSI as workflow artifacts; tag pushes also create
 or update a draft GitHub release with both artifacts.
 
@@ -338,12 +345,13 @@ until signing keys/hosting are available:
   filter toggles, tags/badges, checkboxes, and notifications. Ledger cards/tickets,
   stat cards, empty states, banners, and modal overlays remain custom-drawn; Kit
   dialogs/selects/date pickers/tables are still follow-ups.
-- **Checkout retry recovery is in-session:** idempotency tokens are kept in memory per cart
+- **Checkout retry recovery is per process:** idempotency tokens are kept in memory per cart
   signature across unconfirmed and rejected attempts, and removed only when that cart is
-  confirmed. Unconfirmed carts stay listed with a **Restore cart** action so they can be
-  resolved safely even after another sale. Losing the process (or restarting) discards the
-  tokens; check Sales records before rebuilding an unconfirmed cart in a new session.
-  Sign-out is blocked while checkout or any other mutation is in flight.
+  confirmed. They survive sign-out and session expiry so an unconfirmed checkout cannot be
+  duplicated after signing back in; unconfirmed carts stay listed with a **Restore cart**
+  action so they can be resolved safely even after another sale. Losing the process (or
+  restarting) discards the tokens; check Sales records before rebuilding an unconfirmed cart
+  in a new process. Sign-out is blocked while checkout or any other mutation is in flight.
 - **Inventory edit race:** the `updatedAt` guard and stock changes are enforced atomically
   in `products:update` (expected `updatedAt` and `expectedAmount` preconditions), so a
   concurrent sale or edit is rejected instead of silently overwritten.
