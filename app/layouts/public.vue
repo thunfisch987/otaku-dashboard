@@ -23,18 +23,19 @@
 						<strong class="text-default">Preorder orders:</strong>
 						submitting an order stores your first and last name,
 						whether you are a helper, your ordered items and
-						quantities, and a random submission identifier in
+						quantities, and a random submission attempt token in
 						Convex. Organizers use this to prepare and hand over
-						orders. A random device identifier (client ID) is kept
-						in this browser's local storage (
-						<code>otaku-preorder-client-id</code>) and sent with
-						orders to limit repeated submissions (8 per form within
-						10 minutes); it is not an identity. The browser copy
-						stays until you clear site data. The server stores the
-						same client ID with the form's rate-limit window
-						records, which have no automatic deletion configured.
-						Order records are kept until an organizer removes them;
-						no automatic deletion is configured.
+						orders. To limit repeated submissions (8 per form within
+						10 minutes), the server computes a SHA-256 hash of your
+						request IP address from Convex's request metadata and
+						stores that hash with the form's rate-limit window
+						record (<code>preorderFormSubmissionWindows</code>),
+						along with the window start time and submission count;
+						the raw IP address is not stored there, and a shared
+						placeholder is used when no IP address is available.
+						Order records are kept until an organizer removes them,
+						and rate-limit window records have no automatic deletion
+						configured.
 					</p>
 					<p>
 						<strong class="text-default">Operator data:</strong>
@@ -42,11 +43,16 @@
 						sign-in sessions, and passkey metadata. The server
 						caches the Google profile image in Convex file storage,
 						and the interface shows that cached copy or initials.
-						Inventory, sales, and preorder records include the
-						operator name, timestamps, and any free-text labels
-						entered by operators. Account and event records have no
-						automatic retention period and are kept while needed for
-						event operations.
+						Sales records include the operator name, sale time, and
+						items sold. Inventory records store product details
+						entered by operators (such as name, price, supply cost,
+						supplier, category, and stock) and update times;
+						preorder records store form details entered by operators
+						and submitted orders with timestamps; inventory and
+						preorder records do not record which operator made each
+						change. Account and event records have no automatic
+						retention period and are kept while needed for event
+						operations.
 					</p>
 					<p>
 						<strong class="text-default">
@@ -83,10 +89,29 @@
 							the POS category chip choice for one year.
 						</li>
 						<li>
-							<code>pos-checkout-token</code> in sessionStorage
-							ties a retried checkout to the same sale; it expires
-							after 15 minutes, is cleared after a successful
-							checkout, and disappears when the tab closes.
+							An
+							<code
+								>otaku-preorder-attempt:&lt;form-slug&gt;</code
+							>
+							entry in sessionStorage keeps the current preorder
+							attempt's random submission token and an order
+							signature (your first and last name, helper answer,
+							and ordered product IDs and quantities) so an
+							unchanged retry after a reload is sent as the same
+							order instead of creating a duplicate. It is removed
+							after a successful submission or when you start a
+							new order, and it disappears when the tab closes.
+						</li>
+						<li>
+							<code>pos-checkout-token</code> in localStorage ties
+							an interrupted checkout to the same sale so a retry
+							is not recorded twice. It stores a random checkout
+							ID, the cart signature (product IDs, quantities, and
+							helper flag), and product names and quantities. It
+							has no expiry and stays across reloads and browser
+							restarts until the checkout is confirmed, rejected
+							by the server, or explicitly discarded, or until you
+							clear site data.
 						</li>
 					</ul>
 					<p>

@@ -362,7 +362,7 @@
 				<UAlert
 					v-if="duplicateOrderHint"
 					title="Is this a second order?"
-					description="Your earlier attempt may still have gone through even though you saw an error. Submitting this order unchanged again is safe. If this changed order also goes through, it will be a second order — an organizer can remove the extra one."
+					description="Your earlier attempt may still have gone through even if you did not see a confirmation. Submitting this order unchanged again is safe. If this changed order also goes through, it will be a second order — an organizer can remove the extra one."
 					color="warning"
 					icon="i-lucide-circle-alert"
 					variant="subtle"
@@ -508,7 +508,14 @@
 import { api } from '#convex/api';
 import type { Id } from '~~/convex/_generated/dataModel';
 import { formatCurrency } from '~/utils/currency';
-import { createRequestId } from '~/utils/requestId';
+import { describeMutationOutcome } from '~/utils/mutationOutcome';
+import {
+	clearStoredPreorderAttempt,
+	readStoredPreorderAttempt,
+	resolveSubmissionAttempt,
+	type PreorderSubmissionAttempt,
+	writeStoredPreorderAttempt,
+} from '~/utils/preorderAttempt';
 import {
 	MAX_ORDER_LINES,
 	MAX_QUANTITY_PER_LINE,
@@ -790,15 +797,21 @@ const submitted = ref<{
 	items: OrderLine[];
 	total: number;
 } | null>(null);
-const submissionAttempt = ref<{ signature: string; token: string } | null>(
-	null,
+// Persist the in-progress attempt per form slug in sessionStorage so an
+// unchanged retry after a reload reuses the same token and stays idempotent.
+const restoredAttempt = readStoredPreorderAttempt(slug.value);
+const submissionAttempt = ref<PreorderSubmissionAttempt | null>(
+	restoredAttempt,
 );
-// Set when a submit attempt failed so a later, *edited* order can be flagged.
-const lastFailedSignature = ref<string | null>(null);
-// Shows on the review step once a failed attempt exists and the order has
-// been edited since: the failed attempt may still have completed server-side
-// even though the client saw an error, and a changed signature means
-// idempotency no longer covers the retry.
+// Set when a submit attempt failed or was interrupted (including an attempt
+// restored after a reload) so a later, *edited* order can be flagged.
+const lastFailedSignature = ref<string | null>(
+	restoredAttempt?.signature ?? null,
+);
+// Shows on the review step once an unconfirmed attempt exists and the order
+// has been edited since: the earlier attempt may still have completed
+// server-side even if the client saw an error or was reloaded, and a changed
+// signature means idempotency no longer covers the retry.
 const duplicateOrderHint = computed(
 	() =>
 		lastFailedSignature.value !== null &&
@@ -844,18 +857,30 @@ function goNext() {
 
 const { mutate: submitOrder } = useConvexMutation(api.preorders.submit);
 
+function persistSubmissionAttempt() {
+	const attempt = submissionAttempt.value;
+	if (!attempt) {
+		clearStoredPreorderAttempt(slug.value);
+		return;
+	}
+	// Persist before the request so a reload during an interrupted submit
+	// still reuses the same token. When sessionStorage is unavailable the
+	// attempt stays in memory and retries in this page remain idempotent.
+	writeStoredPreorderAttempt(slug.value, attempt);
+}
+
 async function submitPreorder() {
 	if (!canSubmit.value) return;
 	isSubmitting.value = true;
 	submitError.value = '';
 	const signature = currentOrderSignature.value;
-	if (submissionAttempt.value?.signature !== signature) {
-		submissionAttempt.value = {
-			signature,
-			token: createRequestId(),
-		};
-	}
+	const attempt = resolveSubmissionAttempt(
+		submissionAttempt.value,
+		signature,
+	);
+	submissionAttempt.value = attempt;
 	lastFailedSignature.value = null;
+	persistSubmissionAttempt();
 	try {
 		const firstNameValue = firstName.value.trim();
 		const lastNameValue = lastName.value.trim();
@@ -877,7 +902,7 @@ async function submitPreorder() {
 		}));
 		await submitOrder({
 			slug: slug.value,
-			submissionToken: submissionAttempt.value.token,
+			submissionToken: attempt.token,
 			firstName: firstNameValue,
 			lastName: lastNameValue,
 			isHelper: isHelper.value,
@@ -890,13 +915,25 @@ async function submitPreorder() {
 			items: itemsSnapshot,
 			total: totalSnapshot,
 		};
+		submissionAttempt.value = null;
+		lastFailedSignature.value = null;
+		persistSubmissionAttempt();
 		nextTick(() => stateHeading.value?.focus());
 	} catch (error) {
+		const outcome = describeMutationOutcome(error);
 		submitError.value =
 			error instanceof Error
 				? error.message
 				: 'Submitting failed. Please review your order and try again.';
-		lastFailedSignature.value = signature;
+		if (outcome.kind === 'rejected') {
+			// Convex rolled the transaction back, so nothing was recorded; drop
+			// the attempt instead of warning about a duplicate after reload.
+			submissionAttempt.value = null;
+			lastFailedSignature.value = null;
+		} else {
+			lastFailedSignature.value = signature;
+		}
+		persistSubmissionAttempt();
 	} finally {
 		isSubmitting.value = false;
 	}
@@ -905,6 +942,7 @@ async function submitPreorder() {
 function startNewOrder() {
 	submitted.value = null;
 	submissionAttempt.value = null;
+	persistSubmissionAttempt();
 	submitError.value = '';
 	lastFailedSignature.value = null;
 	firstName.value = '';
