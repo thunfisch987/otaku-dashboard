@@ -22,6 +22,21 @@
 			"automerge": true
 		},
 		{
+			"description": "Auth, Convex SDK, and patch-maintained packages are grouped separately and require manual review; never automerge them even for non-major updates.",
+			"matchPackageNames": [
+				"@better-auth/*",
+				"@convex-dev/*",
+				"@nuxtjs/better-auth",
+				"better-auth",
+				"convex",
+				"convex-test",
+				"nuxt-convex"
+			],
+			"matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+			"groupName": "auth, Convex and patched dependencies",
+			"automerge": false
+		},
+		{
 			"description": "Group native desktop Rust non-major updates separately and automerge after checks.",
 			"matchManagers": ["cargo"],
 			"matchUpdateTypes": ["minor", "patch", "pin", "digest"],
@@ -29,9 +44,9 @@
 			"automerge": true
 		},
 		{
-			"description": "Keep weekly lockfile maintenance automerging, but only after PR checks pass.",
+			"description": "Keep weekly lockfile maintenance, but require manual review because it can refresh ranged Convex/auth packages.",
 			"matchUpdateTypes": ["lockFileMaintenance"],
-			"automerge": true
+			"automerge": false
 		},
 		{
 			"description": "@convex-dev/better-auth 0.13.1 peers better-auth >=1.7.25 <1.8.0. Stay on 1.7 until 1.8 is supported.",
