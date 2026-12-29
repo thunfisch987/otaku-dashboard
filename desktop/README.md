@@ -203,10 +203,11 @@ cargo run --example smoke
 
 Packaging scripts live in `scripts/` and write artifacts to `desktop/dist/` (gitignored).
 `.github/workflows/desktop-installers.yml` first runs `cargo fmt --check`,
-`cargo clippy --all-targets -- -D warnings`, and `cargo test` in a Linux checks job, then
-runs the same packaging scripts on pull requests touching the desktop app (including
-`examples/`, `docs/`, `AGENTS.md`/`CLAUDE.md`, and shared `design/tokens.json`/
-`design/generate.ts`), on manual dispatch, and on `desktop-v*` tags. Packaging waits for
+`cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` in a Linux
+checks job, then runs the same packaging scripts on pull requests touching the desktop app
+(including `tests/`, `examples/`, `docs/`, `AGENTS.md`/`CLAUDE.md`, and shared
+`design/tokens.json`/`design/generate.ts` or the shared `convex/` backend), on manual
+dispatch, and on `desktop-v*` tags. Packaging waits for
 the checks job, uploads the AppImage and MSI as workflow artifacts; tag pushes also create
 or update a draft GitHub release with both artifacts.
 
