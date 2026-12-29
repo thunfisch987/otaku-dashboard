@@ -275,7 +275,7 @@ impl AppRoot {
         let filename = format!("sales-{}.csv", self.sales.day);
         self.sales.exporting = true;
         cx.notify();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || write_csv(&filename, &csv),
             |this, result, cx| {

@@ -1078,7 +1078,7 @@ impl AppRoot {
         let filename = format!("preorder-{slug}-{}-totals.csv", today_input());
         self.forms.exporting_totals = true;
         cx.notify();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || write_csv(&filename, &csv),
             |this, result, cx| {
@@ -1151,7 +1151,7 @@ impl AppRoot {
         let filename = format!("preorder-{slug}-{}-orders.csv", today_input());
         self.forms.exporting_orders = true;
         cx.notify();
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || write_csv(&filename, &csv),
             |this, result, cx| {

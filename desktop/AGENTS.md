@@ -18,8 +18,9 @@ walkthrough live in [desktop/README.md](./README.md) and
   Before checkout, show items, quantities, total, and stock impact; prevent
   double submission, disable the action while saving, and provide a retry path
   with clear “not committed” feedback when connectivity fails. Keep the
-  in-session checkout retry/idempotency token across unconfirmed and rejected
-  attempts.
+  process-lifetime checkout retry/idempotency token across unconfirmed and
+  rejected attempts and across sign-out or session expiry, and keep export task
+  callbacks session-scoped.
 - Confirm destructive or reconciliation actions with the affected product and
   quantity (sales revert, product delete/bulk delete, form order removal). Keep
   loading, empty, zero, partial, error, and disabled states distinct. Never show

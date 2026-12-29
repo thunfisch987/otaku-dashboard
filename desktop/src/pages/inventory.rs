@@ -1360,7 +1360,7 @@ impl AppRoot {
         cx.notify();
         let csv = stock_csv(&products);
         let filename = format!("stock-{}.csv", today_input());
-        Self::spawn_task(
+        self.spawn_session_task(
             cx,
             move || write_csv(&filename, &csv),
             move |this, result, cx| {
