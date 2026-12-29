@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::app::{AppRoot, AuthState, NoticeKind};
 use crate::core::cart::PricedQuote;
 use crate::core::format::{category_label, cents_from_amount, eur};
-use crate::core::models::{CheckoutLine, Product};
+use crate::core::models::{CheckoutLine, CheckoutResult, Product};
 use crate::core::{CoreError, CoreResult};
 use crate::pages::{LoadView, load_view};
 use crate::ui::theme::*;
@@ -218,6 +218,19 @@ impl PosState {
         }
     }
 
+    /// Clears the signed-in page state while keeping checkout retry tokens and
+    /// any in-flight checkout. An unconfirmed checkout may already have
+    /// committed, so its idempotency token must survive sign-out and auth expiry
+    /// for the rest of the process, and a stale request must finish before a
+    /// new checkout can reuse it.
+    pub fn reset_for_session(&mut self) {
+        let retry_tokens = std::mem::take(&mut self.retry_tokens);
+        let checking_out = self.checking_out;
+        *self = Self::new();
+        self.retry_tokens = retry_tokens;
+        self.checking_out = checking_out;
+    }
+
     pub fn signature(&self) -> String {
         let mut sorted: Vec<String> = self
             .lines
@@ -293,6 +306,31 @@ impl PosState {
     fn remove_token(&mut self, checkout_id: &str) {
         self.retry_tokens
             .retain(|token| token.checkout_id != checkout_id);
+    }
+
+    fn finish_stale_checkout(
+        &mut self,
+        checkout_id: &str,
+        was_unconfirmed: bool,
+        result: &CoreResult<CheckoutResult>,
+    ) -> bool {
+        self.checking_out = false;
+        match result {
+            Ok(_) => {
+                self.remove_token(checkout_id);
+                false
+            }
+            Err(error) if error.is_rejected() => {
+                let still_unconfirmed = was_unconfirmed && !error.is_definitive_rejection();
+                self.set_token_unconfirmed(checkout_id, still_unconfirmed);
+                still_unconfirmed
+            }
+            Err(error) if error.is_auth() => false,
+            Err(_) => {
+                self.set_token_unconfirmed(checkout_id, true);
+                true
+            }
+        }
     }
 }
 
@@ -760,6 +798,11 @@ impl AppRoot {
                 // auth expiry raced another request. Still report the outcome so
                 // an operator never rebuilds a cart without knowing what happened.
                 if this.auth != AuthState::SignedIn || this.session_epoch != session_epoch {
+                    let still_unconfirmed = this.pos.finish_stale_checkout(
+                        &handler_checkout_id,
+                        was_unconfirmed,
+                        &result,
+                    );
                     match result {
                         Ok(result) => {
                             let total = eur(cents_from_amount(result.total));
@@ -772,11 +815,15 @@ impl AppRoot {
                             );
                         }
                         Err(error) if error.is_rejected() => {
-                            this.notify(
-                                "Checkout rejected — nothing was recorded.",
-                                NoticeKind::Warning,
-                                cx,
-                            );
+                            let message = if still_unconfirmed {
+                                format!(
+                                    "{} This attempt was rejected before any sale was recorded, but an earlier unconfirmed checkout for this cart is still unresolved. Check Sales records before starting another cart.",
+                                    error.message
+                                )
+                            } else {
+                                "Checkout rejected — nothing was recorded.".to_string()
+                            };
+                            this.notify(message, NoticeKind::Warning, cx);
                         }
                         Err(error) if error.is_auth() => {
                             this.notify(
@@ -1939,5 +1986,95 @@ mod tests {
 
         state.remove_token(&first.checkout_id);
         assert!(state.retry_tokens.is_empty());
+    }
+
+    #[test]
+    fn unconfirmed_checkout_token_survives_session_reset() {
+        let mut state = PosState::new();
+        state.lines = vec![pos_line(1, 5)];
+        state.is_helper = true;
+        state.checking_out = true;
+        state.alert = Some(PosAlert {
+            kind: NoticeKind::Warning,
+            title: "Unconfirmed".to_string(),
+            message: "Check Sales records.".to_string(),
+        });
+        let token = state.upsert_attempt_token("a", vec![pos_line(2, 5)], true);
+        state.set_token_unconfirmed(&token.checkout_id, true);
+
+        state.reset_for_session();
+
+        assert!(state.lines.is_empty());
+        assert!(!state.is_helper);
+        assert!(state.alert.is_none());
+        assert_eq!(state.category_filter, "all");
+        assert!(state.checking_out);
+        assert!(state.busy());
+        let kept = state
+            .token_for("a")
+            .expect("unconfirmed checkout token survives session reset");
+        assert_eq!(kept.checkout_id, token.checkout_id);
+        assert!(kept.may_have_committed);
+
+        state.finish_stale_checkout(
+            &token.checkout_id,
+            true,
+            &Ok(CheckoutResult {
+                total: 5.0,
+                duplicate: false,
+            }),
+        );
+        assert!(!state.checking_out);
+        assert!(state.token_for("a").is_none());
+    }
+
+    #[test]
+    fn stale_checkout_results_update_retry_tokens() {
+        let mut state = PosState::new();
+        let success_token = state.upsert_attempt_token("a", vec![pos_line(1, 5)], false);
+        state.set_token_unconfirmed(&success_token.checkout_id, true);
+        assert!(!state.finish_stale_checkout(
+            &success_token.checkout_id,
+            true,
+            &Ok(CheckoutResult {
+                total: 5.0,
+                duplicate: false,
+            }),
+        ));
+        assert!(state.token_for("a").is_none());
+
+        let unconfirmed_token = state.upsert_attempt_token("b", vec![pos_line(1, 5)], false);
+        assert!(state.finish_stale_checkout(
+            &unconfirmed_token.checkout_id,
+            false,
+            &Err(CoreError::unconfirmed("connection lost")),
+        ));
+        assert!(
+            state
+                .token_for("b")
+                .is_some_and(|token| token.may_have_committed)
+        );
+
+        assert!(state.finish_stale_checkout(
+            &unconfirmed_token.checkout_id,
+            true,
+            &Err(CoreError::precondition("prices changed")),
+        ));
+        assert!(
+            state
+                .token_for("b")
+                .is_some_and(|token| token.may_have_committed)
+        );
+
+        assert!(!state.finish_stale_checkout(
+            &unconfirmed_token.checkout_id,
+            true,
+            &Err(CoreError::rejected("server refused the sale")),
+        ));
+        assert!(
+            state
+                .token_for("b")
+                .is_some_and(|token| !token.may_have_committed)
+        );
     }
 }

@@ -338,12 +338,13 @@ until signing keys/hosting are available:
   filter toggles, tags/badges, checkboxes, and notifications. Ledger cards/tickets,
   stat cards, empty states, banners, and modal overlays remain custom-drawn; Kit
   dialogs/selects/date pickers/tables are still follow-ups.
-- **Checkout retry recovery is in-session:** idempotency tokens are kept in memory per cart
+- **Checkout retry recovery is per process:** idempotency tokens are kept in memory per cart
   signature across unconfirmed and rejected attempts, and removed only when that cart is
-  confirmed. Unconfirmed carts stay listed with a **Restore cart** action so they can be
-  resolved safely even after another sale. Losing the process (or restarting) discards the
-  tokens; check Sales records before rebuilding an unconfirmed cart in a new session.
-  Sign-out is blocked while checkout or any other mutation is in flight.
+  confirmed. They survive sign-out and session expiry so an unconfirmed checkout cannot be
+  duplicated after signing back in; unconfirmed carts stay listed with a **Restore cart**
+  action so they can be resolved safely even after another sale. Losing the process (or
+  restarting) discards the tokens; check Sales records before rebuilding an unconfirmed cart
+  in a new process. Sign-out is blocked while checkout or any other mutation is in flight.
 - **Inventory edit race:** the `updatedAt` guard and stock changes are enforced atomically
   in `products:update` (expected `updatedAt` and `expectedAmount` preconditions), so a
   concurrent sale or edit is rejected instead of silently overwritten.

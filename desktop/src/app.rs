@@ -226,23 +226,23 @@ impl AppRoot {
         self.inventory.pricing_saving = false;
         self.inventory.pricing_error_inline = None;
         self.inventory.selected.clear();
+        self.inventory.exporting_all = false;
+        self.inventory.exporting_filtered = false;
+        self.inventory.exporting_selected = false;
         self.inventory.modal = None;
         self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
-        self.pos = PosState::new();
+        self.pos.reset_for_session();
         self.sales.sales.clear();
         self.sales.loaded_once = false;
         self.sales.loading = false;
         self.sales.error = None;
+        self.sales.exporting = false;
         self.sales.pending_revert = None;
         self.sales.reverting = false;
         self.sales.revert_error = None;
         self.sales.request_seq = sales_seq;
-        let exporting_totals = self.forms.exporting_totals;
-        let exporting_orders = self.forms.exporting_orders;
         self.forms = FormsState::default();
         self.forms.review_seq = review_seq;
-        self.forms.exporting_totals = exporting_totals;
-        self.forms.exporting_orders = exporting_orders;
         self._modal_subs.clear();
         self.theme_picker_open = false;
     }
