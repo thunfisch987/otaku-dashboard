@@ -6,6 +6,7 @@ import {
 import { v } from 'convex/values';
 import schema from './schema';
 import type { Doc, Id } from './_generated/dataModel';
+import { readOnigiriPricing } from './onigiriPricing';
 
 export const checkout = mutation({
 	args: {
@@ -108,12 +109,7 @@ export const checkout = mutation({
 			let helperPrice = product.helperPrice;
 			if (product.category === 'onigiri') {
 				if (!onigiriPricingLoaded) {
-					onigiriPricing = await ctx.db
-						.query('productCategoryPricing')
-						.withIndex('by_category', (q) =>
-							q.eq('category', 'onigiri'),
-						)
-						.unique();
+					onigiriPricing = await readOnigiriPricing(ctx);
 					onigiriPricingLoaded = true;
 				}
 				if (onigiriPricing) {

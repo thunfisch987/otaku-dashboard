@@ -7,6 +7,10 @@ import {
 import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import schema, { productCategoryValidator } from './schema';
+import {
+	consolidateOnigiriPricing,
+	readOnigiriPricing,
+} from './onigiriPricing';
 
 type ProductContext = QueryCtx | MutationCtx;
 
@@ -145,16 +149,9 @@ function productCreateFingerprint(args: {
 	]);
 }
 
-async function readOnigiriPricing(ctx: ProductContext) {
-	return await ctx.db
-		.query('productCategoryPricing')
-		.withIndex('by_category', (q) => q.eq('category', 'onigiri'))
-		.unique();
-}
-
 function applyOnigiriPricing<
 	T extends { category: string; price: number; helperPrice?: number },
->(product: T, pricing: Awaited<ReturnType<typeof readOnigiriPricing>>): T {
+>(product: T, pricing: Doc<'productCategoryPricing'> | null): T {
 	if (product.category !== 'onigiri' || !pricing) return product;
 	const { helperPrice: _storedHelperPrice, ...productFields } = product;
 	return {
@@ -369,7 +366,7 @@ export const updateOnigiriPricing = mutation({
 			);
 		}
 
-		const pricing = await readOnigiriPricing(ctx);
+		const pricing = await consolidateOnigiriPricing(ctx);
 		const updatedAt = Date.now();
 		if (pricing) {
 			await ctx.db.patch(pricing._id, {
@@ -465,7 +462,7 @@ export const create = mutation({
 		let helperPrice = args.helperPrice;
 		let onigiriPricing: Doc<'productCategoryPricing'> | null = null;
 		if (category === 'onigiri') {
-			onigiriPricing = await readOnigiriPricing(ctx);
+			onigiriPricing = await consolidateOnigiriPricing(ctx);
 			if (onigiriPricing) {
 				// Shared pricing wins for the regular price; conflicting
 				// helper-price input is rejected, never applied globally or
@@ -633,7 +630,7 @@ export const update = mutation({
 
 		const existingPricing =
 			existingProduct.category === 'onigiri'
-				? await readOnigiriPricing(ctx)
+				? await consolidateOnigiriPricing(ctx)
 				: null;
 		const effectiveCurrentPrice =
 			existingPricing?.price ?? existingProduct.price;
@@ -671,7 +668,7 @@ export const update = mutation({
 			onigiriPricing =
 				existingProduct.category === 'onigiri'
 					? existingPricing
-					: await readOnigiriPricing(ctx);
+					: await consolidateOnigiriPricing(ctx);
 			if (onigiriPricing) {
 				// Shared pricing wins for the regular price; conflicting
 				// helper-price input is rejected, never applied globally or
