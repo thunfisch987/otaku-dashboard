@@ -460,6 +460,7 @@ import type {
 	ProductSchema,
 } from '~/components/Inventory/types';
 import { productCategoryLabel } from '~/components/Inventory/format';
+import { describeCheckoutError } from '~/utils/mutationOutcome';
 import type { Id } from '~~/convex/_generated/dataModel';
 
 type CategoryFilter = 'all' | ProductCategory;
@@ -859,38 +860,6 @@ function clearStoredCheckoutToken() {
 	} catch {
 		// Nothing depends on removal succeeding.
 	}
-}
-
-function describeCheckoutError(error: unknown): {
-	title: string;
-	message: string;
-	definitive: boolean;
-} {
-	// The Convex client rejects a mutation only with a server result; a lost
-	// connection keeps the checkout pending (and retried) instead. A server
-	// rejection carries Convex's mutation prefix, aborts the whole transaction,
-	// and records nothing. Anything else is not proven to be a server result.
-	const message = error instanceof Error ? error.message : String(error);
-	const serverMatch = /\[CONVEX M\([^)]*\)\]\s*([^\n]+)/.exec(message);
-	if (serverMatch) {
-		const rawReason = serverMatch[1]?.trim() ?? '';
-		const reason =
-			/^Uncaught Error:\s*(.+)$/.exec(rawReason)?.[1]?.trim() ??
-			rawReason;
-		return {
-			title: 'Checkout rejected — nothing was recorded',
-			message: `${reason || 'The server rejected the checkout'}. The cart was not changed.`,
-			definitive: true,
-		};
-	}
-	// Anything else cannot be attributed to the server: do not claim either
-	// outcome.
-	return {
-		title: 'Checkout unconfirmed — the sale may or may not be recorded',
-		message:
-			'The checkout result did not arrive. Do not change the cart: the retry token is kept until this checkout is confirmed or discarded, and completing checkout again with this same cart is safe — if the sale was already recorded, it is not duplicated. Check the sales records before discarding this attempt.',
-		definitive: false,
-	};
 }
 
 // Mirrors the unresolved checkout token (which is persisted in localStorage,

@@ -82,11 +82,7 @@
 		<UAlert
 			v-else-if="formError"
 			title="Preorder form could not be loaded"
-			:description="
-				formError instanceof Error
-					? formError.message
-					: 'Please check the link and try again.'
-			"
+			:description="formErrorMessage"
 			color="error"
 			icon="i-lucide-circle-alert"
 			variant="subtle"
@@ -175,7 +171,7 @@
 				:description="submitError"
 				color="error"
 				icon="i-lucide-circle-alert"
-				title="Order could not be submitted"
+				:title="submitErrorTitle"
 				role="alert"
 				variant="subtle"
 				class="mt-4"
@@ -508,6 +504,10 @@
 import { api } from '#convex/api';
 import type { Id } from '~~/convex/_generated/dataModel';
 import { formatCurrency } from '~/utils/currency';
+import {
+	describeMutationOutcome,
+	describePreorderSubmitError,
+} from '~/utils/mutationOutcome';
 import { createRequestId } from '~/utils/requestId';
 import {
 	MAX_ORDER_LINES,
@@ -563,6 +563,13 @@ const {
 } = useConvexQuery(api.preorders.publicForm, formArgs, { server: false });
 
 const preorderForm = computed(() => formData.value ?? null);
+const formErrorMessage = computed(() => {
+	if (!formError.value) return '';
+	const outcome = describeMutationOutcome(formError.value);
+	return outcome.kind === 'rejected'
+		? outcome.message
+		: 'Check your connection and try again.';
+});
 // Local clock only drives the closed-state flip in this component; it never
 // feeds the query arguments.
 const localNow = ref(Date.now());
@@ -784,6 +791,7 @@ const canLeaveStep = computed(() => {
 const confirmed = ref(false);
 const isSubmitting = ref(false);
 const submitError = ref('');
+const submitErrorTitle = ref('');
 const submitted = ref<{
 	firstName: string;
 	lastName: string;
@@ -848,6 +856,7 @@ async function submitPreorder() {
 	if (!canSubmit.value) return;
 	isSubmitting.value = true;
 	submitError.value = '';
+	submitErrorTitle.value = '';
 	const signature = currentOrderSignature.value;
 	if (submissionAttempt.value?.signature !== signature) {
 		submissionAttempt.value = {
@@ -892,11 +901,12 @@ async function submitPreorder() {
 		};
 		nextTick(() => stateHeading.value?.focus());
 	} catch (error) {
-		submitError.value =
-			error instanceof Error
-				? error.message
-				: 'Submitting failed. Please review your order and try again.';
-		lastFailedSignature.value = signature;
+		const outcome = describePreorderSubmitError(error);
+		submitErrorTitle.value = outcome.title;
+		submitError.value = outcome.message;
+		// Only an unconfirmed transport failure leaves the earlier attempt
+		// possibly committed; a definitive rejection rolled the transaction back.
+		if (outcome.unconfirmed) lastFailedSignature.value = signature;
 	} finally {
 		isSubmitting.value = false;
 	}
@@ -906,6 +916,7 @@ function startNewOrder() {
 	submitted.value = null;
 	submissionAttempt.value = null;
 	submitError.value = '';
+	submitErrorTitle.value = '';
 	lastFailedSignature.value = null;
 	firstName.value = '';
 	lastName.value = '';

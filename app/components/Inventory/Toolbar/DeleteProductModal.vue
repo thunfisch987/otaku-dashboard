@@ -37,11 +37,7 @@
 			<UAlert
 				v-if="errorMany"
 				title="Could not delete selected products"
-				:description="
-					errorMany instanceof Error
-						? errorMany.message
-						: 'Please try again.'
-				"
+				:description="errorManyMessage"
 				color="error"
 				icon="i-lucide-circle-alert"
 			/>
@@ -54,6 +50,7 @@ import type { Id } from '~~/convex/_generated/dataModel';
 import type { ProductSchema } from '../types';
 import type { Table } from '@tanstack/vue-table';
 import { api } from '#convex/api';
+import { describeMutationFailure } from '~/utils/mutationOutcome';
 
 const table = useState<{
 	tableApi: Table<ProductSchema>;
@@ -82,6 +79,13 @@ const {
 	isPending: isPendingMany,
 	error: errorMany,
 } = useConvexMutation(api.products.removeMany);
+const errorManyMessage = computed(() => {
+	if (!errorMany.value) return '';
+	return describeMutationFailure(
+		errorMany.value,
+		'The connection failed before the server confirmed the delete. Check inventory before trying again.',
+	).message;
+});
 
 async function deleteSelected() {
 	try {

@@ -68,10 +68,7 @@ import {
 import type { Table } from '@tanstack/vue-table';
 import type { FormSubmitEvent } from '@nuxt/ui';
 import { api } from '#convex/api';
-import {
-	describeMutationOutcome,
-	sentencePrefix,
-} from '~/utils/mutationOutcome';
+import { describeMutationFailure } from '~/utils/mutationOutcome';
 import { createRequestId } from '~/utils/requestId';
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
@@ -216,9 +213,12 @@ async function createProduct(
 		createProductOpen.value = false;
 	} catch (error) {
 		// Keep the form open so the operator can retry safely.
-		const outcome = describeMutationOutcome(error);
-		if (outcome.kind === 'unconfirmed') {
-			unconfirmedMessage.value = `${sentencePrefix(outcome.message)}The product may or may not have been created. Retry create with the same details: if it was already created, it will not be duplicated. Check Inventory before changing details.`;
+		const outcome = describeMutationFailure(
+			error,
+			'The connection failed before the server confirmed the create. The product may or may not have been created. Retry create with the same details: if it was already created, it will not be duplicated. Check Inventory before changing details.',
+		);
+		if (outcome.unconfirmed) {
+			unconfirmedMessage.value = outcome.message;
 		} else {
 			unconfirmedMessage.value = null;
 			rejectedError.value = outcome.message;

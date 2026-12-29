@@ -260,6 +260,7 @@ import type { Table } from '@tanstack/vue-table';
 import { api } from '#convex/api';
 import type { Id } from '~~/convex/_generated/dataModel';
 import { buildStockCsv, downloadCsv, stockCsvFilename } from '~/utils/csv';
+import { describeMutationFailure } from '~/utils/mutationOutcome';
 
 const toast = useToast();
 
@@ -285,11 +286,13 @@ const rowDeleteDescription = computed(() => {
 		? `This will permanently delete ${product.productname} and its ${product.amount} ${product.amount === 1 ? 'unit' : 'units'} of stock.`
 		: '';
 });
-const rowDeleteErrorMessage = computed(() =>
-	rowDeleteError.value instanceof Error
-		? rowDeleteError.value.message
-		: 'Check your connection and try again.',
-);
+const rowDeleteErrorMessage = computed(() => {
+	if (!rowDeleteError.value) return '';
+	return describeMutationFailure(
+		rowDeleteError.value,
+		'The connection failed before the server confirmed the delete. Check inventory before trying again.',
+	).message;
+});
 
 function askDeleteProduct(product: ProductSchema) {
 	rowDeleteError.value = null;
