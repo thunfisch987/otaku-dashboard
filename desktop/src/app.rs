@@ -15,7 +15,7 @@ use crate::core::CoreResult;
 use crate::core::config::Config;
 use crate::core::convex::ConvexClient;
 use crate::core::models::AuthUser;
-use crate::core::pricing::OnigiriPricingState;
+use crate::core::pricing::{OnigiriImpactState, OnigiriPricingState};
 use crate::pages::dashboard::DashboardState;
 use crate::pages::forms::FormsState;
 use crate::pages::inventory::{InventoryModal, InventoryState};
@@ -223,12 +223,15 @@ impl AppRoot {
         self.dashboard = DashboardState::default();
         self.inventory.products.clear();
         self.inventory.pricing = OnigiriPricingState::Loading;
-        self.inventory.impact = None;
+        self.inventory.impact = OnigiriImpactState::Loading;
         self.inventory.loading = false;
         self.inventory.loaded_once = false;
         self.inventory.error = None;
         self.inventory.pricing_open = false;
         self.inventory.pricing_saving = false;
+        self.inventory.pricing_refreshing_impact = false;
+        self.inventory.pricing_confirm = None;
+        self.inventory.pricing_seq = self.inventory.pricing_seq.wrapping_add(1);
         self.inventory.pricing_error_inline = None;
         self.inventory.selected.clear();
         self.inventory.exporting_all = false;
@@ -441,6 +444,9 @@ impl AppRoot {
             return;
         }
         self.inventory.modal = None;
+        self.inventory.pricing_confirm = None;
+        self.inventory.pricing_refreshing_impact = false;
+        self.inventory.pricing_seq = self.inventory.pricing_seq.wrapping_add(1);
         self.pos.confirm_quote = None;
         self.pos.pending_restore = None;
         self.sales.pending_revert = None;
@@ -473,7 +479,10 @@ impl AppRoot {
                         match this.page {
                             Page::Dashboard => this.load_dashboard(cx, true),
                             Page::Inventory => {
-                                if this.inventory.modal.is_none() {
+                                if this.inventory.modal.is_none()
+                                    && this.inventory.pricing_confirm.is_none()
+                                    && !this.inventory.pricing_refreshing_impact
+                                {
                                     this.load_inventory(cx, true);
                                 }
                             }
