@@ -15,7 +15,9 @@ export const productCategories: {
 const productCategorySchema = z.enum(['onigiri', 'food', 'snacks', 'other']);
 
 export const insertProductSchema = z.object({
-	productname: z.string().check(z.minLength(1, 'Please enter a Name')),
+	productname: z
+		.string()
+		.check(z.trim(), z.minLength(1, 'Please enter a Name')),
 	price: z
 		.string()
 		.check(
@@ -53,6 +55,7 @@ export const insertProductSchema = z.object({
 
 export const productSchema = z.extend(insertProductSchema, {
 	_id: z.string(),
+	productname: z.string(),
 	price: z.number(),
 	category: productCategorySchema,
 	helperPrice: z.optional(z.number()),

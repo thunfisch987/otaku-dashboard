@@ -1005,3 +1005,48 @@ test('shared Onigiri pricing stays canonical and rejects a zero regular price', 
 		await t.run((ctx) => ctx.db.query('productCategoryPricing').collect()),
 	).toHaveLength(1);
 });
+
+test('create and update trim product names and reject blank ones', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+
+	await expect(
+		asOperator.mutation(api.products.create, {
+			...productArgs,
+			createToken: 'blank-product-name-token-0001',
+			productname: '   \t ',
+		}),
+	).rejects.toThrow('Product name is required');
+	expect(
+		await t.run((ctx) => ctx.db.query('products').collect()),
+	).toHaveLength(0);
+
+	const created = await asOperator.mutation(api.products.create, {
+		...productArgs,
+		createToken: 'padded-product-name-token-0001',
+		productname: '  Padded Snack  ',
+	});
+	const saved = (await t.run((ctx) => ctx.db.get(created.productId)))!;
+	expect(saved).toMatchObject({ productname: 'Padded Snack' });
+
+	await expect(
+		asOperator.mutation(api.products.update, {
+			id: created.productId,
+			expectedUpdatedAt: saved.updatedAt,
+			productname: '   ',
+		}),
+	).rejects.toThrow('Product name is required');
+	expect(await t.run((ctx) => ctx.db.get(created.productId))).toMatchObject({
+		productname: 'Padded Snack',
+		updatedAt: saved.updatedAt,
+	});
+
+	await asOperator.mutation(api.products.update, {
+		id: created.productId,
+		expectedUpdatedAt: saved.updatedAt,
+		productname: '  Renamed Snack  ',
+	});
+	expect(await t.run((ctx) => ctx.db.get(created.productId))).toMatchObject({
+		productname: 'Renamed Snack',
+	});
+});

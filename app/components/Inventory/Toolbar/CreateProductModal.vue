@@ -159,6 +159,7 @@ async function createProduct(
 ) {
 	validationError.value = null;
 	rejectedError.value = null;
+	const productname = formSubmitEvent.data.productname.trim();
 	const price = parseProductMoney(formSubmitEvent.data.price);
 	if (price === undefined) {
 		validationError.value =
@@ -196,7 +197,7 @@ async function createProduct(
 	try {
 		const result = await mutate({
 			createToken: createToken.value,
-			productname: formSubmitEvent.data.productname,
+			productname,
 			price,
 			category: formSubmitEvent.data.category,
 			...(helperPrice === undefined ? {} : { helperPrice }),
@@ -208,8 +209,8 @@ async function createProduct(
 		unconfirmedMessage.value = null;
 		toast.add({
 			title: result.duplicate
-				? `${formSubmitEvent.data.productname} was already created — no duplicate`
-				: `${formSubmitEvent.data.productname} created`,
+				? `${productname} was already created — no duplicate`
+				: `${productname} created`,
 			color: 'success',
 		});
 		table.value?.tableApi.toggleAllRowsSelected(false);
