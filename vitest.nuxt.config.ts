@@ -21,6 +21,10 @@ export default defineConfig({
 			{ find: '@@', replacement: root },
 			{ find: '~', replacement: app },
 			{ find: '@', replacement: app },
+			{
+				find: /^#convex\/api$/,
+				replacement: `${root}/convex/_generated/api`,
+			},
 		],
 	},
 	test: {

@@ -123,6 +123,82 @@ test('replaying a checkoutId returns the original sale without charging stock tw
 	).toHaveLength(1);
 });
 
+test('rejects replaying a checkoutId with different items or helper status', async () => {
+	const t = convexTest(schema, modules);
+	const productId = await seedProduct(t, { price: 2.5, amount: 5 });
+	const secondId = await seedProduct(t, {
+		productname: 'Snack',
+		category: 'snacks',
+		price: 1.5,
+		amount: 5,
+	});
+	const asOperator = t.withIdentity(operator);
+	const first = await asOperator.mutation(api.transactions.checkout, {
+		checkoutId: 'mismatch-token',
+		expectedTotal: 5,
+		items: [{ productId, quantity: 2 }],
+	});
+	expect(first.duplicate).toBe(false);
+
+	// A stale retry token with a different cart must fail instead of reporting
+	// success for an unrecorded cart.
+	await expect(
+		asOperator.mutation(api.transactions.checkout, {
+			checkoutId: 'mismatch-token',
+			expectedTotal: 5,
+			items: [{ productId, quantity: 1 }],
+		}),
+	).rejects.toThrow('already used with different items or helper status');
+	await expect(
+		asOperator.mutation(api.transactions.checkout, {
+			checkoutId: 'mismatch-token',
+			expectedTotal: 5,
+			items: [
+				{ productId, quantity: 1 },
+				{ productId: secondId, quantity: 1 },
+			],
+		}),
+	).rejects.toThrow('already used with different items or helper status');
+	await expect(
+		asOperator.mutation(api.transactions.checkout, {
+			checkoutId: 'mismatch-token',
+			isHelper: true,
+			expectedTotal: 5,
+			items: [{ productId, quantity: 2 }],
+		}),
+	).rejects.toThrow('already used with different items or helper status');
+
+	expect((await t.run((ctx) => ctx.db.get(productId)))?.amount).toBe(3);
+	expect((await t.run((ctx) => ctx.db.get(secondId)))?.amount).toBe(5);
+	expect(await t.run((ctx) => ctx.db.query('sales').collect())).toHaveLength(
+		1,
+	);
+	expect(
+		await t.run((ctx) => ctx.db.query('saleItems').collect()),
+	).toHaveLength(1);
+
+	// Equivalent normalized carts (split lines or explicit false) remain
+	// idempotent retries.
+	const equivalent = await asOperator.mutation(api.transactions.checkout, {
+		checkoutId: 'mismatch-token',
+		isHelper: false,
+		expectedTotal: 999,
+		items: [
+			{ productId, quantity: 1 },
+			{ productId, quantity: 1 },
+		],
+	});
+	expect(equivalent).toEqual({
+		saleId: first.saleId,
+		total: first.total,
+		duplicate: true,
+	});
+	expect((await t.run((ctx) => ctx.db.get(productId)))?.amount).toBe(3);
+	expect(await t.run((ctx) => ctx.db.query('sales').collect())).toHaveLength(
+		1,
+	);
+});
+
 test('rejects a checkout whose expected total does not match current prices before writing', async () => {
 	const t = convexTest(schema, modules);
 	const productId = await seedProduct(t, {

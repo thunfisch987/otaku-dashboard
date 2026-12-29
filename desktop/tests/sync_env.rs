@@ -106,6 +106,33 @@ fn strips_inline_comments_and_preserves_hashes_inside_values() {
 }
 
 #[test]
+fn decodes_escaped_characters_in_quoted_values() {
+    let dir = TempDir::new("escapes");
+    let src = dir.path().join("source.env");
+    let dest = dir.path().join("dest.env");
+    fs::write(
+        &src,
+        concat!(
+            "CONVEX_URL=https://example.convex.cloud\n",
+            "CONVEX_SITE_URL=https://example.convex.site\n",
+            "DEV_AUTH_PASSWORD=\"pa\\\"ss\\\\word\\$x\\nnext\"\n",
+        ),
+    )
+    .unwrap();
+
+    run_sync_env(&src, &dest);
+
+    let values: std::collections::HashMap<_, _> = dotenvy::from_path_iter(&dest)
+        .unwrap()
+        .map(|item| item.unwrap())
+        .collect();
+    assert_eq!(
+        values.get("DEV_AUTH_PASSWORD").map(String::as_str),
+        Some("pa\"ss\\word$x\nnext")
+    );
+}
+
+#[test]
 fn preserves_unquoted_hash_without_preceding_whitespace() {
     let dir = TempDir::new("literal-hash");
     let src = dir.path().join("source.env");

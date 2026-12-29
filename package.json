@@ -88,6 +88,6 @@
 		}
 	},
 	"patchedDependencies": {
-		"nuxt-convex@0.1.3": "patches/nuxt-convex@0.1.3.patch"
+		"nuxt-convex@0.1.4": "patches/nuxt-convex@0.1.4.patch"
 	}
 }

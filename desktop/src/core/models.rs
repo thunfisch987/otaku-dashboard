@@ -75,7 +75,7 @@ pub struct OnigiriPricing {
     pub helper_price: Option<f64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct OnigiriImpact {
     #[serde(rename = "onigiriProductCount", deserialize_with = "de_i64")]
     pub onigiri_product_count: i64,
@@ -139,8 +139,8 @@ pub struct Sale {
     pub timestamp: f64,
     #[serde(default)]
     pub total: f64,
-    #[serde(rename = "isHelper", default)]
-    pub is_helper: Option<bool>,
+    #[serde(rename = "isHelper")]
+    pub is_helper: bool,
     #[serde(default)]
     pub items: Vec<SaleItem>,
 }
@@ -153,11 +153,7 @@ impl Sale {
         self.items.iter().map(|i| i.quantity).sum()
     }
     pub fn helper_label(&self) -> &'static str {
-        match self.is_helper {
-            Some(true) => "Helper",
-            Some(false) => "Regular",
-            None => "—",
-        }
+        if self.is_helper { "Helper" } else { "Regular" }
     }
 }
 
@@ -266,6 +262,7 @@ impl Submission {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrepTotal {
+    pub product_id: String,
     pub product_name: String,
     pub section: String,
     #[serde(deserialize_with = "de_i64")]
@@ -287,6 +284,29 @@ pub struct CreateFormResult {
 pub struct CreateProductResult {
     #[serde(default)]
     pub duplicate: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Sale;
+
+    #[test]
+    fn sale_deserializes_required_is_helper() {
+        let sale: Sale = serde_json::from_str(
+            r#"{"_id":"s1","operatorName":"Aiko","timestamp":1.0,"total":3.0,"isHelper":true,"items":[]}"#,
+        )
+        .unwrap();
+        assert!(sale.is_helper);
+        assert_eq!(sale.helper_label(), "Helper");
+    }
+
+    #[test]
+    fn sale_rejects_missing_is_helper() {
+        let result: Result<Sale, _> = serde_json::from_str(
+            r#"{"_id":"s1","operatorName":"Aiko","timestamp":1.0,"total":3.0,"items":[]}"#,
+        );
+        assert!(result.is_err());
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

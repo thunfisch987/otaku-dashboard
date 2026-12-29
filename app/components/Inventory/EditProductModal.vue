@@ -101,7 +101,7 @@
 						:label="confirmLabel"
 						color="primary"
 						:loading="isPending"
-						:disabled="isPending"
+						:disabled="isPending || !authReady"
 						class="min-h-11"
 						@click="confirmChange"
 					/>
@@ -115,6 +115,14 @@
 				class="space-y-4"
 				@submit="editProduct"
 			>
+				<UAlert
+					v-if="editFormNotice"
+					role="status"
+					title="Product changed"
+					:description="editFormNotice"
+					color="warning"
+					icon="i-lucide-triangle-alert"
+				/>
 				<UFormField
 					label="Product name"
 					name="productname"
@@ -248,6 +256,7 @@
 					:disabled="
 						isPending ||
 						checkingPreorderUsage ||
+						!authReady ||
 						form?.getErrors().length !== 0
 					"
 					class="min-h-11"
@@ -258,7 +267,7 @@
 </template>
 
 <script setup lang="ts">
-import { resetFormState } from './forms';
+import { rebaseEditFormOnLiveProduct, resetFormState } from './forms';
 import {
 	parseProductMoney,
 	patchProductSchema,
@@ -275,9 +284,10 @@ import { formatMoneyInput } from '~/utils/currency';
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
 	useAppConvexAuth();
-const onigiriPricingArgs = computed(() =>
-	convexAuthLoading.value || !convexAuthenticated.value ? 'skip' : {},
+const authReady = computed(
+	() => convexAuthenticated.value && !convexAuthLoading.value,
 );
+const onigiriPricingArgs = computed(() => (authReady.value ? {} : 'skip'));
 const { data: onigiriPricing } = useConvexQuery(
 	api.products.getOnigiriPricing,
 	onigiriPricingArgs,
@@ -412,6 +422,7 @@ type PendingProductChange = {
 };
 
 const pendingChange = ref<PendingProductChange | null>(null);
+const editFormNotice = ref<string | null>(null);
 const modalTitle = computed(() => {
 	const pending = pendingChange.value;
 	if (!pending) return 'Edit product';
@@ -490,6 +501,7 @@ const mutationError = computed(
 
 watch(editProductOpen, (isOpen) => {
 	pendingChange.value = null;
+	editFormNotice.value = null;
 	if (!isOpen) return;
 	error.value = null;
 	localError.value = null;
@@ -515,18 +527,18 @@ function onEditOpenChange(isOpen: boolean) {
 
 function cancelConfirmation() {
 	if (isPending.value) return;
-	const currentAmount = table.value?.tableApi
+	const liveProduct = table.value?.tableApi
 		.getCoreRowModel()
-		.rows.find((row) => row.original._id === editProductState.value._id)
-		?.original.amount;
-	if (
-		currentAmount !== undefined &&
-		currentAmount !== editProductOriginalAmount.value
-	) {
-		// The stock moved while the confirmation was open; show the live
-		// quantity as the new starting point so the next confirmation is clear.
-		editProductOriginalAmount.value = currentAmount;
-		editProductState.value.amount = currentAmount;
+		.rows.find(
+			(row) => String(row.original._id) === editProductState.value._id,
+		)?.original;
+	if (liveProduct && rebaseEditFormOnLiveProduct(liveProduct)) {
+		// The product moved while the confirmation was open; the form was
+		// refreshed so the next save uses the current updatedAt and stock
+		// instead of repeating the stale-edit conflict. Tell the operator
+		// that their unsaved entries were replaced.
+		editFormNotice.value =
+			'The product changed while you were editing. The form was refreshed with the latest saved values.';
 	}
 	error.value = null;
 	localError.value = null;
@@ -555,7 +567,7 @@ async function saveProduct(args: ProductUpdateArgs) {
 async function editProduct(
 	formSubmitEvent: FormSubmitEvent<PatchProductSchema>,
 ) {
-	if (isPending.value) return;
+	if (isPending.value || !authReady.value) return;
 	// The form schema already rejects malformed money strings; parsing here
 	// turns the accepted comma (or period) decimal into a number.
 	const data = formSubmitEvent.data;
@@ -565,6 +577,7 @@ async function editProduct(
 	const stockChanged = data.amount !== originalAmount;
 	const originalCategory = editProductOriginalCategory.value;
 	const categoryChangedOnSubmit = data.category !== originalCategory;
+	const productname = data.productname.trim();
 	localError.value = null;
 	if (checkingPreorderUsage.value) return;
 	if (categoryChangedOnSubmit && preorderUsageError.value) {
@@ -576,7 +589,7 @@ async function editProduct(
 	const args: ProductUpdateArgs = {
 		id: data._id as Id<'products'>,
 		expectedUpdatedAt: data.updatedAt,
-		productname: data.productname,
+		productname,
 		supplier: data.supplier,
 		price,
 		category: data.category,
@@ -604,7 +617,7 @@ async function editProduct(
 	}
 	if (stockChanged || categoryConfirmation) {
 		pendingChange.value = {
-			productname: data.productname,
+			productname,
 			stock: stockChanged
 				? { previousAmount: originalAmount, nextAmount: data.amount }
 				: undefined,
@@ -626,7 +639,7 @@ async function editProduct(
 
 async function confirmChange() {
 	const pending = pendingChange.value;
-	if (!pending || isPending.value) return;
+	if (!pending || isPending.value || !authReady.value) return;
 	await saveProduct(pending.args);
 }
 </script>
