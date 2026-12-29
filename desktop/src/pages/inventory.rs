@@ -5,7 +5,6 @@ use gpui_kit::{
     AnyElement, Context, Entity, IntoElement, ParentElement, Rgba, Styled, Window, div, px,
 };
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use crate::app::{AppRoot, NoticeKind};
 use crate::core::export::write_csv;
@@ -161,6 +160,56 @@ impl InventoryModal {
             InventoryModal::Delete { busy, .. } | InventoryModal::BulkDelete { busy, .. } => *busy,
         }
     }
+
+    pub fn has_unresolved_state(&self) -> bool {
+        match self {
+            InventoryModal::Create(form) => form.unconfirmed.is_some() || form.conflict.is_some(),
+            InventoryModal::Edit { conflict, .. } => conflict.is_some(),
+            InventoryModal::Delete { .. } | InventoryModal::BulkDelete { .. } => false,
+        }
+    }
+}
+
+/// Derived lock/disable state for the product form. An unconfirmed create
+/// keeps its fields locked to preserve the create fingerprint but must remain
+/// retryable; only saving, real conflicts, or blocked shared pricing disable save.
+#[derive(Clone, Copy)]
+pub struct ProductSaveGate {
+    pub saving: bool,
+    pub unconfirmed: bool,
+    pub create_conflict: bool,
+    pub edit_conflict: bool,
+    pub pricing_blocked: bool,
+}
+
+impl ProductSaveGate {
+    pub fn fields_locked(self) -> bool {
+        self.saving || self.unconfirmed || self.create_conflict || self.edit_conflict
+    }
+
+    pub fn save_disabled(self) -> bool {
+        self.saving || self.create_conflict || self.edit_conflict || self.pricing_blocked
+    }
+
+    pub fn save_label(self, editing: bool) -> &'static str {
+        if self.saving {
+            if self.unconfirmed {
+                "Retrying…"
+            } else {
+                "Saving…"
+            }
+        } else if self.edit_conflict {
+            "Resolve conflict first"
+        } else if self.create_conflict {
+            "Close and check inventory"
+        } else if self.unconfirmed {
+            "Retry save"
+        } else if editing {
+            "Save changes"
+        } else {
+            "Create product"
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -265,6 +314,7 @@ impl AppRoot {
         supply: &str,
         amount: &str,
         picture: &str,
+        create_token: String,
     ) -> ProductFormInputs {
         ProductFormInputs {
             name: self.modal_input(cx, window, "e.g. Salmon Onigiri", ""),
@@ -275,7 +325,7 @@ impl AppRoot {
             picture: self.modal_input(cx, window, "https://… (optional)", picture),
             category: category.to_string(),
             supplier: "Otaku".to_string(),
-            create_token: Uuid::new_v4().to_string(),
+            create_token,
             saving: false,
             error: None,
             unconfirmed: None,
@@ -353,7 +403,8 @@ impl AppRoot {
         if self.inventory.modal.is_some() || self.inv_product_change_blocked(cx) {
             return;
         }
-        let form = self.new_product_form(cx, window, "other", "", "", "", "0", "");
+        let create_token = self.product_create_token.current();
+        let form = self.new_product_form(cx, window, "other", "", "", "", "0", "", create_token);
         let focus = form.name.clone();
         self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
         self.inventory.modal = Some(InventoryModal::Create(form));
@@ -379,6 +430,7 @@ impl AppRoot {
             &product.supply_cost.map(money_input).unwrap_or_default(),
             &product.amount.to_string(),
             product.picture.as_deref().unwrap_or(""),
+            String::new(),
         );
         let name_input = form.name.clone();
         name_input.update(cx, |input, cx| {
@@ -464,6 +516,13 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.inv_try_close_modal(cx);
+    }
+
+    /// Closes the inventory dialog through its normal path. Returns false when
+    /// a mutation is still in flight; unconfirmed creates and edit conflicts
+    /// refresh the list and warn before the dialog is dismissed.
+    pub fn inv_try_close_modal(&mut self, cx: &mut Context<Self>) -> bool {
         if self
             .inventory
             .modal
@@ -475,25 +534,32 @@ impl AppRoot {
                 NoticeKind::Warning,
                 cx,
             );
-            return;
+            return false;
         }
-        let needs_refresh = matches!(
-            &self.inventory.modal,
+        let warning = match &self.inventory.modal {
             Some(InventoryModal::Create(form))
-                if form.unconfirmed.is_some() || form.conflict.is_some()
-        );
+                if form.unconfirmed.is_some() || form.conflict.is_some() =>
+            {
+                Some(
+                    "The last create attempt needs review. Inventory is refreshing — check the list before creating the product again.",
+                )
+            }
+            Some(InventoryModal::Edit {
+                conflict: Some(_), ..
+            }) => Some(
+                "The product edit conflict was closed without saving. Inventory is refreshing — review the latest values before editing again.",
+            ),
+            _ => None,
+        };
         self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
         self.inventory.modal = None;
         self._modal_subs.clear();
-        if needs_refresh {
+        if let Some(warning) = warning {
             self.load_inventory(cx, true);
-            self.notify(
-                "The last create attempt needs review. Inventory is refreshing — check the list before creating the product again.",
-                NoticeKind::Warning,
-                cx,
-            );
+            self.notify(warning, NoticeKind::Warning, cx);
         }
         cx.notify();
+        true
     }
 
     /// Closes the modal only when it is still the one that started the request.
@@ -549,26 +615,37 @@ impl AppRoot {
         if self.inventory.modal_seq != modal_seq {
             return false;
         }
+        let is_create = matches!(self.inventory.modal, Some(InventoryModal::Create(_)));
+        let replacement_token = if is_create {
+            self.product_create_token.resolve_error(&error)
+        } else {
+            None
+        };
+        let rejected = error.is_rejected();
+        let message = error.message;
         match self.inventory.modal.as_mut() {
             Some(InventoryModal::Create(form)) => {
+                if let Some(token) = replacement_token {
+                    form.create_token = token;
+                }
                 form.saving = false;
-                if error.is_rejected() && !error.message.contains("already used with different") {
-                    form.error = Some(error.message);
+                if rejected && !message.contains("already used with different") {
+                    form.error = Some(message);
                     form.unconfirmed = None;
                     form.conflict = None;
-                } else if error.is_rejected() {
+                } else if rejected {
                     form.error = None;
                     form.unconfirmed = None;
-                    form.conflict = Some(error.message);
+                    form.conflict = Some(message);
                 } else {
                     form.error = None;
                     form.conflict = None;
-                    form.unconfirmed = Some(error.message);
+                    form.unconfirmed = Some(message);
                 }
             }
             Some(InventoryModal::Edit { form, .. }) => {
                 form.saving = false;
-                form.error = Some(error.message);
+                form.error = Some(message);
             }
             _ => return false,
         }
@@ -893,6 +970,9 @@ impl AppRoot {
             },
             move |this, result, cx| match result {
                 Ok(ProductSaveOutcome::Saved { duplicate }) => {
+                    if !is_edit {
+                        this.product_create_token.clear();
+                    }
                     this.inv_modal_force_close(modal_seq, cx);
                     let verb = if is_edit { "updated" } else { "created" };
                     let duplicate_note = if duplicate && !is_edit {
@@ -2787,8 +2867,15 @@ fn render_product_modal(
     let create_conflict = form.conflict.clone();
     let has_edit_conflict = edit_conflict.is_some();
     let confirming_stock = pending_stock.is_some();
-    let locked = unconfirmed.is_some() || create_conflict.is_some() || has_edit_conflict;
-    let input_locked = locked || saving;
+    let gate = ProductSaveGate {
+        saving,
+        unconfirmed: unconfirmed.is_some(),
+        create_conflict: create_conflict.is_some(),
+        edit_conflict: has_edit_conflict,
+        pricing_blocked,
+    };
+    let input_locked = gate.fields_locked();
+    let save_disabled = gate.save_disabled();
     let mut card = ticket()
         .w(px(660.))
         .max_h_full()
@@ -3177,7 +3264,7 @@ fn render_product_modal(
                 .child(
                     button(
                         "inv-modal-cancel",
-                        if locked || has_edit_conflict { "Close" } else { "Cancel" },
+                        if input_locked { "Close" } else { "Cancel" },
                         BtnKind::Ghost,
                         BtnSize::Md,
                     )
@@ -3185,25 +3272,14 @@ fn render_product_modal(
                     .on_click(cx.listener(AppRoot::inv_close_modal)),
                 )
                 .child(
-                    primary_button("inv-modal-save", if saving {
-                            if locked {
-                                "Retrying…".to_string()
-                            } else {
-                                "Saving…".to_string()
-                            }
-                        } else if has_edit_conflict {
-                            "Resolve conflict first".to_string()
-                        } else if locked {
-                            "Retry save".to_string()
-                        } else if editing {
-                            "Save changes".to_string()
-                        } else {
-                            "Create product".to_string()
-                        }, BtnSize::Md, cx)
-                    .disabled(saving || locked || has_edit_conflict || pricing_blocked)
-                    .when(saving || locked || has_edit_conflict || pricing_blocked, |d| {
-                        d.opacity(0.55)
-                    })
+                    primary_button(
+                        "inv-modal-save",
+                        gate.save_label(editing),
+                        BtnSize::Md,
+                        cx,
+                    )
+                    .disabled(save_disabled)
+                    .when(save_disabled, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::inv_save_product)),
                 ),
         );
@@ -3427,6 +3503,22 @@ mod tests {
         }
     }
 
+    fn gate(
+        saving: bool,
+        unconfirmed: bool,
+        create_conflict: bool,
+        edit_conflict: bool,
+        pricing_blocked: bool,
+    ) -> ProductSaveGate {
+        ProductSaveGate {
+            saving,
+            unconfirmed,
+            create_conflict,
+            edit_conflict,
+            pricing_blocked,
+        }
+    }
+
     #[test]
     fn conflict_resolution_adopts_latest_updated_at_and_expected_amount() {
         let latest = product(7, 1_234.6);
@@ -3475,5 +3567,34 @@ mod tests {
         assert_eq!(pending.new_amount, 4);
         assert_eq!(pending.args, args);
         assert!(stock_change_confirmation("Onigiri", 5, 5, &args).is_none());
+    }
+
+    #[test]
+    fn unconfirmed_create_keeps_fields_locked_but_allows_retry() {
+        let state = gate(false, true, false, false, false);
+        assert!(state.fields_locked());
+        assert!(!state.save_disabled());
+        assert_eq!(state.save_label(false), "Retry save");
+    }
+
+    #[test]
+    fn create_conflict_and_pricing_block_disable_save() {
+        let conflict = gate(false, false, true, false, false);
+        assert!(conflict.fields_locked());
+        assert!(conflict.save_disabled());
+        assert_eq!(conflict.save_label(false), "Close and check inventory");
+
+        let blocked = gate(false, true, false, false, true);
+        assert!(blocked.save_disabled());
+
+        let saving = gate(true, true, false, false, false);
+        assert!(saving.fields_locked());
+        assert!(saving.save_disabled());
+        assert_eq!(saving.save_label(false), "Retrying…");
+
+        let saving_edit = gate(true, false, false, false, false);
+        assert!(saving_edit.fields_locked());
+        assert!(saving_edit.save_disabled());
+        assert_eq!(saving_edit.save_label(true), "Saving…");
     }
 }
