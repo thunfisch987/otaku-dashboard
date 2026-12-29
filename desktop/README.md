@@ -208,14 +208,14 @@ cargo run --example smoke
 ## Packaging and installers
 
 Packaging scripts live in `scripts/` and write artifacts to `desktop/dist/` (gitignored).
-`.github/workflows/desktop-installers.yml` first runs `cargo fmt --check`,
+`.github/workflows/desktop-installers.yml` runs `cargo fmt --check`,
 `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` in a Linux
-checks job, then runs the same packaging scripts on pull requests touching the desktop app
-(including `tests/`, `examples/`, `docs/`, `AGENTS.md`/`CLAUDE.md`, and shared
-`design/tokens.json`/`design/generate.ts` or the shared `convex/` backend), on manual
-dispatch, and on `desktop-v*` tags. Packaging waits for
-the checks job, uploads the AppImage and MSI as workflow artifacts; tag pushes also create
-or update a draft GitHub release with both artifacts.
+checks job on pull requests touching the desktop app (including `tests/`, `examples/`,
+`docs/`, `AGENTS.md`/`CLAUDE.md`, and shared `design/tokens.json`/`design/generate.ts`
+or the shared `convex/` backend) and pushes to `main`. Packaging only runs on manual
+dispatch and `desktop-v*` tags; it waits for the checks job, uploads the AppImage and MSI
+as workflow artifacts, and tag pushes create or update a draft GitHub release with both
+artifacts.
 
 Installers never bundle `.env` or credentials. Release builds load env files from the
 per-user config directory, then the executable directory and up to two parent directories;
