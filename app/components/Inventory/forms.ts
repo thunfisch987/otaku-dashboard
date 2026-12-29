@@ -9,8 +9,12 @@ export function prepareEditForm(row: Row<ProductSchema>) {
 		'editProductOriginalAmount',
 		() => 0,
 	);
+	const editProductOriginalCategory = useState<
+		PatchProductSchema['category']
+	>('editProductOriginalCategory', () => 'other');
 
 	editProductOriginalAmount.value = row.original.amount;
+	editProductOriginalCategory.value = row.original.category;
 	editProductOpen.value = true;
 	editProductState.value.amount = row.original.amount;
 	editProductState.value.picture = row.original.picture;
@@ -36,7 +40,11 @@ export function resetFormState() {
 		'editProductOriginalAmount',
 		() => 0,
 	);
+	const editProductOriginalCategory = useState<
+		PatchProductSchema['category']
+	>('editProductOriginalCategory', () => 'other');
 	editProductOriginalAmount.value = 0;
+	editProductOriginalCategory.value = 'other';
 	editProductState.value.productname = '';
 	editProductState.value.price = '';
 	editProductState.value.category = 'other';

@@ -10,33 +10,75 @@
 	>
 		<template #body>
 			<div
-				v-if="pendingStockChange"
+				v-if="pendingChange"
 				class="space-y-4"
 			>
 				<UAlert
+					v-if="pendingChange.stock"
 					color="warning"
 					icon="i-lucide-triangle-alert"
 					title="Review the stock change"
 					description="Saving replaces the recorded stock quantity for this product."
+				/>
+				<UAlert
+					v-if="pendingChange.category"
+					color="warning"
+					icon="i-lucide-triangle-alert"
+					title="Review the category change"
+					:description="pendingCategoryDescription"
 				/>
 				<dl
 					class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-default bg-elevated p-4 text-sm"
 				>
 					<dt class="text-muted">Product</dt>
 					<dd class="font-medium break-words">
-						{{ pendingStockChange.productname }}
+						{{ pendingChange.productname }}
 					</dd>
-					<dt class="text-muted">Stock</dt>
-					<dd class="font-medium tabular-nums">
-						<span aria-hidden="true">
-							{{ pendingStockChange.previousAmount }} →
-							{{ pendingStockChange.nextAmount }} units
-						</span>
-						<span class="sr-only">
-							from {{ pendingStockChange.previousAmount }} to
-							{{ pendingStockChange.nextAmount }} units
-						</span>
-					</dd>
+					<template v-if="pendingChange.stock">
+						<dt class="text-muted">Stock</dt>
+						<dd class="font-medium tabular-nums">
+							<span aria-hidden="true">
+								{{ pendingChange.stock.previousAmount }} →
+								{{ pendingChange.stock.nextAmount }} units
+							</span>
+							<span class="sr-only">
+								from {{ pendingChange.stock.previousAmount }} to
+								{{ pendingChange.stock.nextAmount }} units
+							</span>
+						</dd>
+					</template>
+					<template v-if="pendingChange.category">
+						<dt class="text-muted">Category</dt>
+						<dd class="font-medium">
+							<span aria-hidden="true">
+								{{
+									categoryLabel(
+										pendingChange.category.previousCategory,
+									)
+								}}
+								→
+								{{
+									categoryLabel(
+										pendingChange.category.nextCategory,
+									)
+								}}
+							</span>
+							<span class="sr-only">
+								from
+								{{
+									categoryLabel(
+										pendingChange.category.previousCategory,
+									)
+								}}
+								to
+								{{
+									categoryLabel(
+										pendingChange.category.nextCategory,
+									)
+								}}
+							</span>
+						</dd>
+					</template>
 				</dl>
 				<UAlert
 					v-if="mutationError"
@@ -52,16 +94,16 @@
 						variant="outline"
 						:disabled="isPending"
 						class="min-h-11"
-						@click="cancelStockConfirmation"
+						@click="cancelConfirmation"
 					/>
 					<UButton
-						id="confirmStockChangeButton"
-						label="Confirm stock change"
+						id="confirmProductChangeButton"
+						:label="confirmLabel"
 						color="primary"
 						:loading="isPending"
 						:disabled="isPending"
 						class="min-h-11"
-						@click="confirmStockChange"
+						@click="confirmChange"
 					/>
 				</div>
 			</div>
@@ -149,6 +191,26 @@
 							: 'These prices will initialize the shared Onigiri prices.'
 					}}
 				</p>
+				<p
+					v-if="checkingPreorderUsage"
+					class="text-sm text-muted"
+				>
+					Checking whether this product is used on preorder forms…
+				</p>
+				<UAlert
+					v-else-if="categoryChangeWarning"
+					color="warning"
+					icon="i-lucide-triangle-alert"
+					title="This product is used on preorder forms"
+					:description="categoryChangeWarning"
+				/>
+				<p
+					v-else-if="categoryChanged && preorderUsageError"
+					class="text-sm text-warning"
+				>
+					Could not check whether this product is used on preorder
+					forms. Try again before changing its category.
+				</p>
 				<UFormField
 					label="Supplier"
 					name="supplier"
@@ -183,7 +245,11 @@
 					color="primary"
 					type="submit"
 					:loading="isPending"
-					:disabled="isPending || form?.getErrors().length !== 0"
+					:disabled="
+						isPending ||
+						checkingPreorderUsage ||
+						form?.getErrors().length !== 0
+					"
 					class="min-h-11"
 				/>
 			</UForm>
@@ -218,6 +284,13 @@ const { data: onigiriPricing } = useConvexQuery(
 	{ server: false },
 );
 
+function categoryLabel(category: PatchProductSchema['category']) {
+	return (
+		productCategories.find((entry) => entry.value === category)?.label ??
+		category
+	);
+}
+
 const table = useState<{
 	tableApi: Table<ProductSchema>;
 	tableRef: Ref<HTMLTableElement | null>;
@@ -247,10 +320,62 @@ const editProductOriginalAmount = useState<number>(
 	'editProductOriginalAmount',
 	() => 0,
 );
+const editProductOriginalCategory = useState<PatchProductSchema['category']>(
+	'editProductOriginalCategory',
+	() => 'other',
+);
 const editProductState = useState<PatchProductSchema>(
 	'editProductState',
 	() => DEFAULT_STATE,
 );
+
+const categoryChanged = computed(
+	() => editProductState.value.category !== editProductOriginalCategory.value,
+);
+const preorderUsageArgs = computed(() => {
+	if (
+		convexAuthLoading.value ||
+		!convexAuthenticated.value ||
+		!editProductOpen.value ||
+		!categoryChanged.value ||
+		!editProductState.value._id
+	) {
+		return 'skip';
+	}
+	return { productId: editProductState.value._id as Id<'products'> };
+});
+const {
+	data: preorderUsage,
+	isPending: preorderUsagePending,
+	error: preorderUsageError,
+} = useConvexQuery(api.products.getPreorderFormUsage, preorderUsageArgs, {
+	server: false,
+});
+const checkingPreorderUsage = computed(
+	() =>
+		categoryChanged.value &&
+		preorderUsageArgs.value !== 'skip' &&
+		preorderUsagePending.value,
+);
+
+function formatUsageNames(usage: {
+	names: string[];
+	truncated: boolean;
+}): string {
+	const names = usage.truncated ? [...usage.names, 'and more'] : usage.names;
+	return names.length > 0 ? ` (${names.join(', ')})` : '';
+}
+
+const categoryChangeWarning = computed(() => {
+	if (!categoryChanged.value || !preorderUsage.value?.used) return null;
+	const formList = formatUsageNames(preorderUsage.value);
+	return (
+		`Used on preorder forms${formList}. Existing forms keep this ` +
+		'product in its current section while pricing follows the ' +
+		`${categoryLabel(editProductState.value.category)} category. ` +
+		'You will confirm before saving.'
+	);
+});
 
 type ProductUpdateArgs = {
 	id: Id<'products'>;
@@ -264,24 +389,63 @@ type ProductUpdateArgs = {
 	supplyCost: number | null;
 	amount?: number;
 	expectedAmount?: number;
+	confirmCategoryChange?: boolean;
 };
 
-type PendingStockChange = {
-	productname: string;
+type StockChange = {
 	previousAmount: number;
 	nextAmount: number;
+};
+
+type CategoryChangeConfirmation = {
+	previousCategory: PatchProductSchema['category'];
+	nextCategory: PatchProductSchema['category'];
+	names: string[];
+	truncated: boolean;
+};
+
+type PendingProductChange = {
+	productname: string;
+	stock?: StockChange;
+	category?: CategoryChangeConfirmation;
 	args: ProductUpdateArgs;
 };
 
-const pendingStockChange = ref<PendingStockChange | null>(null);
-const modalTitle = computed(() =>
-	pendingStockChange.value ? 'Confirm stock change' : 'Edit product',
-);
+const pendingChange = ref<PendingProductChange | null>(null);
+const modalTitle = computed(() => {
+	const pending = pendingChange.value;
+	if (!pending) return 'Edit product';
+	if (pending.stock && pending.category) return 'Confirm product changes';
+	return pending.category
+		? 'Confirm category change'
+		: 'Confirm stock change';
+});
 const modalDescription = computed(() =>
-	pendingStockChange.value
-		? 'Review the product and stock quantity before saving.'
+	pendingChange.value
+		? 'Review the changes before saving.'
 		: 'Update product details and stock quantity.',
 );
+const pendingCategoryDescription = computed(() => {
+	const change = pendingChange.value?.category;
+	if (!change) return '';
+	const from = categoryLabel(change.previousCategory);
+	const to = categoryLabel(change.nextCategory);
+	const formList = formatUsageNames(change);
+	return (
+		`This product is on preorder forms${formList}. Changing its category ` +
+		`from ${from} to ${to} leaves it in its existing section on those ` +
+		'forms while pricing follows the new category.'
+	);
+});
+const confirmLabel = computed(() => {
+	const pending = pendingChange.value;
+	if (!pending) return 'Confirm changes';
+	if (pending.stock && pending.category) {
+		return 'Confirm stock and category changes';
+	}
+	if (pending.category) return 'Confirm category change';
+	return 'Confirm stock change';
+});
 const stockChangeHint = computed(() =>
 	editProductState.value.amount !== editProductOriginalAmount.value
 		? 'You will confirm this stock change before saving.'
@@ -319,18 +483,29 @@ function describeMutationError(error: unknown): string | undefined {
 	return match ? (match[1] ?? match[2]) : error.message;
 }
 
-const mutationError = computed(() => describeMutationError(error.value));
+const localError = ref<string | null>(null);
+const mutationError = computed(
+	() => localError.value ?? describeMutationError(error.value),
+);
 
 watch(editProductOpen, (isOpen) => {
-	pendingStockChange.value = null;
+	pendingChange.value = null;
 	if (!isOpen) return;
 	error.value = null;
+	localError.value = null;
 });
 
-watch(pendingStockChange, async (pending) => {
+watch(
+	() => editProductState.value.category,
+	() => {
+		localError.value = null;
+	},
+);
+
+watch(pendingChange, async (pending) => {
 	if (!pending) return;
 	await nextTick();
-	document.getElementById('confirmStockChangeButton')?.focus();
+	document.getElementById('confirmProductChangeButton')?.focus();
 });
 
 function onEditOpenChange(isOpen: boolean) {
@@ -338,7 +513,7 @@ function onEditOpenChange(isOpen: boolean) {
 	resetFormState();
 }
 
-function cancelStockConfirmation() {
+function cancelConfirmation() {
 	if (isPending.value) return;
 	const currentAmount = table.value?.tableApi
 		.getCoreRowModel()
@@ -354,23 +529,25 @@ function cancelStockConfirmation() {
 		editProductState.value.amount = currentAmount;
 	}
 	error.value = null;
-	pendingStockChange.value = null;
+	localError.value = null;
+	pendingChange.value = null;
 }
 
 async function saveProduct(args: ProductUpdateArgs) {
 	error.value = null;
+	localError.value = null;
 	try {
 		await toast.promise(mutate(args), {
 			loading: { title: 'Saving product…' },
 			success: { title: 'Product updated', color: 'success' },
 		});
 		table.value?.tableApi.toggleAllRowsSelected(false);
-		pendingStockChange.value = null;
+		pendingChange.value = null;
 		editProductOpen.value = false;
 	} catch {
 		// Keep the form or confirmation open so the operator can review the
-		// entered stock value and retry. The mutation error is shown inline;
-		// the loading toast closes itself because no error state is passed to
+		// entered values and retry. The mutation error is shown inline; the
+		// loading toast closes itself because no error state is passed to
 		// toast.promise.
 	}
 }
@@ -386,6 +563,16 @@ async function editProduct(
 	if (price === undefined) return;
 	const originalAmount = editProductOriginalAmount.value;
 	const stockChanged = data.amount !== originalAmount;
+	const originalCategory = editProductOriginalCategory.value;
+	const categoryChangedOnSubmit = data.category !== originalCategory;
+	localError.value = null;
+	if (checkingPreorderUsage.value) return;
+	if (categoryChangedOnSubmit && preorderUsageError.value) {
+		localError.value =
+			'Could not check whether this product is used on preorder forms. ' +
+			'Try again before changing its category.';
+		return;
+	}
 	const args: ProductUpdateArgs = {
 		id: data._id as Id<'products'>,
 		expectedUpdatedAt: data.updatedAt,
@@ -396,24 +583,49 @@ async function editProduct(
 		helperPrice: parseProductMoney(data.helperPrice) ?? null,
 		picture: data.picture,
 		supplyCost: parseProductMoney(data.supplyCost) ?? null,
-		...(stockChanged
-			? { amount: data.amount, expectedAmount: originalAmount }
-			: {}),
 	};
-	if (stockChanged) {
-		pendingStockChange.value = {
+	let categoryConfirmation: CategoryChangeConfirmation | undefined;
+	if (categoryChangedOnSubmit) {
+		const usage = preorderUsage.value;
+		if (!usage) {
+			localError.value =
+				'Could not check whether this product is used on preorder ' +
+				'forms. Try again before changing its category.';
+			return;
+		}
+		if (usage.used) {
+			categoryConfirmation = {
+				previousCategory: originalCategory,
+				nextCategory: data.category,
+				names: usage.names,
+				truncated: usage.truncated,
+			};
+		}
+	}
+	if (stockChanged || categoryConfirmation) {
+		pendingChange.value = {
 			productname: data.productname,
-			previousAmount: originalAmount,
-			nextAmount: data.amount,
-			args,
+			stock: stockChanged
+				? { previousAmount: originalAmount, nextAmount: data.amount }
+				: undefined,
+			category: categoryConfirmation,
+			args: {
+				...args,
+				...(categoryConfirmation
+					? { confirmCategoryChange: true }
+					: {}),
+				...(stockChanged
+					? { amount: data.amount, expectedAmount: originalAmount }
+					: {}),
+			},
 		};
 		return;
 	}
 	await saveProduct(args);
 }
 
-async function confirmStockChange() {
-	const pending = pendingStockChange.value;
+async function confirmChange() {
+	const pending = pendingChange.value;
 	if (!pending || isPending.value) return;
 	await saveProduct(pending.args);
 }

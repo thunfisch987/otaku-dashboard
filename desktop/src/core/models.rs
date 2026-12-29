@@ -85,6 +85,29 @@ pub struct OnigiriImpact {
     pub counts_truncated: bool,
 }
 
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct PreorderFormUsage {
+    #[serde(default)]
+    pub used: bool,
+    #[serde(default)]
+    pub names: Vec<String>,
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+impl PreorderFormUsage {
+    pub fn form_list(&self) -> String {
+        if self.names.is_empty() && !self.truncated {
+            return String::new();
+        }
+        let mut names = self.names.clone();
+        if self.truncated {
+            names.push("and more".to_string());
+        }
+        format!(" ({})", names.join(", "))
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct SaleItem {
     #[serde(rename = "productName", default)]

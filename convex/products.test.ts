@@ -81,6 +81,9 @@ test('product queries and mutations require an operator identity', async () => {
 		t.query(api.products.getOnigiriPricingImpact, { now: 0 }),
 	).rejects.toThrow('Not authenticated');
 	await expect(
+		t.query(api.products.getPreorderFormUsage, { productId }),
+	).rejects.toThrow('Not authenticated');
+	await expect(
 		t.mutation(api.products.create, {
 			createToken: 'anonymous-create-token-0001',
 			productname: 'New',
@@ -408,6 +411,116 @@ test('update handles category changes and Onigiri shared pricing conflicts', asy
 			helperPrice: 7,
 		}),
 	).rejects.toThrow('Helper price cannot be higher than the regular price');
+});
+
+test('getPreorderFormUsage lists the forms using a product', async () => {
+	const t = convexTest(schema, modules);
+	const usedId = await seedProduct(t, { productname: 'Onigiri' });
+	const unusedId = await seedProduct(t, {
+		productname: 'Unused',
+		category: 'other',
+	});
+	await createFormWithProduct(t, usedId, 'Spring Event');
+	const asOperator = t.withIdentity(operator);
+
+	expect(
+		await asOperator.query(api.products.getPreorderFormUsage, {
+			productId: usedId,
+		}),
+	).toEqual({ used: true, names: ['Spring Event'], truncated: false });
+	expect(
+		await asOperator.query(api.products.getPreorderFormUsage, {
+			productId: unusedId,
+		}),
+	).toEqual({ used: false, names: [], truncated: false });
+});
+
+test('changing the category of a product used on a preorder form requires confirmation', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+	await seedPricing(t, { price: 3 });
+	const usedId = await seedProduct(t, {
+		productname: 'Onigiri',
+		category: 'onigiri',
+		price: 3,
+	});
+	const form = await createFormWithProduct(t, usedId, 'Spring Event');
+
+	await expect(
+		asOperator.mutation(api.products.update, {
+			id: usedId,
+			expectedUpdatedAt: 0,
+			category: 'food',
+			price: 5,
+		}),
+	).rejects.toThrow(
+		/Onigiri is used on preorder forms \(Spring Event\)\. Changing its category from Onigiri to Food/,
+	);
+	expect(await t.run((ctx) => ctx.db.get(usedId))).toMatchObject({
+		category: 'onigiri',
+		price: 3,
+		updatedAt: 0,
+	});
+	expect(
+		await asOperator.query(api.preorders.publicForm, {
+			slug: form.slug,
+			now: 0,
+		}),
+	).toMatchObject({
+		items: [{ productId: usedId, section: 'onigiri', price: 3 }],
+	});
+
+	// Non-category edits on a used product, and category edits on an unused
+	// product, do not need category confirmation.
+	await asOperator.mutation(api.products.update, {
+		id: usedId,
+		expectedUpdatedAt: 0,
+		productname: 'Renamed Onigiri',
+		category: 'onigiri',
+	});
+	const renamed = await t.run((ctx) => ctx.db.get(usedId));
+	const unusedId = await seedProduct(t, {
+		productname: 'Snack',
+		category: 'snacks',
+		price: 2,
+	});
+	await asOperator.mutation(api.products.update, {
+		id: unusedId,
+		expectedUpdatedAt: 0,
+		category: 'food',
+	});
+	expect(await t.run((ctx) => ctx.db.get(unusedId))).toMatchObject({
+		category: 'food',
+	});
+
+	await asOperator.mutation(api.products.update, {
+		id: usedId,
+		expectedUpdatedAt: renamed!.updatedAt,
+		category: 'food',
+		price: 5,
+		confirmCategoryChange: true,
+	});
+	expect(await t.run((ctx) => ctx.db.get(usedId))).toMatchObject({
+		category: 'food',
+		price: 5,
+	});
+	// The existing form keeps its section while the public price follows the
+	// product's new (non-Onigiri) category.
+	expect(
+		await asOperator.query(api.preorders.publicForm, {
+			slug: form.slug,
+			now: 0,
+		}),
+	).toMatchObject({
+		items: [
+			{
+				productId: usedId,
+				productname: 'Renamed Onigiri',
+				section: 'onigiri',
+				price: 5,
+			},
+		],
+	});
 });
 
 test('remove and removeMany refuse products with sale history and delete only safe rows', async () => {

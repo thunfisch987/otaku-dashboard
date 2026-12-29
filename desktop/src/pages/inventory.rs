@@ -13,7 +13,9 @@ use crate::core::format::{
     category_label, cents_from_amount, csv_row, eur, eur_opt, money_input, now_ms,
     parse_money_cents, parse_optional_money_cents, sentence_prefix, today_input,
 };
-use crate::core::models::{CreateProductResult, OnigiriImpact, OnigiriPricing, Product};
+use crate::core::models::{
+    CreateProductResult, OnigiriImpact, OnigiriPricing, PreorderFormUsage, Product,
+};
 use crate::core::pricing::OnigiriPricingState;
 use crate::core::{CoreError, CoreResult};
 use crate::pages::{LoadView, load_view};
@@ -81,9 +83,12 @@ pub enum InventoryModal {
         id: String,
         updated_at: i64,
         expected_amount: i64,
+        original_category: String,
         form: ProductFormInputs,
         /// Latest saved product fetched after Convex rejected a stale edit.
         conflict: Option<Box<Product>>,
+        /// Preorder forms affected by a category change awaiting confirmation.
+        category_warning: Option<PreorderFormUsage>,
     },
     Delete {
         id: String,
@@ -318,8 +323,10 @@ impl AppRoot {
             id: product.id.clone(),
             updated_at: product.updated_at.round() as i64,
             expected_amount: product.amount,
+            original_category: product.category.clone(),
             form,
             conflict: None,
+            category_warning: None,
         });
         cx.notify();
         name_input.update(cx, |state, cx| state.focus(window, cx));
@@ -507,15 +514,29 @@ impl AppRoot {
     // ---------- modal interactions ----------
 
     pub fn inv_modal_set_category(&mut self, category: &str, cx: &mut Context<Self>) {
-        if let Some(InventoryModal::Create(form)) | Some(InventoryModal::Edit { form, .. }) =
-            self.inventory.modal.as_mut()
-        {
-            if form.saving || form.unconfirmed.is_some() || form.conflict.is_some() {
-                return;
+        match self.inventory.modal.as_mut() {
+            Some(InventoryModal::Create(form)) => {
+                if form.saving || form.unconfirmed.is_some() || form.conflict.is_some() {
+                    return;
+                }
+                form.category = category.to_string();
+                form.error = None;
+                cx.notify();
             }
-            form.category = category.to_string();
-            form.error = None;
-            cx.notify();
+            Some(InventoryModal::Edit {
+                form,
+                category_warning,
+                ..
+            }) => {
+                if form.saving || form.unconfirmed.is_some() || form.conflict.is_some() {
+                    return;
+                }
+                form.category = category.to_string();
+                *category_warning = None;
+                form.error = None;
+                cx.notify();
+            }
+            _ => {}
         }
     }
 
@@ -545,12 +566,15 @@ impl AppRoot {
                 id: String,
                 updated_at: i64,
                 expected_amount: i64,
+                original_category: String,
+                category: String,
             },
         }
         enum SaveOutcome {
             Saved { duplicate: bool },
             Missing,
             Conflict(Product),
+            NeedsCategoryConfirmation(PreorderFormUsage),
         }
         if matches!(
             self.inventory.modal.as_ref(),
@@ -582,6 +606,7 @@ impl AppRoot {
             picture,
             category,
             supplier,
+            category_confirmed,
         ) = match modal {
             InventoryModal::Create(form) => (
                 Mode::Create {
@@ -595,18 +620,23 @@ impl AppRoot {
                 form.picture.read(cx).value().trim().to_string(),
                 form.category.clone(),
                 form.supplier.clone(),
+                false,
             ),
             InventoryModal::Edit {
                 id,
                 updated_at,
                 expected_amount,
+                original_category,
                 form,
+                category_warning,
                 ..
             } => (
                 Mode::Edit {
                     id: id.clone(),
                     updated_at: *updated_at,
                     expected_amount: *expected_amount,
+                    original_category: original_category.clone(),
+                    category: form.category.clone(),
                 },
                 form.name.read(cx).value().trim().to_string(),
                 form.price.read(cx).value(),
@@ -616,6 +646,7 @@ impl AppRoot {
                 form.picture.read(cx).value().trim().to_string(),
                 form.category.clone(),
                 form.supplier.clone(),
+                category_warning.is_some(),
             ),
             _ => return,
         };
@@ -735,11 +766,15 @@ impl AppRoot {
             id,
             updated_at,
             expected_amount,
+            ..
         } = &mode
         {
             args["id"] = json!(id);
             args["expectedUpdatedAt"] = json!(*updated_at);
             args["expectedAmount"] = json!(expected_amount);
+            if category_confirmed {
+                args["confirmCategoryChange"] = json!(true);
+            }
         }
         if !shared_onigiri {
             if let Some(cents) = helper_cents {
@@ -772,7 +807,19 @@ impl AppRoot {
             cx,
             move || -> CoreResult<SaveOutcome> {
                 match &mode {
-                    Mode::Edit { id, updated_at, .. } => {
+                    Mode::Edit {
+                        id,
+                        updated_at,
+                        original_category,
+                        category,
+                        ..
+                    } => {
+                        if category != original_category && !category_confirmed {
+                            let usage = client.fetch_preorder_usage(id)?;
+                            if usage.used {
+                                return Ok(SaveOutcome::NeedsCategoryConfirmation(usage));
+                            }
+                        }
                         match client.mutate::<Value>("products:update", args) {
                             Ok(_) => Ok(SaveOutcome::Saved { duplicate: false }),
                             Err(error) if error.is_rejected() => {
@@ -846,6 +893,20 @@ impl AppRoot {
                     }
                     this.load_inventory(cx, true);
                 }
+                Ok(SaveOutcome::NeedsCategoryConfirmation(usage)) => {
+                    if this.inventory.modal_seq == modal_seq
+                        && let Some(InventoryModal::Edit {
+                            form,
+                            category_warning,
+                            ..
+                        }) = this.inventory.modal.as_mut()
+                    {
+                        form.saving = false;
+                        form.error = None;
+                        *category_warning = Some(usage);
+                    }
+                    cx.notify();
+                }
                 Err(error) => {
                     if error.is_auth() {
                         this.on_auth_expired(cx);
@@ -881,13 +942,17 @@ impl AppRoot {
         };
         if let Some(InventoryModal::Edit {
             updated_at,
+            original_category,
             form,
             conflict,
+            category_warning,
             ..
         }) = self.inventory.modal.as_mut()
         {
             *updated_at = latest.updated_at.round() as i64;
             *conflict = None;
+            *original_category = latest.category.clone();
+            *category_warning = None;
             form.saving = false;
             form.error = None;
             form.category = latest.category.clone();
@@ -930,13 +995,17 @@ impl AppRoot {
         };
         if let Some(InventoryModal::Edit {
             updated_at,
+            original_category,
             form,
             conflict,
+            category_warning,
             ..
         }) = self.inventory.modal.as_mut()
         {
             *updated_at = latest.updated_at.round() as i64;
             *conflict = None;
+            *original_category = latest.category.clone();
+            *category_warning = None;
             form.saving = false;
             form.error = None;
         }
@@ -2328,7 +2397,9 @@ fn render_product_modal(
     form: ProductFormInputs,
     editing: bool,
     conflict: Option<Product>,
+    category_warning: Option<PreorderFormUsage>,
 ) -> AnyElement {
+    let has_category_warning = category_warning.is_some();
     let pricing_state = this.inventory.pricing.clone();
     let is_onigiri = form.category == "onigiri";
     let shared = is_onigiri && pricing_state.pricing().is_some();
@@ -2462,6 +2533,16 @@ fn render_product_modal(
             "error",
             "Could not save product changes",
             Some(&error),
+        ));
+    }
+    if let Some(usage) = category_warning {
+        let form_list = usage.form_list();
+        card = card.child(banner(
+            "warning",
+            "Category change affects preorder forms",
+            Some(&format!(
+                "This product is on preorder forms{form_list}. Existing forms keep it in its current section while pricing follows the new category. Press Confirm category change to save."
+            )),
         ));
     }
     if let Some(detail) = unconfirmed {
@@ -2651,6 +2732,8 @@ fn render_product_modal(
                             "Resolve conflict first".to_string()
                         } else if locked {
                             "Retry save".to_string()
+                        } else if has_category_warning {
+                            "Confirm category change".to_string()
                         } else if editing {
                             "Save changes".to_string()
                         } else {
@@ -2671,12 +2754,25 @@ fn render_inventory_modal(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> Opti
     match modal {
         InventoryModal::Create(form) => {
             let form = form.clone();
-            Some(render_product_modal(this, cx, form, false, None))
+            Some(render_product_modal(this, cx, form, false, None, None))
         }
-        InventoryModal::Edit { form, conflict, .. } => {
+        InventoryModal::Edit {
+            form,
+            conflict,
+            category_warning,
+            ..
+        } => {
             let form = form.clone();
             let conflict = conflict.as_deref().cloned();
-            Some(render_product_modal(this, cx, form, true, conflict))
+            let category_warning = category_warning.clone();
+            Some(render_product_modal(
+                this,
+                cx,
+                form,
+                true,
+                conflict,
+                category_warning,
+            ))
         }
         InventoryModal::Delete {
             name,
