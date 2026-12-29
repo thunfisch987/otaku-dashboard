@@ -483,10 +483,7 @@
 import { api } from '#convex/api';
 import PreorderReview from '~/components/Preorder/Review.vue';
 import { formatCurrency, formatMoneyInput } from '~/utils/currency';
-import {
-	describeMutationOutcome,
-	sentencePrefix,
-} from '~/utils/mutationOutcome';
+import { describeMutationFailure } from '~/utils/mutationOutcome';
 import { createRequestId } from '~/utils/requestId';
 import type { Id } from '~~/convex/_generated/dataModel';
 import { CalendarDateTime, type CalendarDate } from '@internationalized/date';
@@ -795,9 +792,12 @@ async function saveForm() {
 		resetForm();
 		if (isActive) await copyFormLink(result.slug, 'Open');
 	} catch (error) {
-		const outcome = describeMutationOutcome(error);
-		if (outcome.kind === 'unconfirmed') {
-			formSaveUnconfirmed.value = `${sentencePrefix(outcome.message)}The form may or may not have been created.`;
+		const outcome = describeMutationFailure(
+			error,
+			'The connection failed before the server confirmed the save; the form may or may not have been created.',
+		);
+		if (outcome.unconfirmed) {
+			formSaveUnconfirmed.value = outcome.message;
 		} else {
 			formSaveUnconfirmed.value = null;
 			pageError.value = {
@@ -911,9 +911,12 @@ async function createInventoryProduct() {
 			color: 'success',
 		});
 	} catch (error) {
-		const outcome = describeMutationOutcome(error);
-		if (outcome.kind === 'unconfirmed') {
-			newProductUnconfirmed.value = `${sentencePrefix(outcome.message)}The product may or may not have been created.`;
+		const outcome = describeMutationFailure(
+			error,
+			'The connection failed before the server confirmed the create; the product may or may not have been created.',
+		);
+		if (outcome.unconfirmed) {
+			newProductUnconfirmed.value = outcome.message;
 		} else {
 			newProductUnconfirmed.value = null;
 			pageError.value = {
@@ -955,8 +958,10 @@ async function toggleForm(formId: Id<'preorderForms'>, isActive: boolean) {
 	} catch (error) {
 		pageError.value = {
 			title: 'Could not update form status',
-			message:
-				error instanceof Error ? error.message : 'Please try again.',
+			message: describeMutationFailure(
+				error,
+				'The connection failed before the server confirmed the update. Check the forms list before trying again.',
+			).message,
 		};
 	} finally {
 		pendingActivationId.value = null;

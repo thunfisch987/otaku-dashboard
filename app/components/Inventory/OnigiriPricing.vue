@@ -175,6 +175,7 @@
 <script setup lang="ts">
 import { api } from '#convex/api';
 import { formatCurrency, formatMoneyInput } from '~/utils/currency';
+import { describeMutationFailure } from '~/utils/mutationOutcome';
 import { parseProductMoney } from './types';
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
@@ -272,9 +273,10 @@ function parseTypedPrice(input: string) {
 
 const errorMessage = computed(() => {
 	if (!error.value) return '';
-	return error.value instanceof Error
-		? error.value.message
-		: 'Please try again.';
+	return describeMutationFailure(
+		error.value,
+		'The connection failed before the server confirmed the save. Refresh the shared prices before trying again.',
+	).message;
 });
 
 /** One-line state shown while the form is collapsed. */
