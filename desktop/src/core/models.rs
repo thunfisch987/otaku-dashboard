@@ -239,6 +239,7 @@ impl Submission {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrepTotal {
+    pub product_id: String,
     pub product_name: String,
     pub section: String,
     #[serde(deserialize_with = "de_i64")]

@@ -23,10 +23,10 @@ Operator-only desktop app:
 - Sales: day navigation, receipts, totals, revert with confirmation and stock restore,
   CSV export to Downloads.
 - Preorder forms: create forms with a menu builder, enable/disable, copy public link,
-  prep totals, supply cost summary, submitted orders, order removal, totals/orders CSV
-  exports. The customer-facing `/preorder/<slug>` page itself is **not** part of the native
-  app; the app copies links for the existing web surface (configured by
-  `PREORDER_PUBLIC_URL`).
+  prep totals, supply cost summary with per-form item supply-cost editing (including
+  clear-to-unknown), submitted orders, order removal, totals/orders CSV exports. The
+  customer-facing `/preorder/<slug>` page itself is **not** part of the native app; the
+  app copies links for the existing web surface (configured by `PREORDER_PUBLIC_URL`).
 - Appearance: header **Theme** picker offering Ticket / print, Phantom · Bold,
   Phantom · Calm, and Nuxt UI default, with System / Light / Dark appearance.
   Preferences persist in `appearance.conf` under the per-user config directory;

@@ -16,7 +16,8 @@ use crate::core::convex::CreateFormItem;
 use crate::core::export::write_csv;
 use crate::core::format::{
     cents_from_amount, csv_row, eur, fmt_csv_datetime, fmt_date, fmt_datetime, local_date_ms,
-    local_datetime_ms, now_ms, parse_day, section_label, sentence_prefix, slugify, today_input,
+    local_datetime_ms, money_input, now_ms, parse_day, parse_money_cents, section_label,
+    sentence_prefix, slugify, today_input,
 };
 use crate::core::models::{CreateFormResult, PreorderForm, PrepTotal, Product, Submission};
 use crate::core::pricing::OnigiriPricingState;
@@ -55,6 +56,16 @@ pub struct PendingRemove {
     pub error: Option<String>,
 }
 
+pub struct PendingSupplyCost {
+    pub form_id: String,
+    pub product_id: String,
+    pub product_name: String,
+    pub input: Entity<TextInput>,
+    pub saving: bool,
+    pub validation_error: Option<String>,
+    pub error: Option<String>,
+}
+
 #[derive(Default)]
 pub struct FormsState {
     pub forms: Vec<PreorderForm>,
@@ -73,13 +84,41 @@ pub struct FormsState {
     pub submissions: Vec<Submission>,
     pub totals_error: Option<String>,
     pub submissions_error: Option<String>,
+    pub prep_totals_reloading: bool,
     pub builder: Option<FormBuilderState>,
     pub builder_seq: u64,
     pub pending_remove: Option<PendingRemove>,
+    pub pending_supply_cost: Option<PendingSupplyCost>,
     pub action_busy_form: Option<String>,
     pub exporting_totals: bool,
     pub exporting_orders: bool,
     pub review_seq: u64,
+    pub prep_seq: u64,
+}
+
+/// Parses the supply-cost editor input: empty clears the snapshot to unknown,
+/// otherwise parses a non-negative euro amount into cents.
+pub fn parse_supply_cost_input(input: &str) -> Result<Option<i64>, String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    parse_money_cents(trimmed).map(Some).map_err(|_| {
+        "Enter a valid non-negative supply cost with up to two decimals or leave it empty."
+            .to_string()
+    })
+}
+
+pub fn supply_cost_args(
+    form_id: &str,
+    product_id: &str,
+    supply_cents: Option<i64>,
+) -> serde_json::Value {
+    json!({
+        "formId": form_id,
+        "productId": product_id,
+        "supplyCost": supply_cents.map(|cents| cents as f64 / 100.0),
+    })
 }
 
 fn close_text(form: &PreorderForm) -> String {
@@ -184,6 +223,11 @@ impl AppRoot {
     fn forms_mutating(&self) -> bool {
         self.forms.builder.as_ref().is_some_and(|b| b.saving)
             || self.forms.pending_remove.as_ref().is_some_and(|p| p.busy)
+            || self
+                .forms
+                .pending_supply_cost
+                .as_ref()
+                .is_some_and(|p| p.saving)
             || self.forms.action_busy_form.is_some()
     }
 
@@ -241,12 +285,17 @@ impl AppRoot {
                             this.forms.review_loaded = false;
                             this.forms.review_loading = false;
                             this.forms.review_seq = this.forms.review_seq.wrapping_add(1);
+                            this.forms.prep_seq = this.forms.prep_seq.wrapping_add(1);
                             this.forms.totals_loaded = false;
                             this.forms.submissions_loaded = false;
                             this.forms.totals.clear();
                             this.forms.submissions.clear();
                             this.forms.totals_error = None;
                             this.forms.submissions_error = None;
+                            this.forms.prep_totals_reloading = false;
+                            if this.forms.pending_supply_cost.take().is_some() {
+                                this._modal_subs.clear();
+                            }
                         }
                     }
                     Err(error) => this.forms.error = Some(error.message),
@@ -275,7 +324,10 @@ impl AppRoot {
         }
         self.forms.review_seq = self.forms.review_seq.wrapping_add(1);
         let seq = self.forms.review_seq;
+        self.forms.prep_seq = self.forms.prep_seq.wrapping_add(1);
+        let prep_seq = self.forms.prep_seq;
         self.forms.review_loading = true;
+        self.forms.prep_totals_reloading = false;
         if !silent {
             self.forms.totals_error = None;
             self.forms.submissions_error = None;
@@ -307,13 +359,15 @@ impl AppRoot {
                 if this.forms.selected_form_id.as_deref() != Some(requested_form_id.as_str()) {
                     return;
                 }
-                match totals {
-                    Ok(totals) => {
-                        this.forms.totals = totals;
-                        this.forms.totals_loaded = true;
-                        this.forms.totals_error = None;
+                if this.forms.prep_seq == prep_seq {
+                    match totals {
+                        Ok(totals) => {
+                            this.forms.totals = totals;
+                            this.forms.totals_loaded = true;
+                            this.forms.totals_error = None;
+                        }
+                        Err(error) => this.forms.totals_error = Some(error.message),
                     }
-                    Err(error) => this.forms.totals_error = Some(error.message),
                 }
                 match submissions {
                     Ok(submissions) => {
@@ -324,6 +378,48 @@ impl AppRoot {
                     Err(error) => this.forms.submissions_error = Some(error.message),
                 }
                 this.forms.review_loaded = true;
+            },
+        );
+    }
+
+    /// Reloads only the preparation totals for the selected form, so a
+    /// supply-cost edit does not wait on or replace the submitted-orders list.
+    pub fn reload_prep_totals(&mut self, cx: &mut Context<Self>) {
+        let Some(form_id) = self.forms.selected_form_id.clone() else {
+            return;
+        };
+        self.forms.prep_seq = self.forms.prep_seq.wrapping_add(1);
+        let seq = self.forms.prep_seq;
+        self.forms.prep_totals_reloading = true;
+        self.forms.totals_error = None;
+        cx.notify();
+        let client = self.client.clone();
+        let requested_form_id = form_id.clone();
+        self.spawn_session_task(
+            cx,
+            move || client.fetch_prep_totals(&form_id),
+            move |this, result, cx| {
+                if this.forms.prep_seq != seq {
+                    return;
+                }
+                this.forms.prep_totals_reloading = false;
+                if this.forms.selected_form_id.as_deref() != Some(requested_form_id.as_str()) {
+                    return;
+                }
+                match result {
+                    Ok(totals) => {
+                        this.forms.totals = totals;
+                        this.forms.totals_loaded = true;
+                        this.forms.totals_error = None;
+                    }
+                    Err(error) => {
+                        if error.is_auth() {
+                            this.on_auth_expired(cx);
+                        } else {
+                            this.forms.totals_error = Some(error.message);
+                        }
+                    }
+                }
             },
         );
     }
@@ -359,6 +455,7 @@ impl AppRoot {
         }
         self.forms.selected_form_id = Some(form_id);
         self.forms.review_seq = self.forms.review_seq.wrapping_add(1);
+        self.forms.prep_seq = self.forms.prep_seq.wrapping_add(1);
         self.forms.review_loaded = false;
         self.forms.review_loading = false;
         self.forms.totals_loaded = false;
@@ -367,6 +464,10 @@ impl AppRoot {
         self.forms.submissions.clear();
         self.forms.totals_error = None;
         self.forms.submissions_error = None;
+        self.forms.prep_totals_reloading = false;
+        if self.forms.pending_supply_cost.take().is_some() {
+            self._modal_subs.clear();
+        }
         self.load_review(cx, false);
     }
 
@@ -381,6 +482,7 @@ impl AppRoot {
         }
         self.forms.selected_form_id = None;
         self.forms.review_seq = self.forms.review_seq.wrapping_add(1);
+        self.forms.prep_seq = self.forms.prep_seq.wrapping_add(1);
         self.forms.review_loaded = false;
         self.forms.review_loading = false;
         self.forms.totals_loaded = false;
@@ -389,7 +491,11 @@ impl AppRoot {
         self.forms.submissions.clear();
         self.forms.totals_error = None;
         self.forms.submissions_error = None;
+        self.forms.prep_totals_reloading = false;
         self.forms.pending_remove = None;
+        if self.forms.pending_supply_cost.take().is_some() {
+            self._modal_subs.clear();
+        }
         cx.notify();
     }
 
@@ -1068,6 +1174,156 @@ impl AppRoot {
         self.forms.forms.iter().find(|f| &f.id == selected).cloned()
     }
 
+    pub fn review_ask_supply_cost(
+        &mut self,
+        item: PrepTotal,
+        _: &gpui_kit::ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.forms_mutating()
+            || self.forms.prep_totals_reloading
+            || self.forms.builder.is_some()
+            || self.forms.pending_remove.is_some()
+            || self.forms.pending_supply_cost.is_some()
+        {
+            return;
+        }
+        let Some(form_id) = self.forms.selected_form_id.clone() else {
+            return;
+        };
+        let initial = item.unit_supply_cost.map(money_input).unwrap_or_default();
+        let input = self.modal_input(cx, window, "0,00", &initial);
+        let focus = input.clone();
+        self.forms.pending_supply_cost = Some(PendingSupplyCost {
+            form_id,
+            product_id: item.product_id,
+            product_name: item.product_name,
+            input,
+            saving: false,
+            validation_error: None,
+            error: None,
+        });
+        cx.notify();
+        focus.update(cx, |state, cx| state.focus(window, cx));
+    }
+
+    pub fn review_cancel_supply_cost(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .forms
+            .pending_supply_cost
+            .as_ref()
+            .is_some_and(|pending| pending.saving)
+        {
+            self.notify(
+                "Wait for the supply cost update to finish before closing.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
+        self.forms.pending_supply_cost = None;
+        self._modal_subs.clear();
+        cx.notify();
+    }
+
+    pub fn review_save_supply_cost(
+        &mut self,
+        _: &gpui_kit::ClickEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pending) = self.forms.pending_supply_cost.as_ref() else {
+            return;
+        };
+        if pending.saving {
+            return;
+        }
+        let form_id = pending.form_id.clone();
+        let product_id = pending.product_id.clone();
+        let product_name = pending.product_name.clone();
+        let input = pending.input.read(cx).value().to_string();
+        let supply_cents = match parse_supply_cost_input(&input) {
+            Ok(value) => value,
+            Err(message) => {
+                if let Some(pending) = self.forms.pending_supply_cost.as_mut() {
+                    pending.validation_error = Some(message);
+                    pending.error = None;
+                }
+                cx.notify();
+                return;
+            }
+        };
+        if let Some(pending) = self.forms.pending_supply_cost.as_mut() {
+            pending.saving = true;
+            pending.validation_error = None;
+            pending.error = None;
+        }
+        cx.notify();
+        let client = self.client.clone();
+        let args = supply_cost_args(&form_id, &product_id, supply_cents);
+        self.spawn_session_task(
+            cx,
+            move || {
+                client.mutate::<serde_json::Value>("preorders:updateFormItemSupplyCost", args)
+            },
+            move |this, result, cx| match result {
+                Ok(_) => {
+                    let still_same = this
+                        .forms
+                        .pending_supply_cost
+                        .as_ref()
+                        .is_some_and(|pending| {
+                            pending.form_id == form_id && pending.product_id == product_id
+                        });
+                    if still_same {
+                        this.forms.pending_supply_cost = None;
+                        this._modal_subs.clear();
+                        let message = match supply_cents {
+                            Some(cents) => {
+                                format!("Set {} to {} each for this form.", product_name, eur(cents))
+                            }
+                            None => format!(
+                                "Cleared the supply cost for {product_name}; preparation totals are incomplete until a cost is set."
+                            ),
+                        };
+                        this.notify(message, NoticeKind::Success, cx);
+                    }
+                    if this.forms.selected_form_id.as_deref() == Some(form_id.as_str()) {
+                        this.reload_prep_totals(cx);
+                    }
+                }
+                Err(error) => {
+                    if error.is_auth() {
+                        this.on_auth_expired(cx);
+                        return;
+                    }
+                    let message = error.message;
+                    if let Some(pending) = this.forms.pending_supply_cost.as_mut()
+                        && pending.form_id == form_id
+                        && pending.product_id == product_id
+                    {
+                        pending.saving = false;
+                        pending.error = Some(message);
+                    } else {
+                        this.notify(
+                            format!(
+                                "Could not update the supply cost for {product_name}: {message}"
+                            ),
+                            NoticeKind::Error,
+                            cx,
+                        );
+                    }
+                }
+            },
+        );
+    }
+
     pub fn review_ask_remove(
         &mut self,
         submission: Submission,
@@ -1078,6 +1334,7 @@ impl AppRoot {
         if self.forms_mutating()
             || self.forms.builder.is_some()
             || self.forms.pending_remove.is_some()
+            || self.forms.pending_supply_cost.is_some()
         {
             return;
         }
@@ -1289,6 +1546,92 @@ pub fn render_forms(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                     )
                     .when(busy, |d| d.opacity(0.55))
                     .on_click(cx.listener(AppRoot::review_confirm_remove)),
+                ),
+        );
+        Some(card.into_any_element())
+    } else if let Some(pending) = this.forms.pending_supply_cost.as_ref() {
+        let name = pending.product_name.clone();
+        let input = pending.input.clone();
+        let saving = pending.saving;
+        let validation_error = pending.validation_error.clone();
+        let error = pending.error.clone();
+        let mut card = ticket()
+            .w(px(540.))
+            .max_h_full()
+            .h_auto()
+            .overflow_y_scrollbar()
+            .p(px(24.))
+            .gap(px(14.))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(bold_text("Edit supply cost", 24., ink()))
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .text_color(ink_2())
+                                    .child(format!(
+                                        "Set the per-item supply cost snapshot for {name} on this form. This does not change the inventory product or other forms. Leave empty to mark the cost as unknown."
+                                    )),
+                            ),
+                    )
+                    .child(
+                        button("supply-cost-x", "×", BtnKind::Ghost, BtnSize::Sm)
+                            .disabled(saving)
+                            .when(saving, |d| d.opacity(0.45))
+                            .on_click(cx.listener(AppRoot::review_cancel_supply_cost)),
+                    ),
+            )
+            .child(field_input_locked(
+                "Supply cost per item (€)",
+                &input,
+                saving,
+            ));
+        if let Some(message) = validation_error {
+            card = card.child(div().text_size(px(12.)).text_color(red_2()).child(message));
+        }
+        if let Some(error) = error {
+            card = card.child(banner(
+                "error",
+                "Could not update supply cost",
+                Some(&error),
+            ));
+        }
+        card = card.child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .gap(px(8.))
+                .child(
+                    button("supply-cost-cancel", "Cancel", BtnKind::Ghost, BtnSize::Md)
+                        .disabled(saving)
+                        .when(saving, |d| d.opacity(0.45))
+                        .on_click(cx.listener(AppRoot::review_cancel_supply_cost)),
+                )
+                .child(
+                    primary_button(
+                        "supply-cost-save",
+                        if saving {
+                            "Saving cost…"
+                        } else {
+                            "Save cost"
+                        },
+                        BtnSize::Md,
+                        cx,
+                    )
+                    .disabled(saving)
+                    .when(saving, |d| d.opacity(0.55))
+                    .on_click(cx.listener(AppRoot::review_save_supply_cost)),
                 ),
         );
         Some(card.into_any_element())
@@ -1550,10 +1893,12 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
     let totals_view = load_view(totals_loaded, totals_error.is_some());
     let submissions_view = load_view(submissions_loaded, submissions_error.is_some());
     let review_loading = this.forms.review_loading;
+    let prep_totals_reloading = this.forms.prep_totals_reloading;
     let exporting_totals = this.forms.exporting_totals;
     let exporting_orders = this.forms.exporting_orders;
     let can_export_totals = loaded
         && !review_loading
+        && !prep_totals_reloading
         && totals_error.is_none()
         && !totals.is_empty()
         && !exporting_totals;
@@ -1717,7 +2062,9 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                         div()
                             .text_size(px(12.))
                             .text_color(muted())
-                            .child("Quantities across all submitted orders."),
+                            .child(
+                                "Quantities across all submitted orders. Supply costs are per-form snapshots; edit an item to correct or clear it.",
+                            ),
                     ),
             )
             .child(review_button(
@@ -1771,6 +2118,15 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                             .child(summary),
                     );
                 }
+                if prep_totals_reloading {
+                    left = left.child(
+                        div()
+                            .font_family(mono())
+                            .text_size(px(11.))
+                            .text_color(ink_2())
+                            .child("Refreshing preparation totals…"),
+                    );
+                }
                 let mut list = div()
                     .flex()
                     .flex_col()
@@ -1781,6 +2137,7 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                     .rounded(rd(9.))
                     .overflow_hidden();
                 for item in &totals {
+                    let item_for_edit = item.clone();
                     list = list.child(
                         div()
                             .flex()
@@ -1813,7 +2170,42 @@ fn render_review(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement {
                                         ),
                                     )),
                             )
-                            .child(badge(item.total_quantity.to_string(), blue_soft(), ink())),
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(
+                                        button(
+                                            format!("review-supply-edit-{}", item.product_id),
+                                            if item.unit_supply_cost.is_none() {
+                                                "Set cost"
+                                            } else {
+                                                "Edit cost"
+                                            },
+                                            BtnKind::Ghost,
+                                            BtnSize::Sm,
+                                        )
+                                        .disabled(prep_totals_reloading)
+                                        .when(prep_totals_reloading, |d| d.opacity(0.45))
+                                        .on_click(
+                                            cx.listener(move |this, ev, window, cx| {
+                                                this.review_ask_supply_cost(
+                                                    item_for_edit.clone(),
+                                                    ev,
+                                                    window,
+                                                    cx,
+                                                )
+                                            }),
+                                        ),
+                                    )
+                                    .child(badge(
+                                        item.total_quantity.to_string(),
+                                        blue_soft(),
+                                        ink(),
+                                    )),
+                            ),
                     );
                 }
                 left = left.child(list);
@@ -2387,4 +2779,58 @@ fn render_builder(
                 ),
         );
     card.into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn supply_cost_input_accepts_euro_amounts_and_empty_clear() {
+        assert_eq!(parse_supply_cost_input(""), Ok(None));
+        assert_eq!(parse_supply_cost_input("   "), Ok(None));
+        assert_eq!(parse_supply_cost_input("3"), Ok(Some(300)));
+        assert_eq!(parse_supply_cost_input(" 2,50 "), Ok(Some(250)));
+        assert_eq!(parse_supply_cost_input("0"), Ok(Some(0)));
+        assert!(parse_supply_cost_input("-1").is_err());
+        assert!(parse_supply_cost_input("1,234").is_err());
+        assert!(parse_supply_cost_input("abc").is_err());
+    }
+
+    #[test]
+    fn supply_cost_args_sends_null_when_clearing() {
+        assert_eq!(
+            supply_cost_args("form1", "prod1", Some(275)),
+            serde_json::json!({
+                "formId": "form1",
+                "productId": "prod1",
+                "supplyCost": 2.75,
+            })
+        );
+        assert_eq!(
+            supply_cost_args("form1", "prod1", None),
+            serde_json::json!({
+                "formId": "form1",
+                "productId": "prod1",
+                "supplyCost": null,
+            })
+        );
+    }
+
+    #[test]
+    fn prep_total_reads_product_id_for_supply_cost_updates() {
+        let total: PrepTotal = serde_json::from_value(serde_json::json!({
+            "productId": "prod1",
+            "productName": "Salmon Onigiri",
+            "section": "onigiri",
+            "totalQuantity": 4,
+            "unitSupplyCost": null,
+            "totalSupplyCost": null,
+        }))
+        .expect("backend preparation total payload should deserialize");
+        assert_eq!(total.product_id, "prod1");
+        assert_eq!(total.unit_supply_cost, None);
+        assert_eq!(total.total_supply_cost, None);
+        assert_eq!(total.total_quantity, 4);
+    }
 }
