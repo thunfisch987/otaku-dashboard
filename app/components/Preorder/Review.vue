@@ -307,11 +307,7 @@
 				<UAlert
 					v-if="supplyCostError"
 					title="Could not update supply cost"
-					:description="
-						supplyCostError instanceof Error
-							? supplyCostError.message
-							: 'No changes were saved. Please try again.'
-					"
+					:description="supplyCostErrorMessage"
 					color="error"
 					icon="i-lucide-circle-alert"
 				/>
@@ -374,11 +370,7 @@
 			<UAlert
 				v-if="removalError"
 				title="Could not remove the preorder"
-				:description="
-					removalError instanceof Error
-						? removalError.message
-						: 'Please try again.'
-				"
+				:description="removalErrorMessage"
 				color="error"
 				icon="i-lucide-circle-alert"
 			/>
@@ -408,6 +400,7 @@ import { api } from '#convex/api';
 import type { Id } from '~~/convex/_generated/dataModel';
 import { parseProductMoney } from '~/components/Inventory/types';
 import { formatCurrency, formatMoneyInput } from '~/utils/currency';
+import { describeMutationFailure } from '~/utils/mutationOutcome';
 import {
 	buildPreorderOrdersCsv,
 	buildPreorderTotalsCsv,
@@ -511,6 +504,13 @@ const pendingRemovalId = ref<Id<'preorderSubmissions'> | null>(null);
 const { mutate: removeSubmission, error: removalError } = useConvexMutation(
 	api.preorders.removeSubmission,
 );
+const removalErrorMessage = computed(() => {
+	if (!removalError.value) return '';
+	return describeMutationFailure(
+		removalError.value,
+		'The connection failed before the server confirmed the removal. Check the preorder list before trying again.',
+	).message;
+});
 function requestSubmissionRemoval(submission: ReviewSubmission) {
 	removalError.value = null;
 	submissionToRemove.value = submission;
@@ -546,6 +546,13 @@ const supplyCostValidationError = ref<string | null>(null);
 const pendingSupplyCostId = ref<Id<'products'> | null>(null);
 const { mutate: updateFormItemSupplyCost, error: supplyCostError } =
 	useConvexMutation(api.preorders.updateFormItemSupplyCost);
+const supplyCostErrorMessage = computed(() => {
+	if (!supplyCostError.value) return '';
+	return describeMutationFailure(
+		supplyCostError.value,
+		'The connection failed before the server confirmed the change. Check the supply cost before trying again.',
+	).message;
+});
 function requestSupplyCostEdit(item: SupplyCostTarget) {
 	supplyCostError.value = null;
 	supplyCostValidationError.value = null;
@@ -783,10 +790,10 @@ async function downloadOrdersCsv() {
 		}
 		toast.add({
 			title: 'Could not export orders',
-			description:
-				error instanceof Error
-					? error.message
-					: 'Check your connection and retry the export.',
+			description: describeMutationFailure(
+				error,
+				'Orders could not be exported. Please try again.',
+			).message,
 			color: 'error',
 		});
 	} finally {

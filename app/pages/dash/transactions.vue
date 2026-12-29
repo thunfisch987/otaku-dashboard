@@ -229,6 +229,7 @@ import {
 	formatBusinessTime,
 } from '~/utils/businessTime';
 import { formatCurrency } from '~/utils/currency';
+import { describeMutationFailure } from '~/utils/mutationOutcome';
 import {
 	buildSalesCsv,
 	downloadCsv as saveCsvFile,
@@ -305,11 +306,13 @@ const revertDescription = computed(() =>
 		? `This will delete sale ${revertSaleId.value} (${revertSaleTotal.value}), remove its items, and restore this stock to inventory: ${revertSaleRecord.value.items.map((item) => `${item.productName} × ${item.quantity}`).join(', ')}.`
 		: '',
 );
-const revertErrorMessage = computed(() =>
-	revertError.value instanceof Error
-		? revertError.value.message
-		: 'Please try again.',
-);
+const revertErrorMessage = computed(() => {
+	if (!revertError.value) return '';
+	return describeMutationFailure(
+		revertError.value,
+		'The connection failed before the server confirmed the revert. Reload the sales list before trying again.',
+	).message;
+});
 
 function askRevertSale(saleId: string) {
 	revertSaleId.value = saleId as Id<'sales'>;

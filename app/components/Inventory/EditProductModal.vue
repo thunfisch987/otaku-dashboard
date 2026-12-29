@@ -218,6 +218,7 @@ import type { Ref } from 'vue';
 import { api } from '#convex/api';
 import type { Id } from '~~/convex/_generated/dataModel';
 import { formatMoneyInput } from '~/utils/currency';
+import { describeMutationFailure } from '~/utils/mutationOutcome';
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
 	useAppConvexAuth();
@@ -322,18 +323,13 @@ watch(
 const toast = useToast();
 const { mutate, isPending, error } = useConvexMutation(api.products.update);
 
-function describeMutationError(error: unknown): string | undefined {
-	if (!(error instanceof Error)) return undefined;
-	// Convex wraps server errors in request metadata and stack noise; show
-	// the operator-facing reason like the POS checkout error helper does.
-	const match =
-		/Uncaught Error: ([^\n]+)|\[CONVEX M\([^)]*\)\]\s*([^\n]+)/.exec(
-			error.message,
-		);
-	return match ? (match[1] ?? match[2]) : error.message;
-}
-
-const mutationError = computed(() => describeMutationError(error.value));
+const mutationError = computed(() => {
+	if (!error.value) return undefined;
+	return describeMutationFailure(
+		error.value,
+		'The connection failed before the server confirmed the save. Reopen the product to check whether the changes were saved before trying again.',
+	).message;
+});
 
 watch(editProductOpen, (isOpen) => {
 	pendingStockChange.value = null;
