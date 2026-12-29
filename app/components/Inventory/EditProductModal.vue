@@ -73,6 +73,14 @@
 				class="space-y-4"
 				@submit="editProduct"
 			>
+				<UAlert
+					v-if="editFormNotice"
+					role="status"
+					title="Product changed"
+					:description="editFormNotice"
+					color="warning"
+					icon="i-lucide-triangle-alert"
+				/>
 				<UFormField
 					label="Product name"
 					name="productname"
@@ -192,7 +200,7 @@
 </template>
 
 <script setup lang="ts">
-import { resetFormState } from './forms';
+import { rebaseEditFormOnLiveProduct, resetFormState } from './forms';
 import {
 	parseProductMoney,
 	patchProductSchema,
@@ -274,6 +282,7 @@ type PendingStockChange = {
 };
 
 const pendingStockChange = ref<PendingStockChange | null>(null);
+const editFormNotice = ref<string | null>(null);
 const modalTitle = computed(() =>
 	pendingStockChange.value ? 'Confirm stock change' : 'Edit product',
 );
@@ -323,6 +332,7 @@ const mutationError = computed(() => describeMutationError(error.value));
 
 watch(editProductOpen, (isOpen) => {
 	pendingStockChange.value = null;
+	editFormNotice.value = null;
 	if (!isOpen) return;
 	error.value = null;
 });
@@ -340,18 +350,18 @@ function onEditOpenChange(isOpen: boolean) {
 
 function cancelStockConfirmation() {
 	if (isPending.value) return;
-	const currentAmount = table.value?.tableApi
+	const liveProduct = table.value?.tableApi
 		.getCoreRowModel()
-		.rows.find((row) => row.original._id === editProductState.value._id)
-		?.original.amount;
-	if (
-		currentAmount !== undefined &&
-		currentAmount !== editProductOriginalAmount.value
-	) {
-		// The stock moved while the confirmation was open; show the live
-		// quantity as the new starting point so the next confirmation is clear.
-		editProductOriginalAmount.value = currentAmount;
-		editProductState.value.amount = currentAmount;
+		.rows.find(
+			(row) => String(row.original._id) === editProductState.value._id,
+		)?.original;
+	if (liveProduct && rebaseEditFormOnLiveProduct(liveProduct)) {
+		// The product moved while the confirmation was open; the form was
+		// refreshed so the next save uses the current updatedAt and stock
+		// instead of repeating the stale-edit conflict. Tell the operator
+		// that their unsaved entries were replaced.
+		editFormNotice.value =
+			'The product changed while you were editing. The form was refreshed with the latest saved values.';
 	}
 	error.value = null;
 	pendingStockChange.value = null;
