@@ -117,7 +117,7 @@ jobs:
 
     linux-appimage:
         name: Linux AppImage (Arch x86_64)
-        if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/desktop-v')
         needs: [linux-checks]
         runs-on: ubuntu-latest
         container:
@@ -160,7 +160,7 @@ jobs:
 
     windows-msi:
         name: Windows MSI (x86_64)
-        if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/desktop-v')
         needs: [linux-checks]
         runs-on: windows-latest
         steps:
