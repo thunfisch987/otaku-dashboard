@@ -386,10 +386,11 @@ async function editProduct(
 	if (price === undefined) return;
 	const originalAmount = editProductOriginalAmount.value;
 	const stockChanged = data.amount !== originalAmount;
+	const productname = data.productname.trim();
 	const args: ProductUpdateArgs = {
 		id: data._id as Id<'products'>,
 		expectedUpdatedAt: data.updatedAt,
-		productname: data.productname,
+		productname,
 		supplier: data.supplier,
 		price,
 		category: data.category,
@@ -402,7 +403,7 @@ async function editProduct(
 	};
 	if (stockChanged) {
 		pendingStockChange.value = {
-			productname: data.productname,
+			productname,
 			previousAmount: originalAmount,
 			nextAmount: data.amount,
 			args,
