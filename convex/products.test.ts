@@ -673,6 +673,22 @@ test('removeMany refuses the whole request when any selected product is used on 
 	expect(await t.run((ctx) => ctx.db.get(usedId))).not.toBeNull();
 });
 
+test('removeMany treats stale product ids as already deleted and removes the rest', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+	const staleId = await seedProduct(t, { productname: 'Stale' });
+	const freshId = await seedProduct(t, { productname: 'Fresh' });
+
+	await t.run((ctx) => ctx.db.delete(staleId));
+
+	await asOperator.mutation(api.products.removeMany, {
+		ids: [staleId, freshId],
+	});
+	expect(await t.run((ctx) => ctx.db.get(freshId))).toBeNull();
+
+	await asOperator.mutation(api.products.removeMany, { ids: [staleId] });
+});
+
 test('remove and removeMany still delete products with no sales or preorder form usage', async () => {
 	const t = convexTest(schema, modules);
 	const singleId = await seedProduct(t, { productname: 'Single' });
