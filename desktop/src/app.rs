@@ -209,6 +209,11 @@ impl AppRoot {
             || self.sales.reverting
             || self.forms.builder.as_ref().is_some_and(|b| b.saving)
             || self.forms.pending_remove.as_ref().is_some_and(|p| p.busy)
+            || self
+                .forms
+                .pending_supply_cost
+                .as_ref()
+                .is_some_and(|p| p.saving)
             || self.forms.action_busy_form.is_some()
     }
 
@@ -441,6 +446,7 @@ impl AppRoot {
         self.sales.pending_revert = None;
         self.forms.builder = None;
         self.forms.pending_remove = None;
+        self.forms.pending_supply_cost = None;
         self._modal_subs.clear();
         self.page = page;
         cx.notify();
@@ -486,6 +492,7 @@ impl AppRoot {
                             Page::Forms => {
                                 if this.forms.builder.is_none()
                                     && this.forms.pending_remove.is_none()
+                                    && this.forms.pending_supply_cost.is_none()
                                 {
                                     this.load_forms(cx, true);
                                 }
