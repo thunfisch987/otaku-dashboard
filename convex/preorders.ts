@@ -7,6 +7,7 @@ import {
 import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import schema, { preorderSectionValidator } from './schema';
+import { readOnigiriPricing } from './onigiriPricing';
 import {
 	MAX_ORDER_LINES,
 	MAX_QUANTITY_PER_LINE,
@@ -605,12 +606,7 @@ export const publicForm = query({
 			let price = product.price;
 			if (product.category === 'onigiri') {
 				if (!onigiriPricingLoaded) {
-					onigiriPricing = await ctx.db
-						.query('productCategoryPricing')
-						.withIndex('by_category', (q) =>
-							q.eq('category', 'onigiri'),
-						)
-						.unique();
+					onigiriPricing = await readOnigiriPricing(ctx);
 					onigiriPricingLoaded = true;
 				}
 				if (onigiriPricing) price = onigiriPricing.price;
