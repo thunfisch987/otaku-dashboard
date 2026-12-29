@@ -83,9 +83,88 @@ impl std::error::Error for CoreError {}
 
 pub type CoreResult<T> = Result<T, CoreError>;
 
+/// In-memory idempotency token for a create attempt. Kept across unconfirmed
+/// failures, dialog closes, and session resets until the attempt is confirmed
+/// or definitively rejected, so retrying the same create cannot duplicate rows.
+#[derive(Default, Debug)]
+pub struct CreateToken {
+    pending: Option<String>,
+}
+
+impl CreateToken {
+    pub fn current(&mut self) -> String {
+        self.pending
+            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string())
+            .clone()
+    }
+
+    pub fn clear(&mut self) {
+        self.pending = None;
+    }
+
+    /// Resolves an error from a create attempt. Definitive rejections replace
+    /// the token and return the replacement so an open dialog stays in sync
+    /// with AppRoot; unconfirmed and preflight errors keep the current token.
+    pub fn resolve_error(&mut self, error: &CoreError) -> Option<String> {
+        if error.is_definitive_rejection() {
+            self.clear();
+            Some(self.current())
+        } else {
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn create_token_is_reused_until_cleared() {
+        let mut token = CreateToken::default();
+        let first = token.current();
+        assert_eq!(first, token.current());
+        token.clear();
+        let next = token.current();
+        assert_ne!(first, next);
+    }
+
+    #[test]
+    fn create_token_survives_unconfirmed_errors_and_clears_on_rejection() {
+        let mut token = CreateToken::default();
+        let mut dialog_token = token.current();
+        assert_eq!(
+            dialog_token,
+            token.current(),
+            "initial dialog token matches AppRoot"
+        );
+        assert!(
+            token
+                .resolve_error(&CoreError::unconfirmed("offline"))
+                .is_none()
+        );
+        assert_eq!(dialog_token, token.current());
+        assert!(
+            token
+                .resolve_error(&CoreError::precondition("preflight"))
+                .is_none()
+        );
+        assert_eq!(dialog_token, token.current());
+
+        let first = dialog_token;
+        let replacement = token
+            .resolve_error(&CoreError::rejected("validation failed"))
+            .expect("definitive rejection rotates the token");
+        dialog_token = replacement;
+        assert_eq!(dialog_token, token.current());
+        assert_ne!(dialog_token, first);
+        assert!(
+            token
+                .resolve_error(&CoreError::unconfirmed("offline"))
+                .is_none()
+        );
+        assert_eq!(dialog_token, token.current());
+    }
 
     #[test]
     fn checkout_preflight_failures_do_not_resolve_unconfirmed_attempts() {

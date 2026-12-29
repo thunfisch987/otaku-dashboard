@@ -9,7 +9,6 @@ use gpui_kit::{
     px, relative,
 };
 use serde_json::json;
-use uuid::Uuid;
 
 use crate::app::{AppRoot, NoticeKind};
 use crate::core::convex::CreateFormItem;
@@ -45,8 +44,49 @@ pub struct FormBuilderState {
 }
 
 impl FormBuilderState {
-    fn locked(&self) -> bool {
+    pub fn locked(&self) -> bool {
         self.unconfirmed.is_some() || self.conflict.is_some()
+    }
+}
+
+/// Derived save state for the preorder form builder. An unconfirmed create
+/// keeps fields locked so the create fingerprint stays stable but must remain
+/// retryable; only an in-flight save, real conflict, or pricing block disables save.
+#[derive(Clone, Copy)]
+pub struct FormSaveGate {
+    pub saving: bool,
+    pub unconfirmed: bool,
+    pub conflict: bool,
+    pub pricing_blocked: bool,
+}
+
+impl FormSaveGate {
+    pub fn fields_locked(self) -> bool {
+        self.saving || self.unconfirmed || self.conflict
+    }
+
+    pub fn save_click_allowed(self) -> bool {
+        !self.saving && !self.conflict
+    }
+
+    pub fn save_disabled(self) -> bool {
+        !self.save_click_allowed() || self.pricing_blocked
+    }
+
+    pub fn save_label(self) -> &'static str {
+        if self.saving {
+            if self.unconfirmed {
+                "Retrying form save…"
+            } else {
+                "Saving form…"
+            }
+        } else if self.conflict {
+            "Close and check forms"
+        } else if self.unconfirmed {
+            "Retry save"
+        } else {
+            "Save form"
+        }
     }
 }
 
@@ -609,6 +649,7 @@ impl AppRoot {
         let close_date = self.modal_input(cx, window, "YYYY-MM-DD (optional)", "");
         let close_time = self.modal_input(cx, window, "HH:MM", "18:00");
         let focus = name.clone();
+        let create_token = self.form_create_token.current();
         self.forms.builder_seq = self.forms.builder_seq.wrapping_add(1);
         self.forms.builder = Some(FormBuilderState {
             name,
@@ -619,7 +660,7 @@ impl AppRoot {
             include_snacks: false,
             is_active: false,
             items: Vec::new(),
-            create_token: Uuid::new_v4().to_string(),
+            create_token,
             saving: false,
             error: None,
             unconfirmed: None,
@@ -635,13 +676,19 @@ impl AppRoot {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.forms_try_close_builder(cx);
+    }
+
+    /// Closes the builder through its normal path. Returns false while a save
+    /// is in flight; unconfirmed creates and conflicts refresh forms and warn.
+    pub fn forms_try_close_builder(&mut self, cx: &mut Context<Self>) -> bool {
         if self.forms.builder.as_ref().is_some_and(|b| b.saving) {
             self.notify(
                 "Wait for the form save to finish before closing.",
                 NoticeKind::Warning,
                 cx,
             );
-            return;
+            return false;
         }
         let needs_refresh = self
             .forms
@@ -660,6 +707,7 @@ impl AppRoot {
             );
         }
         cx.notify();
+        true
     }
 
     /// Closes the builder only when it is still the one that started the save.
@@ -680,25 +728,33 @@ impl AppRoot {
         error: CoreError,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.forms.builder_seq != builder_seq {
+        if self.forms.builder_seq != builder_seq || self.forms.builder.is_none() {
             return false;
         }
-        let Some(builder) = self.forms.builder.as_mut() else {
-            return false;
-        };
-        builder.saving = false;
-        if error.is_rejected() && !error.message.contains("already used with different") {
-            builder.error = Some(error.message);
-            builder.unconfirmed = None;
-            builder.conflict = None;
-        } else if error.is_rejected() {
-            builder.error = None;
-            builder.unconfirmed = None;
-            builder.conflict = Some(error.message);
-        } else {
-            builder.error = None;
-            builder.conflict = None;
-            builder.unconfirmed = Some(error.message);
+        let replacement_token = self.form_create_token.resolve_error(&error);
+        let rejected = error.is_rejected();
+        let message = error.message;
+        {
+            let Some(builder) = self.forms.builder.as_mut() else {
+                return false;
+            };
+            if let Some(token) = replacement_token {
+                builder.create_token = token;
+            }
+            builder.saving = false;
+            if rejected && !message.contains("already used with different") {
+                builder.error = Some(message);
+                builder.unconfirmed = None;
+                builder.conflict = None;
+            } else if rejected {
+                builder.error = None;
+                builder.unconfirmed = None;
+                builder.conflict = Some(message);
+            } else {
+                builder.error = None;
+                builder.conflict = None;
+                builder.unconfirmed = Some(message);
+            }
         }
         cx.notify();
         true
@@ -787,7 +843,13 @@ impl AppRoot {
         let Some(builder) = self.forms.builder.as_ref() else {
             return;
         };
-        if builder.saving || builder.locked() {
+        let gate = FormSaveGate {
+            saving: builder.saving,
+            unconfirmed: builder.unconfirmed.is_some(),
+            conflict: builder.conflict.is_some(),
+            pricing_blocked: false,
+        };
+        if !gate.save_click_allowed() {
             return;
         }
         let name = builder.name.read(cx).value().trim().to_string();
@@ -973,6 +1035,7 @@ impl AppRoot {
             },
             move |this, result, cx| match result {
                 Ok(created) => {
+                    this.form_create_token.clear();
                     this.builder_force_close(builder_seq, cx);
                     let duplicate_note = if created.duplicate {
                         " (already saved — no duplicate created)"
@@ -2387,8 +2450,14 @@ fn render_builder(
     let error = builder.error.clone();
     let unconfirmed = builder.unconfirmed.clone();
     let conflict = builder.conflict.clone();
-    let has_conflict = conflict.is_some();
-    let locked = builder.locked();
+    let gate = FormSaveGate {
+        saving,
+        unconfirmed: unconfirmed.is_some(),
+        conflict: conflict.is_some(),
+        pricing_blocked,
+    };
+    let locked = gate.fields_locked();
+    let save_disabled = gate.save_disabled();
     let include_food = builder.include_food;
     let include_snacks = builder.include_snacks;
     let is_active = builder.is_active;
@@ -2455,7 +2524,7 @@ fn render_builder(
         ));
     }
 
-    let input_locked = locked || saving;
+    let input_locked = locked;
     card = card.child(field_input_locked("Form name", &builder.name, input_locked));
     card = card.child(
         div()
@@ -2753,29 +2822,10 @@ fn render_builder(
                         .on_click(cx.listener(AppRoot::forms_close_builder)),
                 )
                 .child(
-                    primary_button(
-                        "builder-save",
-                        if saving {
-                            if locked {
-                                "Retrying form save…"
-                            } else {
-                                "Saving form…"
-                            }
-                        } else if has_conflict {
-                            "Save form"
-                        } else if locked {
-                            "Retry save"
-                        } else {
-                            "Save form"
-                        },
-                        BtnSize::Md,
-                        cx,
-                    )
-                    .disabled(saving || has_conflict || pricing_blocked)
-                    .when(saving || has_conflict || pricing_blocked, |d| {
-                        d.opacity(0.55)
-                    })
-                    .on_click(cx.listener(AppRoot::builder_save)),
+                    primary_button("builder-save", gate.save_label(), BtnSize::Md, cx)
+                        .disabled(save_disabled)
+                        .when(save_disabled, |d| d.opacity(0.55))
+                        .on_click(cx.listener(AppRoot::builder_save)),
                 ),
         );
     card.into_any_element()
@@ -2784,6 +2834,20 @@ fn render_builder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gate(
+        saving: bool,
+        unconfirmed: bool,
+        conflict: bool,
+        pricing_blocked: bool,
+    ) -> FormSaveGate {
+        FormSaveGate {
+            saving,
+            unconfirmed,
+            conflict,
+            pricing_blocked,
+        }
+    }
 
     #[test]
     fn supply_cost_input_accepts_euro_amounts_and_empty_clear() {
@@ -2832,5 +2896,31 @@ mod tests {
         assert_eq!(total.unit_supply_cost, None);
         assert_eq!(total.total_supply_cost, None);
         assert_eq!(total.total_quantity, 4);
+    }
+
+    #[test]
+    fn unconfirmed_create_keeps_fields_locked_but_allows_retry() {
+        let state = gate(false, true, false, false);
+        assert!(state.fields_locked());
+        assert!(state.save_click_allowed());
+        assert!(!state.save_disabled());
+        assert_eq!(state.save_label(), "Retry save");
+    }
+
+    #[test]
+    fn form_conflict_and_pricing_block_disable_save() {
+        let conflict = gate(false, false, true, false);
+        assert!(conflict.fields_locked());
+        assert!(!conflict.save_click_allowed());
+        assert!(conflict.save_disabled());
+        assert_eq!(conflict.save_label(), "Close and check forms");
+
+        let blocked = gate(false, true, false, true);
+        assert!(blocked.save_click_allowed());
+        assert!(blocked.save_disabled());
+
+        let saving = gate(true, true, false, false);
+        assert!(saving.save_disabled());
+        assert_eq!(saving.save_label(), "Retrying form save…");
     }
 }

@@ -11,11 +11,11 @@ use gpui_kit::{
     div, img, px,
 };
 
-use crate::core::CoreResult;
 use crate::core::config::Config;
 use crate::core::convex::ConvexClient;
 use crate::core::models::AuthUser;
 use crate::core::pricing::{OnigiriImpactState, OnigiriPricingState};
+use crate::core::{CoreResult, CreateToken};
 use crate::pages::dashboard::DashboardState;
 use crate::pages::forms::FormsState;
 use crate::pages::inventory::{InventoryModal, InventoryState};
@@ -108,6 +108,8 @@ pub struct AppRoot {
     pub _modal_subs: Vec<Subscription>,
     pub _appearance_sub: Subscription,
     pub theme_picker_open: bool,
+    pub product_create_token: CreateToken,
+    pub form_create_token: CreateToken,
 }
 
 impl AppRoot {
@@ -152,6 +154,8 @@ impl AppRoot {
             _modal_subs: Vec::new(),
             _appearance_sub: appearance_sub,
             theme_picker_open: false,
+            product_create_token: CreateToken::default(),
+            form_create_token: CreateToken::default(),
         };
         if has_saved_session {
             root.restore_saved_session(cx);
@@ -215,6 +219,16 @@ impl AppRoot {
                 .as_ref()
                 .is_some_and(|p| p.saving)
             || self.forms.action_busy_form.is_some()
+    }
+
+    /// True while a dialog holds an unconfirmed create or an unresolved edit
+    /// conflict. Closing it must surface the warning and refresh the list.
+    pub fn has_unresolved_dialog_state(&self) -> bool {
+        self.inventory
+            .modal
+            .as_ref()
+            .is_some_and(InventoryModal::has_unresolved_state)
+            || self.forms.builder.as_ref().is_some_and(|b| b.locked())
     }
 
     fn reset_session_state(&mut self) {
@@ -409,6 +423,14 @@ impl AppRoot {
             );
             return;
         }
+        if self.has_unresolved_dialog_state() {
+            self.notify(
+                "Close the open dialog and review the unconfirmed or conflicting save before signing out.",
+                NoticeKind::Warning,
+                cx,
+            );
+            return;
+        }
         let cookie = self.client.take_session_and_clear_local();
         let client = self.client.clone();
         Self::spawn_task(
@@ -443,14 +465,21 @@ impl AppRoot {
             );
             return;
         }
-        self.inventory.modal = None;
+        // Close open dialogs through their normal close paths so an
+        // unconfirmed create or unresolved conflict still refreshes the list
+        // and shows its warning instead of being silently discarded.
+        if self.inventory.modal.is_some() && !self.inv_try_close_modal(cx) {
+            return;
+        }
+        if self.forms.builder.is_some() && !self.forms_try_close_builder(cx) {
+            return;
+        }
         self.inventory.pricing_confirm = None;
         self.inventory.pricing_refreshing_impact = false;
         self.inventory.pricing_seq = self.inventory.pricing_seq.wrapping_add(1);
         self.pos.confirm_quote = None;
         self.pos.pending_restore = None;
         self.sales.pending_revert = None;
-        self.forms.builder = None;
         self.forms.pending_remove = None;
         self.forms.pending_supply_cost = None;
         self._modal_subs.clear();
