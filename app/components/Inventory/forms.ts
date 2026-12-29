@@ -8,8 +8,12 @@ export function applyProductToEditForm(product: ProductSchema) {
 		'editProductOriginalAmount',
 		() => 0,
 	);
+	const editProductOriginalCategory = useState<
+		PatchProductSchema['category']
+	>('editProductOriginalCategory', () => 'other');
 
 	editProductOriginalAmount.value = product.amount;
+	editProductOriginalCategory.value = product.category;
 	editProductState.value.amount = product.amount;
 	editProductState.value.picture = product.picture;
 	editProductState.value.helperPrice =
@@ -56,7 +60,11 @@ export function resetFormState() {
 		'editProductOriginalAmount',
 		() => 0,
 	);
+	const editProductOriginalCategory = useState<
+		PatchProductSchema['category']
+	>('editProductOriginalCategory', () => 'other');
 	editProductOriginalAmount.value = 0;
+	editProductOriginalCategory.value = 'other';
 	editProductState.value.productname = '';
 	editProductState.value.price = '';
 	editProductState.value.category = 'other';

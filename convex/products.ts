@@ -1,5 +1,5 @@
 import { query, mutation } from './_generated/server';
-import type { MutationCtx } from './_generated/server';
+import type { MutationCtx, QueryCtx } from './_generated/server';
 import {
 	paginationOptsValidator,
 	paginationResultValidator,
@@ -12,6 +12,8 @@ import {
 	readOnigiriPricing,
 } from './onigiriPricing';
 
+type ProductContext = QueryCtx | MutationCtx;
+
 const MAX_REPORTED_PREORDER_FORMS = 10;
 
 type PreorderFormUsage = {
@@ -21,7 +23,7 @@ type PreorderFormUsage = {
 };
 
 async function findPreorderFormsUsingProduct(
-	ctx: MutationCtx,
+	ctx: ProductContext,
 	productId: Id<'products'>,
 ): Promise<PreorderFormUsage> {
 	const items = await ctx.db
@@ -49,20 +51,54 @@ async function findPreorderFormsUsingProduct(
 	};
 }
 
+function formatPreorderFormList(usage: PreorderFormUsage): string {
+	const nameList = usage.truncated
+		? [...usage.names, 'and more'].join(', ')
+		: usage.names.join(', ');
+	return nameList ? ` (${nameList})` : '';
+}
+
 function preorderUsageError(
 	productName: string,
 	usage: PreorderFormUsage,
 	bulk: boolean,
 ): string {
-	const nameList = usage.truncated
-		? [...usage.names, 'and more'].join(', ')
-		: usage.names.join(', ');
-	const formList = nameList ? ` (${nameList})` : '';
+	const formList = formatPreorderFormList(usage);
 	const scope = bulk ? ' No selected products were deleted.' : '';
 	return (
 		`${productName} is used on preorder forms${formList} and cannot ` +
 		`be deleted.${scope} Keep it in inventory so existing preorder ` +
 		'forms and preparation totals stay valid.'
+	);
+}
+
+function productCategoryLabel(category: string): string {
+	switch (category) {
+		case 'onigiri':
+			return 'Onigiri';
+		case 'food':
+			return 'Food';
+		case 'snacks':
+			return 'Snacks';
+		default:
+			return 'Other';
+	}
+}
+
+function categoryChangeUsageError(
+	productName: string,
+	previousCategory: string,
+	nextCategory: string,
+	usage: PreorderFormUsage,
+): string {
+	const formList = formatPreorderFormList(usage);
+	return (
+		`${productName} is used on preorder forms${formList}. Changing its ` +
+		`category from ${productCategoryLabel(previousCategory)} to ` +
+		`${productCategoryLabel(nextCategory)} leaves it in its existing ` +
+		'preorder section on those forms while pricing follows the new ' +
+		'category. The category change was not saved. Review the affected ' +
+		'preorder forms and retry the category change to confirm it.'
 	);
 }
 
@@ -280,6 +316,23 @@ export const getOnigiriPricingImpact = query({
 	},
 });
 
+/** Preorder forms that reference a product, shown before category changes. */
+export const getPreorderFormUsage = query({
+	args: { productId: v.id('products') },
+	returns: v.object({
+		used: v.boolean(),
+		names: v.array(v.string()),
+		truncated: v.boolean(),
+	}),
+	handler: async (ctx, args) => {
+		const identity = await ctx.auth.getUserIdentity();
+		if (!identity) {
+			throw new Error('Not authenticated');
+		}
+		return await findPreorderFormsUsingProduct(ctx, args.productId);
+	},
+});
+
 /** Update the shared regular/helper prices for all Onigiri products. */
 export const updateOnigiriPricing = mutation({
 	args: {
@@ -488,6 +541,9 @@ export const update = mutation({
 		// Current stock the caller reviewed before changing `amount`. Rejects a
 		// stale absolute overwrite (for example, after a sale or another edit).
 		expectedAmount: v.optional(v.number()),
+		// Explicit operator confirmation for changing the category of a product
+		// that is used on preorder forms.
+		confirmCategoryChange: v.optional(v.boolean()),
 	},
 	returns: v.null(),
 	handler: async (ctx, args) => {
@@ -496,7 +552,13 @@ export const update = mutation({
 			throw new Error('Not authenticated!');
 		}
 
-		const { id, expectedUpdatedAt, expectedAmount, ...updates } = args;
+		const {
+			id,
+			expectedUpdatedAt,
+			expectedAmount,
+			confirmCategoryChange,
+			...updates
+		} = args;
 		const existingProduct = await ctx.db.get(id);
 		if (!existingProduct) {
 			throw new Error('Product not found');
@@ -576,6 +638,22 @@ export const update = mutation({
 			? existingPricing.helperPrice
 			: existingProduct.helperPrice;
 		const category = updates.category ?? existingProduct.category;
+		if (
+			category !== existingProduct.category &&
+			confirmCategoryChange !== true
+		) {
+			const preorderUsage = await findPreorderFormsUsingProduct(ctx, id);
+			if (preorderUsage.used) {
+				throw new Error(
+					categoryChangeUsageError(
+						existingProduct.productname,
+						existingProduct.category,
+						category,
+						preorderUsage,
+					),
+				);
+			}
+		}
 		let price = updates.price ?? effectiveCurrentPrice;
 		let helperPrice =
 			updates.helperPrice === null

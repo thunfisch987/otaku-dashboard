@@ -17,7 +17,8 @@ use crate::core::config::Config;
 use crate::core::format::{clean_convex_error, eur};
 use crate::core::models::{
     AuthUser, CheckoutLine, CheckoutResult, CreateFormResult, OnigiriImpact, OnigiriPricing,
-    Paginated, PreorderForm, PrepTotal, Product, Sale, Submission, TokenResponse,
+    Paginated, PreorderForm, PreorderFormUsage, PrepTotal, Product, Sale, Submission,
+    TokenResponse,
 };
 use crate::core::session_store;
 use crate::core::{CoreError, CoreResult};
@@ -695,6 +696,13 @@ impl ConvexClient {
 
     pub fn fetch_pricing_impact(&self, now: i64) -> CoreResult<OnigiriImpact> {
         self.query("products:getOnigiriPricingImpact", json!({ "now": now }))
+    }
+
+    pub fn fetch_preorder_usage(&self, product_id: &str) -> CoreResult<PreorderFormUsage> {
+        self.query(
+            "products:getPreorderFormUsage",
+            json!({ "productId": product_id }),
+        )
     }
 
     pub fn fetch_products_by_ids(&self, ids: &[String]) -> CoreResult<Vec<Product>> {
