@@ -69,16 +69,15 @@ pub fn sales_csv(sales: &[Sale]) -> String {
     let mut lines = vec![csv_row(&headers)];
     for sale in sales {
         let time = fmt_time(sale.timestamp.round() as i64);
-        let helper = match sale.is_helper {
-            Some(true) => "Yes",
-            Some(false) => "No",
-            None => "",
-        };
+        let helper = if sale.is_helper { "Yes" } else { "No" };
         let sale_total = eur(sale.total_cents());
         for (index, item) in sale.items.iter().enumerate() {
-            // The sale total belongs to the sale, not each product line, so it is
-            // written once on the first row to keep column sums accurate.
-            let row_sale_total = if index == 0 {
+            // Sale-level fields belong to the sale, not each product line, so they
+            // are written once on the first row to keep column sums accurate and
+            // match the web export.
+            let is_first = index == 0;
+            let row_helper = if is_first { helper } else { "" };
+            let row_sale_total = if is_first {
                 sale_total.clone()
             } else {
                 String::new()
@@ -87,7 +86,7 @@ pub fn sales_csv(sales: &[Sale]) -> String {
                 time.clone(),
                 sale.id.clone(),
                 sale.operator_name.clone(),
-                helper.to_string(),
+                row_helper.to_string(),
                 item.product_name.clone(),
                 item.quantity.to_string(),
                 eur(item.unit_cents()),
@@ -579,7 +578,7 @@ pub fn render_sales(this: &mut AppRoot, cx: &mut Context<AppRoot>) -> AnyElement
                 .map(|item| format!("{} × {}", item.product_name, item.quantity))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let helper_bg = if sale.is_helper == Some(true) {
+            let helper_bg = if sale.is_helper {
                 yellow_soft()
             } else {
                 paper()
@@ -818,14 +817,14 @@ mod tests {
     use crate::core::models::SaleItem;
 
     #[test]
-    fn sales_csv_puts_sale_total_only_on_first_item_row() {
+    fn sales_csv_puts_sale_fields_only_on_first_item_row() {
         let sales = vec![
             Sale {
                 id: "sale1".to_string(),
                 operator_name: "Aiko".to_string(),
                 timestamp: 1_797_678_000_000.0,
                 total: 6.5,
-                is_helper: Some(true),
+                is_helper: true,
                 items: vec![
                     SaleItem {
                         product_name: "Onigiri".to_string(),
@@ -846,7 +845,7 @@ mod tests {
                 operator_name: "Ben".to_string(),
                 timestamp: 1_797_678_000_000.0,
                 total: 5.5,
-                is_helper: None,
+                is_helper: false,
                 items: vec![SaleItem {
                     product_name: "Onigiri".to_string(),
                     unit_price: 5.5,
@@ -859,8 +858,8 @@ mod tests {
         let expected = [
             "\"Time\",\"Sale ID\",\"Operator\",\"Helper\",\"Product\",\"Quantity\",\"Unit price\",\"Line total\",\"Sale total\"",
             "\"12:00\",\"sale1\",\"Aiko\",\"Yes\",\"Onigiri\",\"1\",\"3,00 €\",\"3,00 €\",\"6,50 €\"",
-            "\"12:00\",\"sale1\",\"Aiko\",\"Yes\",\"Ramune\",\"1\",\"3,50 €\",\"3,50 €\",\"\"",
-            "\"12:00\",\"sale2\",\"Ben\",\"\",\"Onigiri\",\"1\",\"5,50 €\",\"5,50 €\",\"5,50 €\"",
+            "\"12:00\",\"sale1\",\"Aiko\",\"\",\"Ramune\",\"1\",\"3,50 €\",\"3,50 €\",\"\"",
+            "\"12:00\",\"sale2\",\"Ben\",\"No\",\"Onigiri\",\"1\",\"5,50 €\",\"5,50 €\",\"5,50 €\"",
         ]
         .join("\r\n");
         assert_eq!(csv, expected);
