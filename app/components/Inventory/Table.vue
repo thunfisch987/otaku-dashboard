@@ -1,8 +1,12 @@
 <template>
 	<div>
 		<div class="flex w-full flex-col gap-4 pb-4">
-			<LazyInventoryToolbar />
+			<LazyInventoryToolbar
+				:counts-ready="countsReady"
+				:counts-partial="countsPartial"
+			/>
 			<div
+				v-if="showInventoryTable"
 				class="max-w-full overflow-x-auto rounded-lg border border-default"
 				:class="mobileVariant === 'priority' ? '' : 'max-md:hidden'"
 			>
@@ -25,7 +29,11 @@
 				/>
 			</div>
 			<ul
-				v-if="!isMobileViewport && mobileVariant !== 'priority'"
+				v-if="
+					showInventoryTable &&
+					!isMobileViewport &&
+					mobileVariant !== 'priority'
+				"
 				class="space-y-3 md:hidden"
 				aria-hidden="true"
 			>
@@ -36,7 +44,11 @@
 				/>
 			</ul>
 			<InventoryMobileList
-				v-if="isMobileViewport && mobileVariant !== 'priority'"
+				v-if="
+					showInventoryTable &&
+					isMobileViewport &&
+					mobileVariant !== 'priority'
+				"
 				:rows="mobileRows"
 				:table-api="table?.tableApi"
 				:variant="mobileListVariant"
@@ -71,17 +83,43 @@
 						label="Delete product"
 						color="error"
 						:loading="rowDeletePending"
-						:disabled="rowDeletePending"
+						:disabled="rowDeletePending || !productsReady"
 						@click="confirmRowDelete"
 					/>
 				</template>
 			</UModal>
 			<div
-				v-if="
-					!pendingos &&
-					!productsError &&
-					parsedAllProducts.success &&
-					tableProducts.length === 0
+				v-if="convexAuthLoading"
+				class="rounded-xl border border-default p-6 text-center text-muted"
+				role="status"
+			>
+				<UProgress animation="carousel" />
+				<p class="mt-3">Waiting for sign-in…</p>
+			</div>
+			<UAlert
+				v-else-if="!convexAuthenticated"
+				title="You are not connected to inventory data"
+				description="Sign in again to load and manage products."
+				color="error"
+				icon="i-lucide-circle-alert"
+			/>
+			<UAlert
+				v-else-if="!pendingos && productsError"
+				title="Product data could not be loaded"
+				description="Check your connection and try again."
+				color="error"
+				icon="i-lucide-circle-alert"
+			/>
+			<UAlert
+				v-else-if="!pendingos && !parsedAllProducts.success"
+				title="Product data could not be read"
+				description="Please refresh or contact support."
+				color="error"
+				icon="i-lucide-circle-alert"
+			/>
+			<div
+				v-else-if="
+					!pendingos && productsDone && tableProducts.length === 0
 				"
 				class="rounded-xl border border-dashed border-default p-6 text-center"
 			>
@@ -106,19 +144,23 @@
 					name="i-lucide-search-x"
 					class="mx-auto size-8 text-muted"
 				/>
-				<p class="mt-2 font-medium">No products match these filters</p>
+				<p class="mt-2 font-medium">
+					{{
+						productsDone
+							? 'No products match these filters'
+							: 'No loaded products match these filters'
+					}}
+				</p>
 				<p class="mt-1 text-sm text-muted">
-					Clear the search or choose a different category, stock, or
-					supplier filter.
+					{{
+						productsDone
+							? 'Clear the search or choose a different category, stock, or supplier filter.'
+							: 'More products may match. Load more products or adjust the search and filters.'
+					}}
 				</p>
 			</div>
 			<div
-				v-if="
-					convexAuthenticated &&
-					!pendingos &&
-					!productsError &&
-					!productsDone
-				"
+				v-if="productsDataReady && !pendingos && !productsDone"
 				class="flex justify-center py-4"
 			>
 				<UButton
@@ -131,32 +173,10 @@
 					Load more products
 				</UButton>
 			</div>
-			<div
-				v-if="convexAuthLoading"
-				class="px-4 py-3.5 border-t border-accented text-sm text-muted"
-			>
-				Waiting for sign-in…
-			</div>
-			<div
-				v-else-if="!convexAuthenticated"
-				class="px-4 py-3.5 border-t border-accented text-sm text-muted"
-			>
-				Not connected to inventory data. Please sign in again.
-			</div>
-			<div
-				v-else-if="!pendingos && productsError"
-				class="px-4 py-3.5 border-t border-error text-sm text-error"
-			>
-				Could not load product data. Check your connection and try
-				again.
-			</div>
-			<div
-				v-else-if="!pendingos && !parsedAllProducts.success"
-				class="px-4 py-3.5 border-t border-error text-sm text-error"
-			>
-				Could not read product data. Please refresh or contact support.
-			</div>
-			<LazyInventorySelectedCount />
+			<LazyInventorySelectedCount
+				v-if="productsDataReady && !pendingos"
+				:counts-partial="!productsDone"
+			/>
 			<LazyInventoryPagination
 				v-if="
 					table?.tableApi!.getFilteredRowModel()!.rows!.length! >= 5
@@ -292,6 +312,7 @@ const rowDeleteErrorMessage = computed(() =>
 );
 
 function askDeleteProduct(product: ProductSchema) {
+	if (!productsReady.value) return;
 	rowDeleteError.value = null;
 	rowDeleteTarget.value = product;
 	rowDeleteOpen.value = true;
@@ -299,7 +320,7 @@ function askDeleteProduct(product: ProductSchema) {
 
 async function confirmRowDelete() {
 	const product = rowDeleteTarget.value;
-	if (!product || rowDeletePending.value) return;
+	if (!product || rowDeletePending.value || !productsReady.value) return;
 	rowDeleteError.value = null;
 	try {
 		await removeProduct({ id: product._id as Id<'products'> });
@@ -411,9 +432,10 @@ const itemsSelected: DropdownMenuItem[] = [
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
 	useAppConvexAuth();
-const productsQueryArgs = computed(() =>
-	convexAuthLoading.value || !convexAuthenticated.value ? 'skip' : {},
+const productsReady = computed(
+	() => convexAuthenticated.value && !convexAuthLoading.value,
 );
+const productsQueryArgs = computed(() => (productsReady.value ? {} : 'skip'));
 
 function getMyRowModel(
 	option: 'all' | 'filtered' | 'selected',
@@ -597,6 +619,19 @@ const exportNotReadyTitle = computed(() => {
 });
 const tableProducts = computed(() =>
 	parsedAllProducts.value.success ? parsedAllProducts.value.data : [],
+);
+const productsDataReady = computed(
+	() =>
+		productsReady.value &&
+		!productsError.value &&
+		parsedAllProducts.value.success,
+);
+const countsReady = computed(() => productsDataReady.value && !pendingos.value);
+const countsPartial = computed(() => countsReady.value && !productsDone.value);
+const showInventoryTable = computed(
+	() =>
+		productsDataReady.value &&
+		(pendingos.value || tableProducts.value.length > 0),
 );
 const filteredProductCount = computed(
 	() => table.value?.tableApi.getFilteredRowModel().rows.length ?? 0,

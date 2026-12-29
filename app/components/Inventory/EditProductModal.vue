@@ -59,7 +59,7 @@
 						label="Confirm stock change"
 						color="primary"
 						:loading="isPending"
-						:disabled="isPending"
+						:disabled="isPending || !authReady"
 						class="min-h-11"
 						@click="confirmStockChange"
 					/>
@@ -183,7 +183,11 @@
 					color="primary"
 					type="submit"
 					:loading="isPending"
-					:disabled="isPending || form?.getErrors().length !== 0"
+					:disabled="
+						isPending ||
+						!authReady ||
+						form?.getErrors().length !== 0
+					"
 					class="min-h-11"
 				/>
 			</UForm>
@@ -209,9 +213,10 @@ import { formatMoneyInput } from '~/utils/currency';
 
 const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
 	useAppConvexAuth();
-const onigiriPricingArgs = computed(() =>
-	convexAuthLoading.value || !convexAuthenticated.value ? 'skip' : {},
+const authReady = computed(
+	() => convexAuthenticated.value && !convexAuthLoading.value,
 );
+const onigiriPricingArgs = computed(() => (authReady.value ? {} : 'skip'));
 const { data: onigiriPricing } = useConvexQuery(
 	api.products.getOnigiriPricing,
 	onigiriPricingArgs,
@@ -378,7 +383,7 @@ async function saveProduct(args: ProductUpdateArgs) {
 async function editProduct(
 	formSubmitEvent: FormSubmitEvent<PatchProductSchema>,
 ) {
-	if (isPending.value) return;
+	if (isPending.value || !authReady.value) return;
 	// The form schema already rejects malformed money strings; parsing here
 	// turns the accepted comma (or period) decimal into a number.
 	const data = formSubmitEvent.data;
@@ -414,7 +419,7 @@ async function editProduct(
 
 async function confirmStockChange() {
 	const pending = pendingStockChange.value;
-	if (!pending || isPending.value) return;
+	if (!pending || isPending.value || !authReady.value) return;
 	await saveProduct(pending.args);
 }
 </script>
