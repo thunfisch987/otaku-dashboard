@@ -18,8 +18,9 @@ walkthrough live in [desktop/README.md](./README.md) and
   Before checkout, show items, quantities, total, and stock impact; prevent
   double submission, disable the action while saving, and provide a retry path
   with clear “not committed” feedback when connectivity fails. Keep the
-  in-session checkout retry/idempotency token across unconfirmed and rejected
-  attempts.
+  process-lifetime checkout retry/idempotency token across unconfirmed and
+  rejected attempts and across sign-out or session expiry, and keep export task
+  callbacks session-scoped.
 - Confirm destructive or reconciliation actions with the affected product and
   quantity (sales revert, product delete/bulk delete, form order removal). Keep
   loading, empty, zero, partial, error, and disabled states distinct. Never show
@@ -31,13 +32,16 @@ walkthrough live in [desktop/README.md](./README.md) and
   while generating, show the saved path, and use `sales-YYYY-MM-DD.csv`,
   `stock-YYYY-MM-DD.csv`, `preorder-<form>-YYYY-MM-DD-totals.csv`, and
   `preorder-<form>-YYYY-MM-DD-orders.csv`.
-- Prices stay stable while a preorder form is live, so submissions do not need
+- Live preorder forms read current product prices, so submissions do not need
   price snapshots. Shared Onigiri pricing comes from the
   `productCategoryPricing` row; seed data uses €3. Supply costs are tracked per
   product and per form item and totalled in the preparation view. Expected
-  revenue per submission is not tracked. Reject an empty Onigiri regular price
-  (never silently default) and block saving when shared pricing could not be
-  loaded.
+  revenue per submission is not tracked. Shared Onigiri price changes always
+  show the product and active preorder-form impact before saving and require
+  explicit confirmation when an active preorder form exists or the impact count
+  is truncated or unavailable, because saving reprices live forms; require an
+  explicit regular price (never silently default an empty field) and block
+  saving when shared pricing could not be loaded.
 - Checkout re-prices against fresh product documents before the mutation and sends
   the confirmed expected total; Convex validates it atomically and rejects a
   mismatch before writing anything. Do not weaken validation, guards, or conflict

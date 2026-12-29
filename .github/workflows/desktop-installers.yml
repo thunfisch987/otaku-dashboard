@@ -9,6 +9,7 @@ on:
             - 'desktop-v*'
         paths:
             - 'desktop/src/**'
+            - 'desktop/tests/**'
             - 'desktop/assets/**'
             - 'desktop/examples/**'
             - 'desktop/docs/**'
@@ -24,10 +25,12 @@ on:
             - 'desktop/CLAUDE.md'
             - 'design/tokens.json'
             - 'design/generate.ts'
+            - 'convex/**'
             - '.github/workflows/desktop-installers.yml'
     pull_request:
         paths:
             - 'desktop/src/**'
+            - 'desktop/tests/**'
             - 'desktop/assets/**'
             - 'desktop/examples/**'
             - 'desktop/docs/**'
@@ -43,6 +46,7 @@ on:
             - 'desktop/CLAUDE.md'
             - 'design/tokens.json'
             - 'design/generate.ts'
+            - 'convex/**'
             - '.github/workflows/desktop-installers.yml'
 
 permissions:
@@ -68,13 +72,19 @@ jobs:
             - name: Install Arch build dependencies and Rust 1.100.1
               run: |
                   pacman -Syu --noconfirm --needed \
-                    clang mold pkgconf \
+                    clang mold pkgconf python \
                     fontconfig freetype2 \
                     wayland wayland-protocols libxkbcommon libxkbcommon-x11 \
                     libx11 libxcb xcb-util-cursor xcb-util-wm xcb-util-renderutil \
                     libxcursor libxi libxrandr libglvnd mesa vulkan-icd-loader vulkan-headers
-                  curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh
-                  sh /tmp/rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.100.1
+                  curl --proto '=https' --tlsv1.2 -fsSL \
+                    https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init \
+                    -o /tmp/rustup-init
+                  printf '%s  %s\n' \
+                    dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13 \
+                    /tmp/rustup-init | sha256sum -c -
+                  chmod +x /tmp/rustup-init
+                  /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.100.1
                   "$HOME/.cargo/bin/rustup" component add clippy rustfmt
                   echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
@@ -94,13 +104,13 @@ jobs:
 
             - name: Run Clippy
               working-directory: desktop
-              run: cargo clippy --all-targets -- -D warnings
+              run: cargo clippy --locked --all-targets -- -D warnings
 
             # CI tests do not need optimized binaries; keep the local dev profile optimized.
             - name: Run tests
               working-directory: desktop
               run: |
-                  cargo test \
+                  cargo test --locked \
                     --config 'profile.test.opt-level=0' \
                     --config 'profile.test.package."*".opt-level=0' \
                     --config 'profile.test.debug=0'
@@ -127,8 +137,14 @@ jobs:
                     wayland wayland-protocols libxkbcommon libxkbcommon-x11 \
                     libx11 libxcb xcb-util-cursor xcb-util-wm xcb-util-renderutil \
                     libxcursor libxi libxrandr libglvnd mesa vulkan-icd-loader vulkan-headers
-                  curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh
-                  sh /tmp/rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.100.1
+                  curl --proto '=https' --tlsv1.2 -fsSL \
+                    https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init \
+                    -o /tmp/rustup-init
+                  printf '%s  %s\n' \
+                    dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13 \
+                    /tmp/rustup-init | sha256sum -c -
+                  chmod +x /tmp/rustup-init
+                  /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.100.1
                   echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
             - name: Build AppImage

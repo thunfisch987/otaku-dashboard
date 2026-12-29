@@ -15,7 +15,7 @@ use crate::core::CoreResult;
 use crate::core::config::Config;
 use crate::core::convex::ConvexClient;
 use crate::core::models::AuthUser;
-use crate::core::pricing::OnigiriPricingState;
+use crate::core::pricing::{OnigiriImpactState, OnigiriPricingState};
 use crate::pages::dashboard::DashboardState;
 use crate::pages::forms::FormsState;
 use crate::pages::inventory::{InventoryModal, InventoryState};
@@ -209,6 +209,11 @@ impl AppRoot {
             || self.sales.reverting
             || self.forms.builder.as_ref().is_some_and(|b| b.saving)
             || self.forms.pending_remove.as_ref().is_some_and(|p| p.busy)
+            || self
+                .forms
+                .pending_supply_cost
+                .as_ref()
+                .is_some_and(|p| p.saving)
             || self.forms.action_busy_form.is_some()
     }
 
@@ -218,31 +223,34 @@ impl AppRoot {
         self.dashboard = DashboardState::default();
         self.inventory.products.clear();
         self.inventory.pricing = OnigiriPricingState::Loading;
-        self.inventory.impact = None;
+        self.inventory.impact = OnigiriImpactState::Loading;
         self.inventory.loading = false;
         self.inventory.loaded_once = false;
         self.inventory.error = None;
         self.inventory.pricing_open = false;
         self.inventory.pricing_saving = false;
+        self.inventory.pricing_refreshing_impact = false;
+        self.inventory.pricing_confirm = None;
+        self.inventory.pricing_seq = self.inventory.pricing_seq.wrapping_add(1);
         self.inventory.pricing_error_inline = None;
         self.inventory.selected.clear();
+        self.inventory.exporting_all = false;
+        self.inventory.exporting_filtered = false;
+        self.inventory.exporting_selected = false;
         self.inventory.modal = None;
         self.inventory.modal_seq = self.inventory.modal_seq.wrapping_add(1);
-        self.pos = PosState::new();
+        self.pos.reset_for_session();
         self.sales.sales.clear();
         self.sales.loaded_once = false;
         self.sales.loading = false;
         self.sales.error = None;
+        self.sales.exporting = false;
         self.sales.pending_revert = None;
         self.sales.reverting = false;
         self.sales.revert_error = None;
         self.sales.request_seq = sales_seq;
-        let exporting_totals = self.forms.exporting_totals;
-        let exporting_orders = self.forms.exporting_orders;
         self.forms = FormsState::default();
         self.forms.review_seq = review_seq;
-        self.forms.exporting_totals = exporting_totals;
-        self.forms.exporting_orders = exporting_orders;
         self._modal_subs.clear();
         self.theme_picker_open = false;
     }
@@ -436,11 +444,15 @@ impl AppRoot {
             return;
         }
         self.inventory.modal = None;
+        self.inventory.pricing_confirm = None;
+        self.inventory.pricing_refreshing_impact = false;
+        self.inventory.pricing_seq = self.inventory.pricing_seq.wrapping_add(1);
         self.pos.confirm_quote = None;
         self.pos.pending_restore = None;
         self.sales.pending_revert = None;
         self.forms.builder = None;
         self.forms.pending_remove = None;
+        self.forms.pending_supply_cost = None;
         self._modal_subs.clear();
         self.page = page;
         cx.notify();
@@ -467,7 +479,10 @@ impl AppRoot {
                         match this.page {
                             Page::Dashboard => this.load_dashboard(cx, true),
                             Page::Inventory => {
-                                if this.inventory.modal.is_none() {
+                                if this.inventory.modal.is_none()
+                                    && this.inventory.pricing_confirm.is_none()
+                                    && !this.inventory.pricing_refreshing_impact
+                                {
                                     this.load_inventory(cx, true);
                                 }
                             }
@@ -486,6 +501,7 @@ impl AppRoot {
                             Page::Forms => {
                                 if this.forms.builder.is_none()
                                     && this.forms.pending_remove.is_none()
+                                    && this.forms.pending_supply_cost.is_none()
                                 {
                                     this.load_forms(cx, true);
                                 }

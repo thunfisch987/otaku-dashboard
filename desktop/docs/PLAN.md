@@ -8,7 +8,7 @@ Operator-only scope: no customer-facing public preorder page in the native app.
 
 ## Decisions
 
-- **Stack:** GPUI 0.3.0 + GPUI Kit 1.0.0 (`gpui-kit`), Rust 1.100+.
+- **Stack:** GPUI 0.3.0 + GPUI Kit 1.2.0 (`gpui-kit`), Rust 1.100+.
   - The earlier Rust web prototype (Axum + Askama) was removed from history and tags.
   - GPUI was chosen over the web surface because the user wanted a real native program.
   - Rust stable was updated from 1.99.1 to 1.100.1 because GPUI 0.3.0 requires it.
@@ -19,7 +19,7 @@ Operator-only scope: no customer-facing public preorder page in the native app.
   `theme::install`. Ledger cards/tickets, stat cards, empty states, banners, and modal
   overlays remain custom-drawn; Kit dialogs/selects/date pickers/tables are still
   follow-ups.
-  Rationale: GPUI Kit 1.0.0 pins GPUI 0.3.0 and replaces the riskiest hand-rolled
+  Rationale: GPUI Kit 1.2.0 pins GPUI 0.3.0 and replaces the riskiest hand-rolled
   controls while keeping the ledger look.
 - **Auth:** native app talks to Better Auth directly.
   - Dev operator: email/password env credentials → captured session cookie → Convex JWT.
@@ -34,6 +34,11 @@ Operator-only scope: no customer-facing public preorder page in the native app.
 - **Scope:** operator-only desktop app. Forms still copy public preorder links using a
   configurable web base URL (`PREORDER_PUBLIC_URL`), but the native app does not serve the
   customer-facing page. Convex functions/schema/env are not modified.
+- **Atomic mutation guards:** checkout sends a confirmed `expectedTotal` that Convex
+  validates before writing; product updates require `expectedUpdatedAt` (and
+  `expectedAmount` when stock changes); product and preorder-form creation use client
+  `createToken` idempotency keys with fingerprints so unchanged retries do not insert
+  duplicates.
 - **Build CPU limit:** `t3-rust-build-gate.service` pins every thread of
   `cargo`/`rustc`/build processes to ~50% of logical CPUs (configurable live in
   `~/.config/t3-rust-build-gate.json`) instead of pausing them while another T3
@@ -64,7 +69,7 @@ Operator-only scope: no customer-facing public preorder page in the native app.
 2. Update Rust toolchain to 1.100.1 — done.
 3. Core layer + native auth + all operator screens — written; `cargo check` passes.
 4. Switch UI foundation to GPUI Kit (inputs/buttons/shell) — migrated; compile check
-   passes with gpui-kit 1.0.0.
+   passes with gpui-kit 1.2.0.
 5. Build, launch, visually verify, functional smoke-test against the live dev deployment,
    fix findings — done on Linux/Wayland (dev login, saved-session restore, inventory
    create/edit/delete, shared pricing panel, POS cart/helper toggle/checkout, sales
@@ -72,9 +77,11 @@ Operator-only scope: no customer-facing public preorder page in the native app.
    Fixed: field layout in modals, POS helper-price text wrapping, sales header overflow
    at narrow widths, revert-modal text wrapping, modal height for the product form.
 6. Theming pass (optional follow-up), README/docs, cleanup old web files, tests/clippy,
-   commit — done (fmt, clippy -D warnings, 24 unit tests covering cart, config, auth
-   callbacks, session storage, formatting/CSV escaping, and theme tokens, live smoke
-   example; CSV file export and UI/page state are not unit-tested).
+   commit — done (fmt, clippy -D warnings, unit tests covering cart, config, auth
+   callbacks, session storage, CSV export, formatting/CSV escaping, POS/sales page
+   helpers, checkout request body, and theme tokens, plus the `sync-env.sh`
+   integration test and live smoke example; GPUI rendering and modal/network flows
+   are not unit-tested).
 7. Council review (Luna + Haiku) of the native app — done; fixes applied for loopback-only
    Google callback binding + random `state`, HTTPS for remote URLs, config Debug redaction,
    async sign-out + sign-out blocked mid-checkout, sales/forms stale-response races,
@@ -111,10 +118,8 @@ Operator-only scope: no customer-facing public preorder page in the native app.
   setup are verified working.
 - Auto-update and code signing (installers/AppImage/MSI are set up; see README). macOS
   and Ubuntu/deb packaging are out of scope.
-- Backend preconditions (expected totals, updatedAt) and form idempotency keys.
 - Checkout retry tokens are in-memory/in-session only; losing the process discards them.
 - Council follow-ups left for later: polling cost/caching (products/pricing-impact every
-  5 s), sales CSV repeats the sale total on each item row, startup retry after a network
-  failure restoring a saved session, and making revert idempotent after a timeout.
-- Unit-test follow-ups: CSV file export (`core/export.rs`) and UI/page state (GPUI app
-  and pages) currently have no unit tests.
+  5 s) and startup retry after a network failure restoring a saved session.
+- Unit-test gaps: GPUI rendering and modal/network-backed page flows have no unit tests;
+  pure page helpers, CSV export (`core/export.rs`), and `sync-env.sh` are covered.

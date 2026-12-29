@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +23,7 @@ use crate::core::session_store;
 use crate::core::{CoreError, CoreResult};
 
 const PRODUCT_PAGE_CAP: usize = 50;
+const PRODUCT_WALK_ATTEMPTS: usize = 3;
 const SALES_PAGE_CAP: usize = 50;
 const FORMS_PAGE_CAP: usize = 100;
 const SUBMISSIONS_PAGE_CAP: usize = 100;
@@ -43,6 +44,69 @@ struct Inner {
 #[derive(Clone)]
 pub struct ConvexClient {
     inner: Arc<Inner>,
+}
+
+/// Walks every product page once, keeping the first document for each `_id`.
+/// A duplicate means a concurrent rename/category edit shifted an index cursor
+/// between page requests.
+fn walk_products_once(
+    fetch_page: &mut impl FnMut(Option<&str>) -> CoreResult<Paginated<Product>>,
+) -> CoreResult<(Vec<Product>, HashSet<String>, usize, bool)> {
+    let mut products = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut cursor: Option<String> = None;
+    let mut pages = 0usize;
+    let mut duplicate = false;
+    let mut complete = false;
+    for _ in 0..PRODUCT_PAGE_CAP {
+        let page = fetch_page(cursor.as_deref())?;
+        pages += 1;
+        for product in page.page {
+            if seen.insert(product.id.clone()) {
+                products.push(product);
+            } else {
+                duplicate = true;
+            }
+        }
+        if page.is_done {
+            complete = true;
+            break;
+        }
+        match page.continue_cursor {
+            Some(next) if !next.is_empty() => cursor = Some(next),
+            _ => break,
+        }
+    }
+    if !complete {
+        return Err(CoreError::unconfirmed(
+            "Inventory loading stopped before every product page was read; refusing to use partial stock data.",
+        ));
+    }
+    Ok((products, seen, pages, duplicate))
+}
+
+/// Collects a complete, deduplicated product list. A single query response is
+/// one consistent Convex snapshot, but a walk over multiple pages can skip an
+/// item if its index key changes mid-walk (a skip produces no duplicate to
+/// detect), so a multi-page walk is accepted only when a following clean walk
+/// returns the same ID set.
+fn collect_products(
+    mut fetch_page: impl FnMut(Option<&str>) -> CoreResult<Paginated<Product>>,
+) -> CoreResult<Vec<Product>> {
+    let mut previous_ids: Option<HashSet<String>> = None;
+    for _ in 0..PRODUCT_WALK_ATTEMPTS {
+        let (products, ids, pages, duplicate) = walk_products_once(&mut fetch_page)?;
+        if pages <= 1 {
+            return Ok(products);
+        }
+        if !duplicate && previous_ids.as_ref() == Some(&ids) {
+            return Ok(products);
+        }
+        previous_ids = Some(ids);
+    }
+    Err(CoreError::unconfirmed(
+        "Products changed while loading; refusing to use an inconsistent stock list. Try again.",
+    ))
 }
 
 impl ConvexClient {
@@ -651,30 +715,12 @@ impl ConvexClient {
         } else {
             "products:list"
         };
-        let mut products: Vec<Product> = Vec::new();
-        let mut cursor: Option<String> = None;
-        let mut complete = false;
-        for _ in 0..PRODUCT_PAGE_CAP {
-            let page: Paginated<Product> = self.query(
+        collect_products(|cursor| {
+            self.query(
                 path,
                 json!({ "paginationOpts": { "numItems": 200, "cursor": cursor } }),
-            )?;
-            products.extend(page.page);
-            if page.is_done {
-                complete = true;
-                break;
-            }
-            match page.continue_cursor {
-                Some(next) if !next.is_empty() => cursor = Some(next),
-                _ => break,
-            }
-        }
-        if !complete {
-            return Err(CoreError::unconfirmed(
-                "Inventory loading stopped before every product page was read; refusing to use partial stock data.",
-            ));
-        }
-        Ok(products)
+            )
+        })
     }
 
     pub fn fetch_sales_for_range(&self, start: i64, end: i64) -> CoreResult<Vec<Sale>> {
@@ -1807,5 +1853,138 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response)?;
         Ok(response)
+    }
+
+    fn test_product(id: &str) -> Product {
+        Product {
+            id: id.to_string(),
+            productname: id.to_string(),
+            picture: None,
+            price: 1.0,
+            helper_price: None,
+            supply_cost: None,
+            category: "food".to_string(),
+            supplier: "Otaku".to_string(),
+            amount: 1,
+            updated_at: 0.0,
+        }
+    }
+
+    fn test_page(ids: &[&str], is_done: bool, continue_cursor: Option<&str>) -> Paginated<Product> {
+        Paginated {
+            page: ids.iter().map(|id| test_product(id)).collect(),
+            is_done,
+            continue_cursor: continue_cursor.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn product_walk_deduplicates_and_retries_a_shifted_cursor() {
+        use std::collections::VecDeque;
+
+        let mut pages = VecDeque::from([
+            test_page(&["p1", "p2"], false, Some("c1")),
+            test_page(&["p2", "p3"], true, None),
+            test_page(&["p1", "p2"], false, Some("c2")),
+            test_page(&["p3"], true, None),
+        ]);
+        let mut cursors = Vec::new();
+        let products = collect_products(|cursor| {
+            cursors.push(cursor.map(str::to_string));
+            pages
+                .pop_front()
+                .ok_or_else(|| CoreError::unconfirmed("unexpected page request"))
+        })
+        .expect("stable walk after retry");
+        let ids: Vec<&str> = products.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["p1", "p2", "p3"]);
+        assert_eq!(
+            cursors,
+            [None, Some("c1".to_string()), None, Some("c2".to_string())]
+        );
+    }
+
+    #[test]
+    fn product_walk_retries_when_a_skipped_id_changes_the_set() {
+        use std::collections::VecDeque;
+
+        let mut pages = VecDeque::from([
+            test_page(&["p1"], false, Some("c1")),
+            test_page(&["p3"], true, None),
+            test_page(&["p1", "p2"], false, Some("c2")),
+            test_page(&["p3"], true, None),
+            test_page(&["p1", "p2"], false, Some("c3")),
+            test_page(&["p3"], true, None),
+        ]);
+        let mut calls = 0;
+        let products = collect_products(|_| {
+            calls += 1;
+            pages
+                .pop_front()
+                .ok_or_else(|| CoreError::unconfirmed("unexpected page request"))
+        })
+        .expect("stable walk after skipped id");
+        let ids: Vec<&str> = products.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["p1", "p2", "p3"]);
+        assert_eq!(calls, 6);
+    }
+
+    #[test]
+    fn product_walk_single_page_is_a_snapshot_and_does_not_retry() {
+        use std::collections::VecDeque;
+
+        let mut pages = VecDeque::from([test_page(&["p1", "p2"], true, None)]);
+        let mut calls = 0;
+        let products = collect_products(|_| {
+            calls += 1;
+            pages
+                .pop_front()
+                .ok_or_else(|| CoreError::unconfirmed("unexpected page request"))
+        })
+        .expect("single page walk");
+        let ids: Vec<&str> = products.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["p1", "p2"]);
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn product_walk_refuses_an_unstable_dataset() {
+        use std::collections::VecDeque;
+
+        let mut pages = VecDeque::from([
+            test_page(&["p1"], false, Some("c1")),
+            test_page(&["p2"], true, None),
+            test_page(&["p1"], false, Some("c2")),
+            test_page(&["p3"], true, None),
+            test_page(&["p1"], false, Some("c3")),
+            test_page(&["p4"], true, None),
+        ]);
+        let mut calls = 0;
+        let error = collect_products(|_| {
+            calls += 1;
+            pages
+                .pop_front()
+                .ok_or_else(|| CoreError::unconfirmed("unexpected page request"))
+        })
+        .expect_err("unstable dataset must not be accepted");
+        assert!(!error.is_rejected());
+        assert!(!error.is_auth());
+        assert!(
+            error.message.contains("inconsistent stock list"),
+            "{}",
+            error.message
+        );
+        assert_eq!(calls, 6);
+    }
+
+    #[test]
+    fn product_walk_refuses_an_incomplete_pagination_walk() {
+        let error = collect_products(|_| Ok(test_page(&["p1"], false, None)))
+            .expect_err("incomplete walk must fail");
+        assert!(
+            error.message.contains("refusing to use partial stock data"),
+            "{}",
+            error.message
+        );
     }
 }

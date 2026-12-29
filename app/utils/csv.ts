@@ -1,4 +1,5 @@
 import type { ProductSchema } from '../components/Inventory/types';
+import { businessDateKey } from './businessTime';
 import { formatCurrency } from './currency';
 
 const CSV_FORMULA_PREFIX = /^[=+@\-\t\r]/;
@@ -21,10 +22,7 @@ export function csvFromRows(
 }
 
 export function formatDateInput(date: Date): string {
-	const year = date.getFullYear();
-	const month = String(date.getMonth() + 1).padStart(2, '0');
-	const day = String(date.getDate()).padStart(2, '0');
-	return `${year}-${month}-${day}`;
+	return businessDateKey(date);
 }
 
 export function downloadCsv(csv: string, filename: string) {
@@ -84,7 +82,7 @@ export function buildStockCsv(rows: readonly ProductSchema[]): string {
 }
 
 export function stockCsvFilename(date = new Date()): string {
-	return `stock-${formatDateInput(date)}.csv`;
+	return `stock-${businessDateKey(date)}.csv`;
 }
 
 export const SALES_CSV_HEADERS = [
@@ -230,7 +228,7 @@ export function preorderExportFileBase(
 		.replace(/^-+|-+$/g, '')
 		.slice(0, 40)
 		.replace(/-+$/g, '');
-	return `preorder-${name || 'form'}-${formatDateInput(date)}`;
+	return `preorder-${name || 'form'}-${businessDateKey(date)}`;
 }
 
 export function preorderCsvFilename(

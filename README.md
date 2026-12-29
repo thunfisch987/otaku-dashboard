@@ -320,6 +320,6 @@ dashboard](https://dash.better-auth.com):
 | `preorderSubmissions`           | one row per submitter, with items snapshot                        |
 | `preorderSubmissionItems`       | authoritative submission lines                                    |
 | `preorderFormStats`             | per-form counters                                                 |
-| `preorderFormSubmissionWindows` | rate/idempotency windows                                          |
+| `preorderFormSubmissionWindows` | per-network submission rate-limit windows                         |
 | `preorderFormTotals`            | cached form totals                                                |
 | `userAvatarCache`               | cached avatar bytes; Better Auth owns profile data                |

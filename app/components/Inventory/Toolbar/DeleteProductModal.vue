@@ -12,8 +12,10 @@
 			color="neutral"
 			variant="subtle"
 			:disabled="
+				!authReady ||
 				table?.tableApi?.getFilteredSelectedRowModel().rows.length < 1
 			"
+			:title="authReady ? undefined : authDisabledTitle"
 			:loading="isPendingMany"
 			class="min-h-11"
 		/>
@@ -29,7 +31,7 @@
 					label="Confirm"
 					color="primary"
 					:loading="isPendingMany"
-					:disabled="isPendingMany"
+					:disabled="isPendingMany || !authReady"
 					class="min-h-11"
 					@click="deleteSelected"
 				/>
@@ -54,6 +56,17 @@ import type { Id } from '~~/convex/_generated/dataModel';
 import type { ProductSchema } from '../types';
 import type { Table } from '@tanstack/vue-table';
 import { api } from '#convex/api';
+
+const { isLoading: convexAuthLoading, isAuthenticated: convexAuthenticated } =
+	useAppConvexAuth();
+const authReady = computed(
+	() => convexAuthenticated.value && !convexAuthLoading.value,
+);
+const authDisabledTitle = computed(() =>
+	convexAuthLoading.value
+		? 'Waiting for sign-in'
+		: 'Sign in to delete products',
+);
 
 const table = useState<{
 	tableApi: Table<ProductSchema>;
@@ -84,6 +97,7 @@ const {
 } = useConvexMutation(api.products.removeMany);
 
 async function deleteSelected() {
+	if (!authReady.value || isPendingMany.value) return;
 	try {
 		await mutateMany({
 			ids:
