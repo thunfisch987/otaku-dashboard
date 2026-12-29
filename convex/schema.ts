@@ -156,7 +156,8 @@ const applicationTables = {
 	// sliding-reset window counter per (form, network key). `clientId` is a
 	// server-derived hash of the trusted request IP from Convex request
 	// metadata, never a caller-supplied value, so callers cannot switch
-	// buckets. The operator removal mutation remains the recovery path.
+	// buckets. Operator removal intentionally leaves these windows unchanged;
+	// a blocked network waits for the 10-minute window to expire.
 	preorderFormSubmissionWindows: defineTable({
 		formId: v.id('preorderForms'),
 		clientId: v.string(),
