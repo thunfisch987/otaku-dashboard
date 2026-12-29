@@ -122,6 +122,15 @@ test('treats client-generated fatal and action connection errors as unconfirmed'
 	}
 });
 
+test('keeps action server errors outside the mutation/query rejection scope', () => {
+	const message = `[CONVEX A(checkout:run)] Server Error\nUncaught Error: Action failed\n${CONVEX_DETAILS.client}`;
+	expect(describeMutationOutcome(new Error(message))).toEqual({
+		kind: 'unconfirmed',
+		message,
+	});
+	expect(describeCheckoutError(new Error(message)).definitive).toBe(false);
+});
+
 test('treats a transport failure as unconfirmed', () => {
 	expect(describeMutationOutcome(new Error('WebSocket closed'))).toEqual({
 		kind: 'unconfirmed',

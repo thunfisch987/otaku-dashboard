@@ -92,11 +92,7 @@ function isConvexRejection(message: string): boolean {
 
 export function describeMutationOutcome(error: unknown): MutationOutcome {
 	const message = error instanceof Error ? error.message : String(error);
-	const hasRejectionMarker =
-		/Uncaught (?:Error|ConvexError):|ArgumentValidationError:/.test(
-			message,
-		);
-	if (!hasRejectionMarker && !isConvexRejection(message)) {
+	if (!isConvexRejection(message)) {
 		return { kind: 'unconfirmed', message };
 	}
 	const reason = rejectionReason(message);
