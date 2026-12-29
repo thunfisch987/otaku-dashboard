@@ -21,6 +21,7 @@ import type { ActionCtx, MutationCtx, QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
 import { createAuth } from './auth';
 import { getDevAuthEmail, getDevAuthPassword, isDevToolsEnabled } from './env';
+import { consolidateOnigiriPricing } from './onigiriPricing';
 
 const DEMO_PREFIX = '[demo] ';
 const DEMO_SALE_PREFIX = 'dev-seed-';
@@ -222,10 +223,7 @@ export const insertDemoData = internalMutation({
 		// Shared onigiri pricing wins over per-product prices at read time, so
 		// only create the row when it does not exist; never overwrite an
 		// operator's prices.
-		const onigiriPricing = await ctx.db
-			.query('productCategoryPricing')
-			.withIndex('by_category', (q) => q.eq('category', 'onigiri'))
-			.unique();
+		const onigiriPricing = await consolidateOnigiriPricing(ctx);
 		if (!onigiriPricing) {
 			await ctx.db.insert('productCategoryPricing', {
 				category: 'onigiri',

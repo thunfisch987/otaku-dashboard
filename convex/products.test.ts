@@ -43,7 +43,7 @@ async function seedProduct(
 
 async function seedPricing(
 	t: Test,
-	fields: { price?: number; helperPrice?: number } = {},
+	fields: { price?: number; helperPrice?: number; updatedAt?: number } = {},
 ): Promise<Id<'productCategoryPricing'>> {
 	return await t.run((ctx) =>
 		ctx.db.insert('productCategoryPricing', {
@@ -52,7 +52,7 @@ async function seedPricing(
 			...(fields.helperPrice === undefined
 				? {}
 				: { helperPrice: fields.helperPrice }),
-			updatedAt: 0,
+			updatedAt: fields.updatedAt ?? 0,
 		}),
 	);
 }
@@ -1004,6 +1004,127 @@ test('shared Onigiri pricing stays canonical and rejects a zero regular price', 
 	expect(
 		await t.run((ctx) => ctx.db.query('productCategoryPricing').collect()),
 	).toHaveLength(1);
+});
+
+test('duplicate shared Onigiri pricing rows do not break reads, forms, or checkout', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+	await seedPricing(t, { price: 3, helperPrice: 2.5 });
+	const newestId = await seedPricing(t, {
+		price: 9,
+		helperPrice: 8,
+		updatedAt: 10,
+	});
+	const onigiriId = await seedProduct(t, {
+		productname: 'Onigiri',
+		category: 'onigiri',
+		price: 99,
+		helperPrice: 88,
+	});
+
+	const pricing = await asOperator.query(api.products.getOnigiriPricing, {});
+	expect(pricing?._id).toBe(newestId);
+	expect(pricing).toMatchObject({ price: 9, helperPrice: 8 });
+
+	expect(
+		await asOperator.query(api.products.getById, { id: onigiriId }),
+	).toMatchObject({ price: 9, helperPrice: 8 });
+	const list = await asOperator.query(api.products.list, pageArgs);
+	expect(list.page[0]).toMatchObject({ price: 9, helperPrice: 8 });
+	expect(
+		await asOperator.query(api.products.byIds, { ids: [onigiriId] }),
+	).toMatchObject([{ price: 9, helperPrice: 8 }]);
+
+	const form = await asOperator.mutation(api.preorders.createForm, {
+		createToken: 'duplicate-pricing-form-token-0001',
+		name: 'Event',
+		eventDate: 1,
+		closeAt: null,
+		isActive: true,
+		includeFood: false,
+		includeSnacks: false,
+		items: [{ productId: onigiriId, section: 'onigiri' }],
+	});
+	const publicForm = await t.query(api.preorders.publicForm, {
+		slug: form.slug,
+		now: 0,
+	});
+	expect(publicForm?.items[0]).toMatchObject({
+		productId: onigiriId,
+		price: 9,
+	});
+
+	const sale = await asOperator.mutation(api.transactions.checkout, {
+		checkoutId: 'duplicate-pricing-checkout',
+		expectedTotal: 18,
+		items: [{ productId: onigiriId, quantity: 2 }],
+	});
+	expect(sale.total).toBe(18);
+	// Checkout reads the canonical row without repairing the table; pricing
+	// mutations own recovery.
+	const rows = await t.run((ctx) =>
+		ctx.db.query('productCategoryPricing').collect(),
+	);
+	expect(rows).toHaveLength(2);
+});
+
+test('Onigiri pricing mutations consolidate duplicate shared pricing rows', async () => {
+	const t = convexTest(schema, modules);
+	const asOperator = t.withIdentity(operator);
+	await seedPricing(t, { price: 3, helperPrice: 2.5 });
+	await seedPricing(t, { price: 9, helperPrice: 8, updatedAt: 10 });
+
+	const created = await asOperator.mutation(api.products.create, {
+		createToken: 'consolidate-create-token-0001',
+		productname: 'Onigiri One',
+		category: 'onigiri',
+		price: 5,
+		helperPrice: 8,
+		supplier: 'Otaku',
+		amount: 4,
+	});
+	expect(await t.run((ctx) => ctx.db.get(created.productId))).toMatchObject({
+		price: 9,
+		helperPrice: 8,
+	});
+	let rows = await t.run((ctx) =>
+		ctx.db.query('productCategoryPricing').collect(),
+	);
+	expect(rows).toHaveLength(1);
+	expect(rows[0]).toMatchObject({ price: 9, helperPrice: 8 });
+
+	await seedPricing(t, { price: 7, helperPrice: 6, updatedAt: 20 });
+	const snackId = await seedProduct(t, {
+		productname: 'Snack',
+		category: 'snacks',
+		price: 4,
+		helperPrice: 2,
+	});
+	await asOperator.mutation(api.products.update, {
+		id: snackId,
+		expectedUpdatedAt: 0,
+		category: 'onigiri',
+	});
+	rows = await t.run((ctx) =>
+		ctx.db.query('productCategoryPricing').collect(),
+	);
+	expect(rows).toHaveLength(1);
+	expect(rows[0]).toMatchObject({ price: 7, helperPrice: 6 });
+	expect(await t.run((ctx) => ctx.db.get(snackId))).toMatchObject({
+		price: 7,
+		helperPrice: 6,
+	});
+
+	await seedPricing(t, { price: 99, helperPrice: 88, updatedAt: 30 });
+	await asOperator.mutation(api.products.updateOnigiriPricing, {
+		price: 4.5,
+		helperPrice: 3,
+	});
+	rows = await t.run((ctx) =>
+		ctx.db.query('productCategoryPricing').collect(),
+	);
+	expect(rows).toHaveLength(1);
+	expect(rows[0]).toMatchObject({ price: 4.5, helperPrice: 3 });
 });
 
 test('create and update trim product names and reject blank ones', async () => {
