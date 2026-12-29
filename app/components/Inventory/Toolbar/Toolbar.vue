@@ -60,18 +60,40 @@ import CreateProductModal from './CreateProductModal.vue';
 import ColumnVisibilityDropdown from './ColumnVisibilityDropdown.vue';
 import type { SelectItem } from '@nuxt/ui';
 
+const props = withDefaults(
+	defineProps<{
+		countsReady?: boolean;
+		countsPartial?: boolean;
+	}>(),
+	{ countsReady: false, countsPartial: false },
+);
+
 const table = useState<{
 	tableApi: Table<ProductSchema>;
 	tableRef: Ref<HTMLTableElement | null>;
 } | null>('table');
+
+function countLabel(count: number) {
+	return `${count}${props.countsPartial ? '+' : ''}`;
+}
+
+function withCount(label: string, count: number) {
+	return props.countsReady ? `${label} (${countLabel(count)})` : label;
+}
 
 const facets = computed(() =>
 	table.value?.tableApi.getColumn('supplier')?.getFacetedUniqueValues(),
 );
 const supplierItems = computed<SelectItem[]>(() => [
 	{ label: 'All suppliers', value: 'Alle' },
-	{ label: `HDJ (${facets.value?.get('HDJ') ?? 0})`, value: 'HDJ' },
-	{ label: `Otaku (${facets.value?.get('Otaku') ?? 0})`, value: 'Otaku' },
+	{
+		label: withCount('HDJ', facets.value?.get('HDJ') ?? 0),
+		value: 'HDJ',
+	},
+	{
+		label: withCount('Otaku', facets.value?.get('Otaku') ?? 0),
+		value: 'Otaku',
+	},
 ]);
 const categoryFacets = computed(() =>
 	table.value?.tableApi.getColumn('category')?.getFacetedUniqueValues(),
@@ -79,7 +101,7 @@ const categoryFacets = computed(() =>
 const categoryItems = computed<SelectItem[]>(() => [
 	{ label: 'All categories', value: 'all' },
 	...productCategories.map(({ label, value }) => ({
-		label: `${label} (${categoryFacets.value?.get(value) ?? 0})`,
+		label: withCount(label, categoryFacets.value?.get(value) ?? 0),
 		value,
 	})),
 ]);

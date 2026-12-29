@@ -44,20 +44,6 @@ export const checkout = mutation({
 			);
 		}
 
-		const existingSale = await ctx.db
-			.query('sales')
-			.withIndex('by_checkoutId', (q) =>
-				q.eq('checkoutId', args.checkoutId),
-			)
-			.unique();
-		if (existingSale) {
-			return {
-				saleId: existingSale._id,
-				total: existingSale.total,
-				duplicate: true,
-			};
-		}
-
 		const quantities = new Map<Id<'products'>, number>();
 		for (const item of args.items) {
 			if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
@@ -70,8 +56,40 @@ export const checkout = mutation({
 				(quantities.get(item.productId) ?? 0) + item.quantity,
 			);
 		}
-
 		const isHelper = args.isHelper ?? false;
+
+		const existingSale = await ctx.db
+			.query('sales')
+			.withIndex('by_checkoutId', (q) =>
+				q.eq('checkoutId', args.checkoutId),
+			)
+			.unique();
+		if (existingSale) {
+			const recordedQuantities = new Map<Id<'products'>, number>();
+			for (const item of existingSale.itemsSnapshot) {
+				recordedQuantities.set(
+					item.productsId,
+					(recordedQuantities.get(item.productsId) ?? 0) +
+						item.quantity,
+				);
+			}
+			const sameItems =
+				quantities.size === recordedQuantities.size &&
+				[...quantities].every(
+					([productId, quantity]) =>
+						recordedQuantities.get(productId) === quantity,
+				);
+			if (!sameItems || isHelper !== existingSale.isHelper) {
+				throw new Error(
+					'This checkout attempt was already used with different items or helper status. Check the sales records before trying again.',
+				);
+			}
+			return {
+				saleId: existingSale._id,
+				total: existingSale.total,
+				duplicate: true,
+			};
+		}
 		const checkoutItems = [];
 		let totalCents = 0;
 		let onigiriPricingLoaded = false;

@@ -913,9 +913,11 @@ export const listSubmissions = query({
 
 /**
  * Operator-only removal of one submission (duplicate, correction request, or
- * rate-limit abuse recovery). Decrements the preparation totals and the
- * submission counter so the records stay reviewable and the per-form cap
- * frees up. This does not touch sales, stock, or the submission windows.
+ * operator cleanup). Decrements the preparation totals and the submission
+ * counter so the records stay reviewable and the per-form cap frees up. This
+ * does not touch sales, stock, or the per-network submission windows, so
+ * removing a submission does not restore a blocked network's rate-limit
+ * slots; those expire after about 10 minutes.
  *
  * Note: removing a submission frees its idempotency token — an unchanged
  * retry of the same order can recreate it. When the removal target is

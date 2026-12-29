@@ -83,6 +83,14 @@ function requireCreateToken(value: string): string {
 	return token;
 }
 
+function requireProductName(value: string): string {
+	const name = value.trim();
+	if (!name) {
+		throw new Error('Product name is required');
+	}
+	return name;
+}
+
 function productCreateFingerprint(args: {
 	productname: string;
 	picture?: string;
@@ -350,7 +358,11 @@ export const create = mutation({
 			throw new Error('Not authenticated!');
 		}
 		const createToken = requireCreateToken(args.createToken);
-		const createFingerprint = productCreateFingerprint(args);
+		const productname = requireProductName(args.productname);
+		const createFingerprint = productCreateFingerprint({
+			...args,
+			productname,
+		});
 
 		const existing = await ctx.db
 			.query('products')
@@ -432,6 +444,7 @@ export const create = mutation({
 		const {
 			createToken: _createToken,
 			helperPrice: _inputHelperPrice,
+			productname: _inputProductname,
 			...productFields
 		} = args;
 		if (category === 'onigiri' && !onigiriPricing) {
@@ -445,6 +458,7 @@ export const create = mutation({
 		}
 		const productId = await ctx.db.insert('products', {
 			...productFields,
+			productname,
 			createToken,
 			createFingerprint,
 			category,
@@ -496,6 +510,9 @@ export const update = mutation({
 			);
 		}
 
+		if (updates.productname !== undefined) {
+			updates.productname = requireProductName(updates.productname);
+		}
 		if (updates.price !== undefined && updates.price < 0) {
 			throw new Error('Price must be non-negative');
 		}
@@ -728,7 +745,12 @@ export const removeMany = mutation({
 				preorderUsageError(product.productname, preorderUsage, true),
 			);
 		}
-		await Promise.all(args.ids.map((id) => ctx.db.delete(id)));
+		const idsToDelete = [
+			...new Set(
+				products.flatMap((product) => (product ? [product._id] : [])),
+			),
+		];
+		await Promise.all(idsToDelete.map((id) => ctx.db.delete(id)));
 		return null;
 	},
 });

@@ -37,19 +37,20 @@ test('csvCell quotes values and neutralizes spreadsheet formulas', () => {
 	).toBe('"A","B"\r\n"1","a""b"\r\n"\'=x","2"');
 });
 
-test('CSV filenames use local date and safe form names', () => {
-	const date = new Date(2026, 0, 5);
-	expect(formatDateInput(date)).toBe('2026-01-05');
-	expect(stockCsvFilename(date)).toBe('stock-2026-01-05.csv');
+test('CSV filenames use the Europe/Berlin date and safe form names', () => {
+	// 22:30 UTC on July 1 is already July 2 in Europe/Berlin (CEST).
+	const date = new Date(Date.UTC(2026, 6, 1, 22, 30));
+	expect(formatDateInput(date)).toBe('2026-07-02');
+	expect(stockCsvFilename(date)).toBe('stock-2026-07-02.csv');
 	expect(salesCsvFilename('2026-12-27')).toBe('sales-2026-12-27.csv');
 	expect(preorderCsvFilename('Demo Matsuri!', 'totals', date)).toBe(
-		'preorder-demo-matsuri-2026-01-05-totals.csv',
+		'preorder-demo-matsuri-2026-07-02-totals.csv',
 	);
 	expect(preorderCsvFilename(undefined, 'orders', date)).toBe(
-		'preorder-form-2026-01-05-orders.csv',
+		'preorder-form-2026-07-02-orders.csv',
 	);
 	expect(preorderCsvFilename('***', 'orders', date)).toBe(
-		'preorder-form-2026-01-05-orders.csv',
+		'preorder-form-2026-07-02-orders.csv',
 	);
 });
 

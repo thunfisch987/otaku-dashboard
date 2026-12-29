@@ -29,10 +29,19 @@ def parse_value(raw):
         return ''
     if v[0] in "\"'":
         quote = v[0]
+        out = []
         i = 1
         while i < len(v):
             c = v[i]
             if quote == '"' and c == '\\' and i + 1 < len(v):
+                nxt = v[i + 1]
+                if nxt == 'n':
+                    out.append('\n')
+                elif nxt in "\\'\"$ ":
+                    out.append(nxt)
+                else:
+                    out.append('\\')
+                    out.append(nxt)
                 i += 2
                 continue
             if c == quote:
@@ -40,7 +49,8 @@ def parse_value(raw):
                 if rest and not rest.startswith('#'):
                     # Preserve the previous behaviour for malformed trailing text.
                     return v.strip()
-                return v[1:i]
+                return ''.join(out)
+            out.append(c)
             i += 1
         return v.strip()
     for i, c in enumerate(v):
@@ -67,11 +77,16 @@ quote_env() {
 import sys
 
 v = sys.argv[1]
-if "\n" in v or "\r" in v:
-    sys.exit("env value contains a newline; cannot write safely")
-special = " \t#\"'$`\\"
+if "\r" in v:
+    sys.exit("env value contains a carriage return; cannot write safely")
+special = " \t\n#\"'$`\\"
 if not v or any(c in special for c in v):
-    escaped = v.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$")
+    escaped = (
+        v.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("$", "\\$")
+        .replace("\n", "\\n")
+    )
     sys.stdout.write('"' + escaped + '"')
 else:
     sys.stdout.write(v)
