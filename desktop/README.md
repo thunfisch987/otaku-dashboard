@@ -171,6 +171,9 @@ Dev operator login works independently of Google and is the recommended local pa
 
 - All reads fetch complete datasets by walking pagination until `isDone`; if a walk hits
   its page cap without finishing, the page shows an error instead of partial totals.
+  Multi-page product walks deduplicate by `_id` and retry unless a clean follow-up walk
+  returns the same ID set, so concurrent renames or category edits that shift page
+  boundaries are detected and retried.
 - Active page data refreshes every 5 seconds while signed in (dashboard, inventory when no
   modal is open, POS when no confirmation is open, sales when no revert is open, forms
   when no builder/removal is open).
