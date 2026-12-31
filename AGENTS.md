@@ -37,6 +37,12 @@ environment variables, and the full dev-login walkthrough live in
 - The shared backend is not in use yet and holds no production data. Treat the
   schema as free to change: no backfills, migrations, or compatibility shims
   for legacy rows, and dev data may be reset or reseeded.
+- When stored data on the dev deployment conflicts with the current schema or
+  seed (for example, stale rows left over from an earlier schema), delete the
+  conflicting dev data rather than adding migrations or compatibility code. Old
+  data has broken Vercel deployments before, so keep dev data consistent with
+  the current schema by resetting or deleting outdated rows. Ask before deleting
+  data on any non-dev deployment.
 
 ## Native desktop app
 
