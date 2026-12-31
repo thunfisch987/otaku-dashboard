@@ -58,6 +58,8 @@ ln -s otaku-dashboard.png "$APPDIR/.DirIcon"
 install -Dm644 .env.example \
   "$APPDIR/usr/share/doc/otaku-dashboard/otaku-dashboard.env.example"
 install -Dm644 README.md "$APPDIR/usr/share/doc/otaku-dashboard/README.md"
+install -Dm644 "$DESKTOP_DIR/../LICENSE" \
+  "$APPDIR/usr/share/doc/otaku-dashboard/licenses/AGPL-3.0-or-later.txt"
 install -Dm644 assets/fonts/OFL-BricolageGrotesque.txt \
   "$APPDIR/usr/share/doc/otaku-dashboard/licenses/OFL-BricolageGrotesque.txt"
 install -Dm644 assets/fonts/OFL-DMMono.txt \

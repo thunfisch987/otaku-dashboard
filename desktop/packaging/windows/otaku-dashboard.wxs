@@ -2,7 +2,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Otaku Dashboard"
-           Manufacturer="Anitoria Trier"
+           Manufacturer="Oliver Sader"
            Version="$(var.Version)"
            UpgradeCode="807129EB-E02F-4231-AFFC-EBDB047A4FFE"
            Scope="perMachine"
@@ -83,12 +83,20 @@
             KeyPath="yes" />
     </Component>
 
+    <Component Id="AgplLicenseText" Directory="LicensesFolder" Guid="ADE75ED8-2F1A-428A-BEA3-03BBFB4CE1B0">
+      <File Id="AgplLicenseTextFile"
+            Source="$(var.AgplLicensePath)"
+            Name="AGPL-3.0-or-later.txt"
+            KeyPath="yes" />
+    </Component>
+
     <Feature Id="MainFeature" Title="Otaku Dashboard" Level="1">
       <ComponentRef Id="MainExecutable" />
       <ComponentRef Id="EnvExample" />
       <ComponentRef Id="Readme" />
       <ComponentRef Id="FontLicenses" />
       <ComponentRef Id="LicenseRtf" />
+      <ComponentRef Id="AgplLicenseText" />
     </Feature>
   </Package>
 </Wix>

@@ -323,3 +323,22 @@ dashboard](https://dash.better-auth.com):
 | `preorderFormSubmissionWindows` | per-network submission rate-limit windows                         |
 | `preorderFormTotals`            | cached form totals                                                |
 | `userAvatarCache`               | cached avatar bytes; Better Auth owns profile data                |
+
+## License
+
+Copyright (C) 2026 Oliver Sader.
+
+This project is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. The full license text is in [LICENSE](./LICENSE).
+
+The Anitoria Trier e.V. name and logo, including the logo and logo-derived icon
+images under `public/` and `desktop/assets/` (`public/img/logo.png`,
+`public/favicon.ico`, `public/apple-touch-icon-180x180.png`,
+`public/maskable-icon-512x512.png`, `public/pwa-192x192.png`,
+`public/pwa-512x512.png`, `public/pwa-64x64.png`, `desktop/assets/logo-192.png`,
+and `desktop/assets/icon.ico`), are excluded from the AGPL license and remain
+the property of Anitoria Trier e.V. The AGPL grants no rights to reuse them.
+Bundled fonts remain under the SIL Open Font License; their license texts are in
+`public/fonts/licenses/` and `desktop/assets/fonts/`.
