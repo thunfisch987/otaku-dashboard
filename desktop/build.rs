@@ -45,9 +45,10 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "CompanyName", "Anitoria Trier"
+      VALUE "CompanyName", "Oliver Sader"
       VALUE "FileDescription", "Otaku Dashboard"
       VALUE "FileVersion", "{version}"
+      VALUE "LegalCopyright", "Copyright (C) 2026 Oliver Sader"
       VALUE "InternalName", "otaku-dashboard"
       VALUE "OriginalFilename", "otaku-dashboard.exe"
       VALUE "ProductName", "Otaku Dashboard"

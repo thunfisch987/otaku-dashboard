@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
 description = "Native GPUI desktop app for Otaku Dashboard event operations, sharing the Convex backend"
-license = "MIT"
+license = "AGPL-3.0-or-later"
 build = "build.rs"
 
 [build-dependencies]

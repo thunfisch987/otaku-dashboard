@@ -252,10 +252,11 @@ From `desktop/`:
 ```
 
 The script runs `cargo build --release --locked`, stages the release binary with embedded
-fonts/logo, the icon and desktop entry, README, env example, and font licenses, then runs
-a pinned, checksum-verified `appimagetool` and AppImage type2 runtime (cached under
-`~/.cache/otaku-dashboard/tools/`). `SOURCE_DATE_EPOCH` defaults to the current git commit
-timestamp (or must be set explicitly when git metadata is unavailable); rebuilding with
+fonts/logo, the icon and desktop entry, README, env example, the AGPL license text, and
+font licenses, then runs a pinned, checksum-verified `appimagetool` and AppImage type2
+runtime (cached under `~/.cache/otaku-dashboard/tools/`). `SOURCE_DATE_EPOCH` defaults to
+the current git commit timestamp (or must be set explicitly when git metadata is
+unavailable); rebuilding with
 the same Arch package snapshot and toolchain produces identical bytes (the script prints
 the SHA-256). CI uses a dated Arch container image but runs `pacman -Syu`, so CI rebuilds
 over time can pick up newer Arch packages rather than preserving one package snapshot.
@@ -291,9 +292,10 @@ cd desktop
 
 The script runs `cargo build --release --locked`, embeds the app icon and version resource
 via `build.rs` (`assets/icon.ico`), and builds a per-machine MSI with a Start Menu shortcut,
-Add/Remove Programs entry, `Program Files\Otaku Dashboard` install folder, and
-`otaku-dashboard.env.example` + README, and `licenses` (MIT + bundled font OFL texts). The
-MSVC target statically links the C runtime so
+Add/Remove Programs entry, `Program Files\Otaku Dashboard` install folder,
+`otaku-dashboard.env.example` and README, and `licenses` (`LICENSE.rtf` and
+`AGPL-3.0-or-later.txt` for the AGPL, plus the bundled font OFL texts). The MSVC target
+statically links the C runtime so
 no VC++ redistributable is required. Build inputs are pinned (Rust 1.100.1, locked Cargo
 deps, WiX 5.0.2); MSI/CAB metadata includes build timestamps, so Windows artifacts are not
 claimed bit-for-bit reproducible. `-SkipBuild` reuses `target\release\otaku-dashboard.exe`;
@@ -364,6 +366,22 @@ until signing keys/hosting are available:
   packaging are not provided.
 - **Legal pages** are not included in the native app; any legal pages remain on the
   web surface (none are currently published).
+
+## License
+
+Copyright (C) 2026 Oliver Sader.
+
+Otaku Dashboard is free software licensed under the GNU Affero General Public License,
+version 3 or (at your option) any later version (`AGPL-3.0-or-later`). The full license text
+is in `LICENSE` at the repository root; both installers bundle it as
+`licenses/AGPL-3.0-or-later.txt`.
+
+The Anitoria Trier e.V. name and logo, including the logo and logo-derived icon images
+under `desktop/assets/` (`logo-192.png`, `icon.ico`) and `public/` at the repository root,
+are excluded from the AGPL license and remain the property of Anitoria Trier e.V. The AGPL
+grants no rights to reuse them. Bundled fonts remain under the SIL Open Font License; their
+license texts are in `desktop/assets/fonts/` in this repository and `licenses/OFL-*.txt`
+in the installers.
 
 ## Project layout
 

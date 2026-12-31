@@ -73,6 +73,11 @@ try {
     $Output = Join-Path $OutputDir "otaku-dashboard-$Version-x86_64.msi"
     $Wxs = Join-Path $DesktopDir 'packaging\windows\otaku-dashboard.wxs'
 
+    $RepoLicense = [System.IO.Path]::GetFullPath((Join-Path $DesktopDir '..\LICENSE'))
+    if (-not (Test-Path -LiteralPath $RepoLicense -PathType Leaf)) {
+        throw "AGPL license not found: $RepoLicense"
+    }
+
     $WixArgs = @(
         'build',
         '-arch', 'x64',
@@ -82,6 +87,7 @@ try {
         '-d', "EnvExamplePath=$(Join-Path $DesktopDir '.env.example')",
         '-d', "IconPath=$(Join-Path $DesktopDir 'assets\icon.ico')",
         '-d', "ReadmePath=$(Join-Path $DesktopDir 'README.md')",
+        '-d', "AgplLicensePath=$RepoLicense",
         '-d', "BricolageLicensePath=$(Join-Path $DesktopDir 'assets\fonts\OFL-BricolageGrotesque.txt')",
         '-d', "DmMonoLicensePath=$(Join-Path $DesktopDir 'assets\fonts\OFL-DMMono.txt')",
         '-d', "AntonLicensePath=$(Join-Path $DesktopDir 'assets\fonts\OFL-Anton.txt')",
