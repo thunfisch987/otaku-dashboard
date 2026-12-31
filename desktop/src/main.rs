@@ -58,7 +58,7 @@ fn config_error_body(message: &str, config_dir: &Path) -> String {
 
 fn config_error_hint(config_dir: &Path) -> String {
     format!(
-        "Place otaku-dashboard.env (see otaku-dashboard.env.example) in {} or set CONVEX_URL and CONVEX_SITE_URL, then start again.",
+        "Check otaku-dashboard.env (see otaku-dashboard.env.example) in {} and fix or remove the invalid setting; CONVEX_SITE_URL is derived from a .convex.cloud CONVEX_URL when unset, then start again.",
         config_dir.display()
     )
 }

@@ -55,7 +55,8 @@ Operator-only desktop app:
   This machine was updated to Rust 1.100.1.
 - Linux: GPUI native dependencies (X11/Wayland dev packages, graphics driver), as listed
   in the GPUI installation docs. Windows: MSVC C++ Build Tools + Windows SDK.
-- Access to the shared Convex deployment (the repo root `.env.local`).
+- For local dev against the shared dev deployment, access to the repo root
+  `.env.local`. Normal builds use the built-in production deployment.
 - A free loopback port for Google native sign-in (default `3000`).
 
 ## Quick start
@@ -63,14 +64,13 @@ Operator-only desktop app:
 ```sh
 # From desktop/ (or run ./desktop/scripts/sync-env.sh from the repo root).
 
-# 1. Build/overwrite the gitignored .env from the repo root .env.local (needs python3;
-#    secrets are hidden from output).
-./scripts/sync-env.sh
-#    or copy .env.example to .env, fill it in, and uncomment the dev-only login
-#    block only for local development.
-
-# 2. Run the native desktop app.
+# Run the native desktop app. It connects to the production backend by default.
 cargo run
+
+# Local development against the shared dev deployment: build the gitignored
+# .env from the repo root .env.local (needs python3; secrets are hidden from
+# output), then run cargo run.
+./scripts/sync-env.sh
 ```
 
 On the login screen, click **Continue as dev operator** when `ENABLE_DEV_TOOLS=true` and
@@ -83,14 +83,21 @@ the next start restores the session automatically.
 
 ### Environment
 
+All deployment variables are optional: without them the app uses the production
+deployment that backs the web app (`https://accomplished-horse-719.convex.cloud`,
+`https://accomplished-horse-719.convex.site`, site origin `https://www.lilbitgay.de`).
+Set them only to override the deployment (for example, local dev). When `CONVEX_URL`
+overrides the backend, `AUTH_ORIGIN` and `PREORDER_PUBLIC_URL` default to the old
+`http://localhost:3001` dev origin unless `SITE_URL` or the variables themselves are set.
+
 | Variable | Purpose |
 | --- | --- |
-| `CONVEX_URL` | Convex deployment URL (`https://….convex.cloud`). |
-| `CONVEX_SITE_URL` | Convex HTTP site URL (`https://….convex.site`) for Better Auth. |
-| `AUTH_ORIGIN` | Trusted Better Auth origin used for server-side auth calls; default `SITE_URL` / `http://localhost:3001`. |
-| `PREORDER_PUBLIC_URL` | Base URL used when copying a preorder form’s public link; default `SITE_URL` / `http://localhost:3001`. |
+| `CONVEX_URL` | Convex deployment URL (`https://….convex.cloud`); default `https://accomplished-horse-719.convex.cloud`. |
+| `CONVEX_SITE_URL` | Convex HTTP site URL (`https://….convex.site`) for Better Auth; default `https://accomplished-horse-719.convex.site` (derived from an explicit `.convex.cloud` `CONVEX_URL` when unset). |
+| `AUTH_ORIGIN` | Trusted Better Auth origin used for server-side auth calls; default `SITE_URL` / `https://www.lilbitgay.de` (or `http://localhost:3001` when `CONVEX_URL` is overridden). |
+| `PREORDER_PUBLIC_URL` | Base URL used when copying a preorder form’s public link; default `SITE_URL` / `https://www.lilbitgay.de` (or `http://localhost:3001` when `CONVEX_URL` is overridden). |
 | `NATIVE_AUTH_CALLBACK_URL` | Loopback HTTP URL the native Google flow listens on; default `http://localhost:3000/native/callback`. Host must be `localhost`, `127.0.0.1`, or `[::1]`. |
-| `ENABLE_DEV_TOOLS`, `DEV_AUTH_EMAIL`, `DEV_AUTH_PASSWORD` | Dev operator login. Never set these on a production machine; disabled when `AUTH_ORIGIN` is `lilbitgay.de` or a subdomain. |
+| `ENABLE_DEV_TOOLS`, `DEV_AUTH_EMAIL`, `DEV_AUTH_PASSWORD` | Dev operator login. Never set these on a production machine; disabled when `AUTH_ORIGIN` is `lilbitgay.de` or a subdomain, or when `CONVEX_URL`/`CONVEX_SITE_URL` point at the production deployment. |
 | `OTAKU_CONFIG_DIR` | Optional override for the session storage directory. |
 
 `.env` and `.env.local` are gitignored. Installed (release) builds also read
@@ -217,13 +224,15 @@ dispatch and `desktop-v*` tags; it waits for the checks job, uploads the AppImag
 as workflow artifacts, and tag pushes create or update a draft GitHub release with both
 artifacts.
 
-Installers never bundle `.env` or credentials. Release builds load env files from the
-per-user config directory, then the executable directory and up to two parent directories;
-debug builds also check the working directory and its parents first.
-Within a directory the accepted names are `.env`, `.env.local`, and `otaku-dashboard.env`;
-later values only fill variables that are still unset, and real environment variables win
-over file values. Copy the shipped `otaku-dashboard.env.example` (in the AppImage docs
-directory or `Program Files\Otaku Dashboard\` for the MSI) to:
+Installers never bundle `.env` or credentials. Installed builds use the built-in
+production deployment by default, so no env file is required. To override it, release
+builds load env files from the per-user config directory, then the executable directory
+and up to two parent directories; debug builds also check the working directory and its
+parents first. Within a directory the accepted names are `.env`, `.env.local`, and
+`otaku-dashboard.env`; later values only fill variables that are still unset, and real
+environment variables win over file values. To override, copy the shipped
+`otaku-dashboard.env.example` (in the AppImage docs directory or
+`Program Files\Otaku Dashboard\` for the MSI) to:
 
 - Linux: `~/.config/otaku-dashboard/otaku-dashboard.env` (`chmod 600`)
 - Windows: `%APPDATA%\otaku-dashboard\otaku-dashboard.env`
@@ -272,8 +281,8 @@ chmod +x otaku-dashboard-0.2.0-x86_64.AppImage
 
 Move it to `~/Applications` or integrate it with AppImageLauncher if you want a menu entry;
 without FUSE run it with `--appimage-extract-and-run`. It uses the host Arch system
-libraries (X11/Wayland, graphics driver) and reads configuration from
-`~/.config/otaku-dashboard/otaku-dashboard.env`.
+libraries (X11/Wayland, graphics driver), connects to the production backend by default,
+and reads overrides from `~/.config/otaku-dashboard/otaku-dashboard.env` when present.
 
 ### Windows: MSI (x86_64)
 
@@ -300,8 +309,9 @@ claimed bit-for-bit reproducible. `-SkipBuild` reuses `target\release\otaku-dash
 `OTAKU_BINARY` overrides the binary.
 
 Install by double-clicking the MSI (accept the UAC prompt), then launch **Otaku Dashboard**
-from the Start Menu. Create `%APPDATA%\otaku-dashboard\otaku-dashboard.env` as described
-above. Uninstall through Settings → Apps.
+from the Start Menu. It connects to the production backend by default; create
+`%APPDATA%\otaku-dashboard\otaku-dashboard.env` only to override the deployment as
+described above. Uninstall through Settings → Apps.
 
 ### Auto-update, code signing, and release follow-ups
 
@@ -337,9 +347,13 @@ until signing keys/hosting are available:
 ## Known limits / follow-ups
 
 - **Passkey sign-in** is not available natively (see above).
-- **Production Google** on a different machine/origin needs its loopback callback origin
-  and `AUTH_ORIGIN` to be trusted by the existing auth deployment; that backend config
-  change is intentionally out of scope.
+- **Production Google** needs the loopback callback origin (`http://localhost:3000` by
+  default) to be trusted by the production auth deployment; the deployment's allowed
+  hosts currently exclude loopback origins when the site is production, and that backend
+  config change is intentionally out of scope. The built-in production backend defaults
+  therefore only make the backend URLs work out of the box; Google sign-in may still be
+  rejected until the deployment trusts the callback origin, and dev operator login stays
+  disabled on production as intended.
 - **Theming / Kit adoption:** the app aligns GPUI Kit’s theme with the ledger palette and
   uses Kit for init, assets/theme, `open_window` (`Root` wrapper), text inputs, buttons,
   filter toggles, tags/badges, checkboxes, and notifications. Ledger cards/tickets,

@@ -5,6 +5,12 @@ use std::path::{Path, PathBuf};
 /// Env file names the app accepts, in precedence order within one directory.
 pub const ENV_FILE_NAMES: [&str; 3] = [".env", ".env.local", "otaku-dashboard.env"];
 
+/// Built-in production backend defaults, matching the deployed Nuxt web app.
+/// Env files and process environment still override them (for local dev).
+pub const DEFAULT_PROD_CONVEX_URL: &str = "https://accomplished-horse-719.convex.cloud";
+pub const DEFAULT_PROD_CONVEX_SITE_URL: &str = "https://accomplished-horse-719.convex.site";
+pub const DEFAULT_PROD_SITE_URL: &str = "https://www.lilbitgay.de";
+
 /// Resolved per-user config directory override or OS config dir, if available.
 pub fn env_config_dir() -> Option<PathBuf> {
     if let Some(dir) = env::var("OTAKU_CONFIG_DIR")
@@ -67,49 +73,80 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
-        let convex_url = required_url("CONVEX_URL")?;
-        let convex_site_url = required_url("CONVEX_SITE_URL")?;
+        Self::from_lookup(|key| env::var(key).ok(), default_config_dir())
+    }
 
-        let site_url = env::var("SITE_URL")
-            .ok()
-            .or_else(|| env::var("NUXT_PUBLIC_SITE_URL").ok())
-            .filter(|v| !v.trim().is_empty());
+    fn from_lookup(
+        get: impl Fn(&str) -> Option<String>,
+        config_dir: PathBuf,
+    ) -> Result<Self, String> {
+        let lookup = |key: &str| get(key).filter(|v| !v.trim().is_empty());
 
-        let auth_origin = match env::var("AUTH_ORIGIN")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-        {
+        let explicit_convex_url = match get("CONVEX_URL") {
+            Some(raw) if raw.trim().is_empty() => {
+                return Err("CONVEX_URL is empty".to_string());
+            }
+            Some(raw) => Some(raw),
+            None => None,
+        };
+        let convex_url = match &explicit_convex_url {
+            Some(value) => normalize_origin(value).map_err(|e| format!("CONVEX_URL: {e}"))?,
+            None => normalize_origin(DEFAULT_PROD_CONVEX_URL)
+                .map_err(|e| format!("DEFAULT_PROD_CONVEX_URL: {e}"))?,
+        };
+
+        let convex_site_url = match lookup("CONVEX_SITE_URL") {
+            Some(value) => {
+                if explicit_convex_url.is_none() {
+                    return Err("CONVEX_URL is required when CONVEX_SITE_URL is set".to_string());
+                }
+                normalize_origin(&value).map_err(|e| format!("CONVEX_SITE_URL: {e}"))?
+            }
+            None if explicit_convex_url.is_some() => derive_convex_site_url(&convex_url)
+                .ok_or_else(|| {
+                    "CONVEX_SITE_URL is not set (could not derive it from CONVEX_URL)".to_string()
+                })?,
+            None => normalize_origin(DEFAULT_PROD_CONVEX_SITE_URL)
+                .map_err(|e| format!("DEFAULT_PROD_CONVEX_SITE_URL: {e}"))?,
+        };
+
+        let site_url = lookup("SITE_URL").or_else(|| lookup("NUXT_PUBLIC_SITE_URL"));
+
+        // Only the built-in production backend pairs with the production web
+        // origin; a backend override keeps the old localhost dev default
+        // unless AUTH_ORIGIN / PREORDER_PUBLIC_URL / SITE_URL say otherwise.
+        let default_site_url = if is_production_convex_backend(&convex_url) {
+            DEFAULT_PROD_SITE_URL
+        } else {
+            "http://localhost:3001"
+        };
+        let default_site = || normalize_origin(default_site_url);
+
+        let auth_origin = match lookup("AUTH_ORIGIN") {
             Some(value) => normalize_origin(&value).map_err(|e| format!("AUTH_ORIGIN: {e}"))?,
             None => match &site_url {
                 Some(value) => normalize_origin(value).map_err(|e| format!("SITE_URL: {e}"))?,
-                None => "http://localhost:3001".to_string(),
+                None => default_site().map_err(|e| format!("SITE_URL: {e}"))?,
             },
         };
 
         let native_auth_callback_url = validate_callback_url(
-            env::var("NATIVE_AUTH_CALLBACK_URL")
-                .ok()
-                .filter(|v| !v.trim().is_empty())
+            lookup("NATIVE_AUTH_CALLBACK_URL")
                 .unwrap_or_else(|| "http://localhost:3000/native/callback".to_string())
                 .as_str(),
         )
         .map_err(|e| format!("NATIVE_AUTH_CALLBACK_URL: {e}"))?;
 
-        let preorder_public_url = match env::var("PREORDER_PUBLIC_URL")
-            .ok()
-            .or_else(|| env::var("PUBLIC_PREORDER_BASE_URL").ok())
-            .filter(|v| !v.trim().is_empty())
-        {
-            Some(value) => {
-                normalize_origin(&value).map_err(|e| format!("PREORDER_PUBLIC_URL: {e}"))?
-            }
-            None => match &site_url {
-                Some(value) => normalize_origin(value).map_err(|e| format!("SITE_URL: {e}"))?,
-                None => "http://localhost:3001".to_string(),
-            },
-        };
-
-        let config_dir = default_config_dir();
+        let preorder_public_url =
+            match lookup("PREORDER_PUBLIC_URL").or_else(|| lookup("PUBLIC_PREORDER_BASE_URL")) {
+                Some(value) => {
+                    normalize_origin(&value).map_err(|e| format!("PREORDER_PUBLIC_URL: {e}"))?
+                }
+                None => match &site_url {
+                    Some(value) => normalize_origin(value).map_err(|e| format!("SITE_URL: {e}"))?,
+                    None => default_site().map_err(|e| format!("SITE_URL: {e}"))?,
+                },
+            };
 
         Ok(Self {
             convex_url,
@@ -117,13 +154,11 @@ impl Config {
             auth_origin,
             native_auth_callback_url,
             preorder_public_url,
-            dev_tools_enabled: env::var("ENABLE_DEV_TOOLS")
+            dev_tools_enabled: lookup("ENABLE_DEV_TOOLS")
                 .map(|v| v.eq_ignore_ascii_case("true"))
                 .unwrap_or(false),
-            dev_auth_email: env::var("DEV_AUTH_EMAIL")
-                .ok()
-                .filter(|v| !v.trim().is_empty()),
-            dev_auth_password: env::var("DEV_AUTH_PASSWORD").ok().filter(|v| !v.is_empty()),
+            dev_auth_email: lookup("DEV_AUTH_EMAIL"),
+            dev_auth_password: get("DEV_AUTH_PASSWORD").filter(|v| !v.is_empty()),
             config_dir,
         })
     }
@@ -137,6 +172,8 @@ impl Config {
             && self.dev_auth_email.is_some()
             && self.dev_auth_password.is_some()
             && !is_production_host(&self.auth_origin)
+            && !is_production_convex_backend(&self.convex_url)
+            && !is_production_convex_backend(&self.convex_site_url)
     }
 
     pub fn dev_email(&self) -> Option<&str> {
@@ -186,9 +223,17 @@ impl fmt::Debug for Config {
     }
 }
 
-fn required_url(key: &str) -> Result<String, String> {
-    let raw = env::var(key).map_err(|_| format!("{key} is not set"))?;
-    normalize_origin(&raw).map_err(|e| format!("{key}: {e}"))
+/// Derives `https://<name>.convex.site` from `https://<name>.convex.cloud`.
+fn derive_convex_site_url(convex_url: &str) -> Option<String> {
+    let mut url = url::Url::parse(convex_url).ok()?;
+    let host = url.host_str()?;
+    let deployment = host.strip_suffix(".convex.cloud")?;
+    if deployment.is_empty() {
+        return None;
+    }
+    url.set_host(Some(&format!("{deployment}.convex.site")))
+        .ok()?;
+    Some(url.as_str().trim_end_matches('/').to_string())
 }
 
 fn is_loopback_host(host: &str) -> bool {
@@ -208,6 +253,25 @@ fn is_production_host(origin: &str) -> bool {
     };
     let host = host.to_ascii_lowercase();
     host == "lilbitgay.de" || host.ends_with(".lilbitgay.de")
+}
+
+/// True when the URL points at the built-in production Convex deployment
+/// (cloud API or HTTP site), so dev-only login never targets production data.
+fn is_production_convex_backend(url: &str) -> bool {
+    let host = url::Url::parse(url).ok().and_then(|u| {
+        u.host_str()
+            .map(|h| h.to_ascii_lowercase().trim_end_matches('.').to_string())
+    });
+    let production_host = |constant: &str| {
+        url::Url::parse(constant).ok().and_then(|u| {
+            u.host_str()
+                .map(|h| h.to_ascii_lowercase().trim_end_matches('.').to_string())
+        })
+    };
+    host.is_some_and(|host| {
+        Some(&host) == production_host(DEFAULT_PROD_CONVEX_URL).as_ref()
+            || Some(&host) == production_host(DEFAULT_PROD_CONVEX_SITE_URL).as_ref()
+    })
 }
 
 pub fn normalize_origin(raw: &str) -> Result<String, String> {
@@ -328,6 +392,121 @@ mod tests {
 
         let no_config_dirs = env_search_dirs(None, Some(&exe), false);
         assert_eq!(no_config_dirs, release_dirs[1..].to_vec());
+    }
+
+    fn lookup_config(vars: &[(&str, &str)]) -> Result<Config, String> {
+        let vars: Vec<(String, String)> = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        Config::from_lookup(
+            move |key| vars.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()),
+            PathBuf::from("/tmp/otaku-config"),
+        )
+    }
+
+    #[test]
+    fn defaults_to_production_backend_without_env() {
+        for vars in [&[][..], &[("AUTH_ORIGIN", "  ")][..]] {
+            let config = lookup_config(vars).expect("config");
+            assert_eq!(config.convex_url, DEFAULT_PROD_CONVEX_URL);
+            assert_eq!(config.convex_site_url, DEFAULT_PROD_CONVEX_SITE_URL);
+            assert_eq!(config.auth_origin, DEFAULT_PROD_SITE_URL);
+            assert_eq!(config.preorder_public_url, DEFAULT_PROD_SITE_URL);
+            assert_eq!(
+                config.native_auth_callback_url,
+                "http://localhost:3000/native/callback"
+            );
+            assert!(!config.dev_tools_enabled);
+            assert!(!config.dev_login_available());
+        }
+    }
+
+    #[test]
+    fn dev_login_stays_closed_on_production_backend() {
+        let prod_cases = [
+            (None, None),
+            (
+                Some("https://Accomplished-Horse-719.convex.cloud:443"),
+                Some("https://accomplished-horse-719.convex.site."),
+            ),
+            (Some(DEFAULT_PROD_CONVEX_URL), None),
+        ];
+        for (convex_url, convex_site_url) in prod_cases {
+            let mut vars = vec![
+                ("AUTH_ORIGIN", "http://localhost:3001"),
+                ("ENABLE_DEV_TOOLS", "true"),
+                ("DEV_AUTH_EMAIL", "dev@example.test"),
+                ("DEV_AUTH_PASSWORD", "super-secret-password"),
+            ];
+            if let Some(url) = convex_url {
+                vars.push(("CONVEX_URL", url));
+            }
+            if let Some(url) = convex_site_url {
+                vars.push(("CONVEX_SITE_URL", url));
+            }
+            let config = lookup_config(&vars).expect("config");
+            assert!(!config.dev_login_available(), "{vars:?}");
+        }
+    }
+
+    #[test]
+    fn empty_convex_url_is_rejected() {
+        assert!(lookup_config(&[("CONVEX_URL", "")]).is_err());
+        assert!(lookup_config(&[("CONVEX_URL", "  ")]).is_err());
+    }
+
+    #[test]
+    fn env_overrides_production_defaults_for_dev() {
+        let config = lookup_config(&[
+            ("CONVEX_URL", "https://amiable-emu-392.convex.cloud/"),
+            ("CONVEX_SITE_URL", "https://amiable-emu-392.convex.site"),
+            ("AUTH_ORIGIN", "http://localhost:3001/"),
+            ("PREORDER_PUBLIC_URL", "http://localhost:3001"),
+        ])
+        .expect("config");
+        assert_eq!(config.convex_url, "https://amiable-emu-392.convex.cloud");
+        assert_eq!(
+            config.convex_site_url,
+            "https://amiable-emu-392.convex.site"
+        );
+        assert_eq!(config.auth_origin, "http://localhost:3001");
+        assert_eq!(config.preorder_public_url, "http://localhost:3001");
+    }
+
+    #[test]
+    fn backend_override_keeps_localhost_site_defaults() {
+        let config = lookup_config(&[("CONVEX_URL", "https://amiable-emu-392.convex.cloud")])
+            .expect("config");
+        assert_eq!(
+            config.convex_site_url,
+            "https://amiable-emu-392.convex.site"
+        );
+        assert_eq!(config.auth_origin, "http://localhost:3001");
+        assert_eq!(config.preorder_public_url, "http://localhost:3001");
+    }
+
+    #[test]
+    fn derives_site_url_from_explicit_convex_url() {
+        let config = lookup_config(&[("CONVEX_URL", DEFAULT_PROD_CONVEX_URL)]).expect("config");
+        assert_eq!(config.convex_site_url, DEFAULT_PROD_CONVEX_SITE_URL);
+        assert_eq!(config.auth_origin, DEFAULT_PROD_SITE_URL);
+        assert_eq!(
+            derive_convex_site_url("https://example.convex.cloud/").as_deref(),
+            Some("https://example.convex.site")
+        );
+        assert_eq!(derive_convex_site_url("https://example.test"), None);
+        assert_eq!(derive_convex_site_url("https://.convex.cloud"), None);
+        assert!(lookup_config(&[("CONVEX_URL", "https://example.test")]).is_err());
+        assert!(lookup_config(&[("CONVEX_SITE_URL", "https://example.convex.site")]).is_err());
+    }
+
+    #[test]
+    fn site_url_env_sets_auth_and_preorder_origins() {
+        let config = lookup_config(&[("NUXT_PUBLIC_SITE_URL", "https://preview.example.test/")])
+            .expect("config");
+        assert_eq!(config.auth_origin, "https://preview.example.test");
+        assert_eq!(config.preorder_public_url, "https://preview.example.test");
     }
 
     #[test]
