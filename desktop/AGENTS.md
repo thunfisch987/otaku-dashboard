@@ -52,11 +52,12 @@ walkthrough live in [desktop/README.md](./README.md) and
 - The shared backend is not in use yet and holds no production data. Do not add
   backfills, migrations, or compatibility shims for legacy rows; dev data may be
   reset or reseeded from the repository root with `bun run seed:dev` or
-  `bun run seed:dev:reset` (see root README). When stored data conflicts with
-  the current schema or seed (for example, stale rows from an earlier schema),
-  delete the conflicting data rather than adding migrations or compatibility
-  code; old data has broken Vercel deployments before, so keep data consistent
-  with the current schema.
+  `bun run seed:dev:reset` (see root README). When stored data on the dev
+  deployment conflicts with the current schema or seed (for example, stale rows
+  from an earlier schema), delete the conflicting dev data rather than adding
+  migrations or compatibility code; old data has broken Vercel deployments
+  before, so keep dev data consistent with the current schema. Ask before
+  deleting data on any non-dev deployment.
 - Backend schema, Convex functions, and deployment environment live at the
   repository root and are shared with the Nuxt app. This app talks to them
   through the Convex HTTP API and Better Auth; for desktop-scoped tasks, do not
