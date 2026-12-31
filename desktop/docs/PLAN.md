@@ -49,9 +49,10 @@ Operator-only scope: no customer-facing public preorder page in the native app.
 - **Packaging:** Linux AppImage targeting Arch x86_64 (staged AppDir, embedded fonts/logo,
   pinned checksum-verified appimagetool, `SOURCE_DATE_EPOCH` from git) and Windows x86_64
   MSI via WiX v5 + GitHub Actions Windows runner (static MSVC CRT, Start Menu shortcut,
-  env example + README installed). Installers never ship `.env`; release builds load
-  `otaku-dashboard.env` from the per-user config directory or portable next-to-exe paths
-  (debug builds also read the working directory). No Ubuntu/deb or macOS packaging;
+  env example + README installed). Installers never ship `.env`; the app defaults to the
+  production deployment and release builds load `otaku-dashboard.env` overrides from the
+  per-user config directory or portable next-to-exe paths (debug builds also read the
+  working directory). No Ubuntu/deb or macOS packaging;
   auto-update and code signing are follow-ups.
 
 ## Modules
