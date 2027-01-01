@@ -95,6 +95,16 @@ export default defineNuxtConfig({
 	},
 	pwa: {
 		useCredentials: true,
+		// No prompt UI handles waiting updates; activate a new worker immediately
+		// so an outdated worker cannot keep intercepting auth callbacks.
+		registerType: 'autoUpdate',
+		generateSW: {
+			// Without this, the navigation fallback serves the cached app shell for
+			// every top-level navigation, swallowing server-handled routes such as
+			// the OAuth callback (`/api/auth/callback/google`) so sign-in never
+			// completes while a service worker controls the page.
+			navigateFallbackDenylist: [/^\/api(?:\/|$)/],
+		},
 		manifest: {
 			id: '/',
 			name: 'Otaku Dashboard',
