@@ -373,44 +373,33 @@
 					v-for="form in forms"
 					:key="form._id"
 				>
-					<div class="flex items-start justify-between gap-3">
-						<div>
-							<h3 class="text-lg font-semibold">
-								{{ form.name }}
-							</h3>
-							<UBadge
-								:color="
-									formStatus(form) === 'Open'
-										? 'success'
-										: formStatus(form) === 'Closed'
-											? 'warning'
-											: 'neutral'
-								"
-								variant="subtle"
-								class="mt-1"
-							>
-								{{ formStatus(form) }}
-							</UBadge>
-							<p class="text-sm text-muted">
-								Event: {{ formatDate(form.eventDate) }}
-							</p>
-							<p class="text-sm text-muted">
-								{{
-									form.closeAt === null
-										? 'No closing time'
-										: 'Closes ' +
-											formatDateTime(form.closeAt)
-								}}
-							</p>
-						</div>
-						<UCheckbox
-							:model-value="form.isActive"
-							:disabled="pendingActivationId === form._id"
-							:label="form.isActive ? 'Enabled' : 'Disabled'"
-							@update:model-value="
-								toggleForm(form._id, $event === true)
+					<div>
+						<h3 class="text-lg font-semibold">
+							{{ form.name }}
+						</h3>
+						<UBadge
+							:color="
+								formStatus(form) === 'Open'
+									? 'success'
+									: formStatus(form) === 'Closed'
+										? 'warning'
+										: 'neutral'
 							"
-						/>
+							variant="subtle"
+							class="mt-1"
+						>
+							{{ formStatus(form) }}
+						</UBadge>
+						<p class="text-sm text-muted">
+							Event: {{ formatDate(form.eventDate) }}
+						</p>
+						<p class="text-sm text-muted">
+							{{
+								form.closeAt === null
+									? 'No closing time'
+									: 'Closes ' + formatDateTime(form.closeAt)
+							}}
+						</p>
 					</div>
 					<div class="mt-3 flex flex-wrap gap-2">
 						<UBadge
@@ -446,6 +435,36 @@
 							icon="i-lucide-clipboard-list"
 							@click="selectForm(form._id)"
 							>View preparation</UButton
+						>
+						<UButton
+							v-if="form.isActive"
+							class="min-h-11"
+							color="neutral"
+							variant="outline"
+							icon="i-lucide-circle-pause"
+							:loading="pendingActivationId === form._id"
+							:disabled="
+								pendingActivationId !== null &&
+								pendingActivationId !== form._id
+							"
+							:aria-label="`Disable ${form.name}`"
+							@click="toggleForm(form._id, false)"
+							>Disable form</UButton
+						>
+						<UButton
+							v-else
+							class="min-h-11"
+							color="primary"
+							variant="soft"
+							icon="i-lucide-circle-play"
+							:loading="pendingActivationId === form._id"
+							:disabled="
+								pendingActivationId !== null &&
+								pendingActivationId !== form._id
+							"
+							:aria-label="`Enable ${form.name}`"
+							@click="toggleForm(form._id, true)"
+							>Enable form</UButton
 						>
 					</div>
 				</UCard>
