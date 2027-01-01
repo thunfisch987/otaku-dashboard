@@ -439,9 +439,9 @@
 						<UButton
 							v-if="form.isActive"
 							class="min-h-11"
-							color="neutral"
+							color="error"
 							variant="outline"
-							icon="i-lucide-circle-pause"
+							icon="i-lucide-power-off"
 							:loading="pendingActivationId === form._id"
 							:disabled="
 								pendingActivationId !== null &&
@@ -454,9 +454,9 @@
 						<UButton
 							v-else
 							class="min-h-11"
-							color="primary"
+							color="success"
 							variant="soft"
-							icon="i-lucide-circle-play"
+							icon="i-lucide-power"
 							:loading="pendingActivationId === form._id"
 							:disabled="
 								pendingActivationId !== null &&
