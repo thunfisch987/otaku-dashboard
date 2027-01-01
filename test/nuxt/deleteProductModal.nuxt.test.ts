@@ -99,6 +99,7 @@ const UModal = defineComponent({
 		title: { type: String, default: '' },
 		description: { type: String, default: '' },
 		dismissible: { type: Boolean, default: true },
+		close: { type: Boolean, default: true },
 		ui: { type: Object, default: undefined },
 	},
 	emits: ['update:open'],
@@ -115,6 +116,18 @@ const UModal = defineComponent({
 				),
 				props.open
 					? h('div', { 'data-testid': 'modal' }, [
+							props.close
+								? h(
+										'button',
+										{
+											type: 'button',
+											'data-testid': 'modal-close',
+											onClick: () =>
+												emit('update:open', false),
+										},
+										'Close',
+									)
+								: null,
 							h(
 								'div',
 								{ 'data-testid': 'modal-body' },
@@ -216,4 +229,17 @@ test('delete failure stays in the modal body and clears when the modal is reopen
 	await flush();
 	expect(root.querySelector('[data-testid="modal"]')).not.toBeNull();
 	expect(root.querySelector('[data-testid="alert"]')).toBeNull();
+});
+
+test('pending delete hides the modal close button and disables Cancel', async () => {
+	const root = mount();
+	root.querySelector<HTMLElement>('[data-testid="modal-trigger"]')?.click();
+	await flush();
+	expect(root.querySelector('[data-testid="modal-close"]')).not.toBeNull();
+
+	mutationPending.value = true;
+	await flush();
+	expect(root.querySelector('[data-testid="modal"]')).not.toBeNull();
+	expect(root.querySelector('[data-testid="modal-close"]')).toBeNull();
+	expect(buttonByText(root, 'Cancel')?.hasAttribute('disabled')).toBe(true);
 });

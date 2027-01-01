@@ -4,6 +4,7 @@
 		title="Delete selected products"
 		:description="deleteDescription"
 		:dismissible="!isPendingMany"
+		:close="!isPendingMany"
 		:ui="{ footer: 'justify-end' }"
 	>
 		<UButton

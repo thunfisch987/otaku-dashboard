@@ -447,7 +447,7 @@
 								pendingActivationId !== null &&
 								pendingActivationId !== form._id
 							"
-							:aria-label="`Disable ${form.name}`"
+							:aria-label="`Disable form: ${form.name}`"
 							@click="toggleForm(form._id, false)"
 							>Disable form</UButton
 						>
@@ -462,7 +462,7 @@
 								pendingActivationId !== null &&
 								pendingActivationId !== form._id
 							"
-							:aria-label="`Enable ${form.name}`"
+							:aria-label="`Enable form: ${form.name}`"
 							@click="toggleForm(form._id, true)"
 							>Enable form</UButton
 						>
