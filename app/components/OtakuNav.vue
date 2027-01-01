@@ -133,14 +133,14 @@ const items = computed<MaguroNavLink[]>(() => [
 		active: route.path === '/dash/dashboard',
 	},
 	{
-		label: 'Preorder forms',
-		to: '/dash/forms',
-		active: route.path === '/dash/forms',
-	},
-	{
 		label: 'Inventory',
 		to: '/dash/inventory',
 		active: route.path === '/dash/inventory',
+	},
+	{
+		label: 'Preorder forms',
+		to: '/dash/forms',
+		active: route.path === '/dash/forms',
 	},
 	{
 		label: 'Point of Sale',
