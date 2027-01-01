@@ -132,8 +132,9 @@ name them:
   (review mode), full-send implement→review→fix (ship mode), or single
   named-model reviews (single mode). Former names `council-plan`,
   `council-review`, `council-ship`, and `second-opinion` map to those modes.
-- `ship-change`: commit, push, open a PR, babysit, merge, rebase, or clean up
-  branches/worktrees; read-only git-state requests are report-only.
+- `ship-change`: commit, push, open a PR, babysit, merge only when explicitly
+  asked, rebase, or clean up branches/worktrees; read-only git-state requests
+  are report-only.
 - `ui-options`: compare layout or interaction alternatives on web or native
   desktop surfaces, including requests like "plan ways to display…", variant
   branches, and screenshot comparisons.
