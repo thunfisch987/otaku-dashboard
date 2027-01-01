@@ -93,10 +93,11 @@ These rules apply to the Nuxt web surfaces; native desktop UI rules live in
   must not trap focus.
 - When visual polish conflicts with accurate stock or money records, prioritize
   accuracy and call out the tradeoff.
-- Before reporting frontend work as done, state which relevant surfaces and
-  viewports you checked. When screenshots or visual verification are requested,
-  include before/after screenshots for UI changes; otherwise state what was not
-  verified.
+- Before reporting frontend work as done, use the T3 Code preview tools to
+  visually verify the affected surfaces and viewports yourself; do not ask
+  permission first, and keep the preview tab in the background rather than
+  using it to show the edit. State which relevant surfaces and viewports you
+  checked and include a screenshot of the verified UI in chat.
 
 ## Tooling
 
