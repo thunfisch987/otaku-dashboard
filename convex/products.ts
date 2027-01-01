@@ -4,7 +4,7 @@ import {
 	paginationOptsValidator,
 	paginationResultValidator,
 } from 'convex/server';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import schema, { productCategoryValidator } from './schema';
 import {
@@ -755,25 +755,25 @@ export const remove = mutation({
 	handler: async (ctx, args) => {
 		const userId = await ctx.auth.getUserIdentity();
 		if (!userId) {
-			throw new Error('Not authenticated!');
+			throw new ConvexError('Not authenticated!');
 		}
 
 		const product = await ctx.db.get(args.id);
 		if (!product) {
-			throw new Error('Product no longer exists');
+			throw new ConvexError('Product no longer exists');
 		}
 		const saleItem = await ctx.db
 			.query('saleItems')
 			.withIndex('by_productsId', (q) => q.eq('productsId', args.id))
 			.first();
 		if (saleItem) {
-			throw new Error(
+			throw new ConvexError(
 				`${product.productname} has sale history and cannot be deleted. Keep it in inventory so related sales can be reverted.`,
 			);
 		}
 		const preorderUsage = await findPreorderFormsUsingProduct(ctx, args.id);
 		if (preorderUsage.used) {
-			throw new Error(
+			throw new ConvexError(
 				preorderUsageError(product.productname, preorderUsage, false),
 			);
 		}
@@ -788,7 +788,7 @@ export const removeMany = mutation({
 	handler: async (ctx, args) => {
 		const userId = await ctx.auth.getUserIdentity();
 		if (!userId) {
-			throw new Error('Not authenticated!');
+			throw new ConvexError('Not authenticated!');
 		}
 		const products = await Promise.all(
 			args.ids.map((id) => ctx.db.get(id)),
@@ -808,7 +808,7 @@ export const removeMany = mutation({
 		for (const [index, saleItem] of saleItems.entries()) {
 			const product = products[index];
 			if (!product || !saleItem) continue;
-			throw new Error(
+			throw new ConvexError(
 				`${product.productname} has sale history and cannot be deleted. No selected products were deleted. Keep it in inventory so related sales can be reverted.`,
 			);
 		}
@@ -819,7 +819,7 @@ export const removeMany = mutation({
 				product._id,
 			);
 			if (!preorderUsage.used) continue;
-			throw new Error(
+			throw new ConvexError(
 				preorderUsageError(product.productname, preorderUsage, true),
 			);
 		}

@@ -98,6 +98,32 @@ test('extracts an Uncaught ConvexError reason and query rejections', () => {
 	});
 });
 
+test('reads user-facing reason from ConvexError data when message is redacted', () => {
+	const redacted = Object.assign(
+		new Error(
+			`${CONVEX_DETAILS.prefix} ${CONVEX_DETAILS.request} Server Error\n${CONVEX_DETAILS.client}`,
+		),
+		{
+			data: 'Onigiri is used on preorder forms (Spring Event) and cannot be deleted.',
+		},
+	);
+	expect(describeMutationOutcome(redacted)).toEqual({
+		kind: 'rejected',
+		message:
+			'Onigiri is used on preorder forms (Spring Event) and cannot be deleted.',
+	});
+	expect(
+		describeMutationFailure(
+			redacted,
+			'Connection failed before confirmation.',
+		),
+	).toEqual({
+		message:
+			'Onigiri is used on preorder forms (Spring Event) and cannot be deleted.',
+		unconfirmed: false,
+	});
+});
+
 test('drops path-like fallback lines instead of leaking file paths', () => {
 	const error = new Error(
 		`${CONVEX_DETAILS.prefix} Server Error\nFailed at /home/app/convex/x.ts:12\n${CONVEX_DETAILS.client}`,
