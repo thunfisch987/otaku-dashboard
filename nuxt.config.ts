@@ -99,11 +99,16 @@ export default defineNuxtConfig({
 		// so an outdated worker cannot keep intercepting auth callbacks.
 		registerType: 'autoUpdate',
 		generateSW: {
-			// Without this, the navigation fallback serves the cached app shell for
-			// every top-level navigation, swallowing server-handled routes such as
-			// the OAuth callback (`/api/auth/callback/google`) so sign-in never
-			// completes while a service worker controls the page.
-			navigateFallbackDenylist: [/^\/api(?:\/|$)/],
+			// Without this, the navigation fallback serves the cached operator
+			// app shell for every top-level navigation. Keep server-handled and
+			// public routes out of the fallback so the OAuth callback
+			// (`/api/auth/callback/google`) completes sign-in and `/preorder/...`
+			// links load their own public page instead of the cached shell.
+			navigateFallbackDenylist: [
+				/^\/api(?:\/|$)/,
+				/^\/auth(?:\/|$)/,
+				/^\/preorder(?:\/|$)/,
+			],
 		},
 		manifest: {
 			id: '/',
