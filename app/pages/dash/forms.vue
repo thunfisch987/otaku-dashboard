@@ -232,7 +232,7 @@
 				>
 					<button
 						type="button"
-						class="flex w-full items-start justify-between gap-4 p-4 text-left sm:px-6"
+						class="flex w-full items-center justify-between gap-4 p-4 text-left sm:px-6"
 						:disabled="Boolean(formSaveUnconfirmed)"
 					>
 						<span class="min-w-0">
@@ -252,7 +252,7 @@
 						</span>
 						<UIcon
 							name="i-lucide-chevron-down"
-							class="mt-1 size-5 shrink-0 text-muted transition-transform duration-200"
+							class="size-5 shrink-0 text-muted transition-transform duration-200"
 							:class="{ 'rotate-180': createProductOpen }"
 						/>
 					</button>
