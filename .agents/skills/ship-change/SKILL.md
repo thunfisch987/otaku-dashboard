@@ -1,6 +1,6 @@
 ---
 name: ship-change
-description: Deliver a finished change as a merged pull request — branch/worktree setup, checks, commit, local council review, push, PR, checks follow-up, squash merge, and branch/worktree cleanup. Use when the user says "$ship-change", "commit", "push", "push and babysit", "babysit the PR/pr", "open a PR", "create a PR and babysit", "review push and merge if mergeable", "merge"/"merge it", "squash & merge your PR", "rebase", or asks to clean up/remove stale branches or worktrees. Read-only status requests — "give me the git state", "what's still needed", "is this branch merged", "list stale branches" — report and stop, never delete. Follows the current project AGENTS.md and README.md.
+description: Deliver a finished change as a pull request — branch/worktree setup, checks, commit, local council review, push, PR, checks follow-up, and branch/worktree cleanup; squash merge only when the user explicitly asks to merge. Use when the user says "$ship-change", "commit", "push", "push and babysit", "babysit the PR/pr", "open a PR", "create a PR and babysit", "review push and merge if mergeable", "merge"/"merge it", "squash & merge your PR", "rebase", or asks to clean up/remove stale branches or worktrees. "$ship-change", "open a PR", "push", "babysit", and green checks do not authorize merging. Read-only status requests — "give me the git state", "what's still needed", "is this branch merged", "list stale branches" — report and stop, never delete. Follows the current project AGENTS.md and README.md.
 ---
 
 # Ship change
@@ -111,7 +111,10 @@ PR body:
 
 When asked to babysit or merge, arm `watch_pull_request` and wait for its wake
 instead of polling. Read failing checks with `ci_logs` and re-run them with
-`ci_rerun` when available; otherwise use `gh`.
+`ci_rerun` when available; otherwise use `gh`. Babysitting covers checks only:
+when checks are green, report the PR URL and status and stop, unless the user's
+request explicitly asked for a merge (then continue with §7). Do not merge
+unless the user's request explicitly asked for a merge.
 
 ### Rebasing
 
@@ -133,9 +136,13 @@ thread, reply in that thread with `pull_request_respond` when available.
 
 ## 7. Merge and cleanup
 
-Merge only when asked, using squash (`pull_request_merge` when available, else
-`gh pr merge <number> --squash`). After merge, delete the remote branch
-(`git push origin --delete <branch>`) unless GitHub already removed it.
+Merge only when the user's request explicitly asks for a merge (e.g. "merge",
+"merge it", "merge if mergeable", "squash & merge"); a plain "$ship-change",
+"open a PR", "push", or "babysit" request stops after reporting green checks
+and does not authorize merging. Use squash (`pull_request_merge` when
+available, else `gh pr merge <number> --squash`). After merge, delete the
+remote branch (`git push origin --delete <branch>`) unless GitHub already
+removed it.
 
 Do not remove the worktree from this thread; T3's worktree cleanup owns merged
 worktrees. Active sessions and shared worktrees are skipped; branches and
