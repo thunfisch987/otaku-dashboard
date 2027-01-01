@@ -3,6 +3,7 @@
 		v-model:open="deleteProductOpen"
 		title="Delete selected products"
 		:description="deleteDescription"
+		:dismissible="!isPendingMany"
 		:ui="{ footer: 'justify-end' }"
 	>
 		<UButton
@@ -20,11 +21,22 @@
 			class="min-h-11"
 		/>
 
+		<template #body>
+			<UAlert
+				v-if="errorMany"
+				title="Could not delete selected products"
+				:description="errorManyMessage"
+				color="error"
+				icon="i-lucide-circle-alert"
+			/>
+		</template>
+
 		<template #footer>
 			<div class="flex flex-wrap justify-end gap-2">
 				<UButton
 					color="neutral"
 					label="Cancel"
+					:disabled="isPendingMany"
 					@click="deleteProductOpen = false"
 				/>
 				<UButton
@@ -36,13 +48,6 @@
 					@click="deleteSelected"
 				/>
 			</div>
-			<UAlert
-				v-if="errorMany"
-				title="Could not delete selected products"
-				:description="errorManyMessage"
-				color="error"
-				icon="i-lucide-circle-alert"
-			/>
 		</template>
 	</UModal>
 </template>
@@ -92,6 +97,9 @@ const {
 	isPending: isPendingMany,
 	error: errorMany,
 } = useConvexMutation(api.products.removeMany);
+watch(deleteProductOpen, () => {
+	errorMany.value = null;
+});
 const errorManyMessage = computed(() => {
 	if (!errorMany.value) return '';
 	return describeMutationFailure(

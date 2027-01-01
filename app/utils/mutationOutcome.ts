@@ -95,11 +95,26 @@ export function describeMutationOutcome(error: unknown): MutationOutcome {
 	if (!isConvexRejection(message)) {
 		return { kind: 'unconfirmed', message };
 	}
-	const reason = rejectionReason(message);
+	const reason = errorDataReason(error) ?? rejectionReason(message);
 	return {
 		kind: 'rejected',
 		message: reason ?? REJECTION_FALLBACK,
 	};
+}
+
+// ConvexError carries user-facing error data separately from the stack trace,
+// so use it even when the message has been redacted to "Server Error".
+function errorDataReason(error: unknown): string | undefined {
+	if (!error || typeof error !== 'object' || !('data' in error)) {
+		return undefined;
+	}
+	const data = (error as { data?: unknown }).data;
+	if (typeof data === 'string') return data.trim() || undefined;
+	if (data && typeof data === 'object' && 'message' in data) {
+		const message = (data as { message?: unknown }).message;
+		if (typeof message === 'string') return message.trim() || undefined;
+	}
+	return undefined;
 }
 
 export type MutationFailure = {
